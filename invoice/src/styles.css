@@ -202,9 +202,9 @@ a:focus-visible {
   place-items: center;
   overflow: hidden;
   border-radius: 12px;
-  /* The inverse mark ships on transparent film. A dark tile behind it would
-     look like a black plate/shadow, so the rail shows the white mark directly.
-     `contain` keeps the tall emblem intact instead of cropping it to a square. */
+  /* The mark already ships with a transparent background. Keeping a dark tile
+     here made it look like a black plate/shadow behind the logo, so the rail
+     now shows the mark exactly like the POS top bar: transparent, no plate. */
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -215,7 +215,7 @@ a:focus-visible {
   width: 100%;
   flex: none;
   display: block;
-  object-fit: contain;
+  object-fit: cover;
   object-position: 50% 50%;
   border-radius: inherit;
   transition: transform 0.3s var(--pos-ease-out);
