@@ -1033,7 +1033,7 @@ select option,
   letter-spacing: 0.1em;
   margin: 5px 0 3px;
 }
-.r-verify-strip { width: 100%; margin-top: 2px; }
+.r-verify-strip { width: 100%; margin-top: 5px; }
 .r-barcode {
   display: block;
   width: 100%;
@@ -1137,6 +1137,19 @@ select option,
   }
   .r-table { table-layout: fixed; }
   .r-paid-row .r-paid-stamp { display: none !important; }
+}
+
+/* Physical 80mm rolls are usually only ~72mm printable. Keep the page at the
+   full 80mm width (so the printer driver does not scale it) but pull the
+   receipt content into a 68mm column. This leaves ~6mm on each side, clear of
+   the typical 4mm left dead zone that was cutting item names and rules. */
+@media print {
+  #receipt-print-area {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    padding: 10px 6mm !important;
+    box-sizing: border-box !important;
+  }
 }
 
 /* The 12px horizontal padding is the printer-safe inset; keeping @page margin

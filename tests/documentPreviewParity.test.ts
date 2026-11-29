@@ -81,8 +81,17 @@ describe('POS receipt preview / print / PDF parity', () => {
     expect(modal).toContain('generateReceiptPdf({');
     expect(modal).toContain('Exact receipt capture failed; using vector fallback:');
     const capture = read('pos/src/utils/receiptDomPdf.ts');
-    expect(capture).toContain('toCanvas(element');
-    expect(capture).toContain('format: [widthMm, heightMm]');
+    // Capture an offscreen clone pinned to margin 0: the modal centres the
+    // receipt with `margin: 0 auto`, and baking that resolved margin into the
+    // capture shifted it right and clipped the totals column.
+    expect(capture).toContain('toCanvas(clone');
+    expect(capture).toContain('element.cloneNode(true)');
+    expect(capture).toContain("clone.style.margin = '0'");
+    // Keep the physical 80mm page but inset the capture past the printer's
+    // ~4mm non-printable edge so the totals column is never clipped.
+    expect(capture).toContain('const pageWidthMm = 80');
+    expect(capture).toContain('const safeMarginMm = 4');
+    expect(capture).toContain('format: [pageWidthMm, pageHeightMm]');
   });
 
   it('prints the receipt at the same geometry shown in the modal', () => {

@@ -49,6 +49,13 @@ const C = {
 
 const money = (value: number) => `$${(Number(value) || 0).toFixed(2)}`;
 
+/**
+ * 80mm paper is only ~72mm printable on most thermal printers. A 6mm margin
+ * leaves 68mm of content and ~2mm of clearance beyond the usual 4mm dead zone,
+ * so left-aligned item names and rules are never clipped by the print head.
+ */
+const RECEIPT_MARGIN_MM = 6;
+
 function setFill(doc: jsPDF, rgb: readonly [number, number, number]) {
   doc.setFillColor(rgb[0], rgb[1], rgb[2]);
 }
@@ -325,8 +332,9 @@ function drawReceipt(doc: jsPDF, opts: ReceiptPdfOptions, pw: number, m: number)
       // Leave room for the rotated stamp's full bounding box before the cash line.
       y += 11;
     } else {
-      // Preserve a small gap between the badge and the cash/change lines.
-      y += 2;
+      // Put the cash/change rows below the badge, exactly like the DOM receipt.
+      // Keeping them on the badge line made them overlap on 68mm content.
+      y += pillH + 1.8;
     }
 
     if (Number(opts.cashTendered) > 0) {
@@ -390,7 +398,8 @@ function drawReceipt(doc: jsPDF, opts: ReceiptPdfOptions, pw: number, m: number)
   doc.setFontSize(7);
   setText(doc, RECEIPT_POWERED_BY.mutedRgb);
   doc.text(receiptFooterWebsite(opts.company.website), center, y + 1.6, { align: 'center' });
-  y += 2.2;
+  // Clear the website line's descenders before the barcode starts.
+  y += 4.2;
 
   const payload = verificationBarcodePayload(opts.verifyCode || '');
   if (payload) {
@@ -422,7 +431,7 @@ function drawReceipt(doc: jsPDF, opts: ReceiptPdfOptions, pw: number, m: number)
 /** Final drawn y coordinate on an uncut roll; exported for verification tools. */
 export function estimateReceiptContentBottom(opts: ReceiptPdfOptions): number {
   const probe = new jsPDF({ unit: 'mm', format: [80, 1200], compress: true });
-  return drawReceipt(probe, opts, 80, 4);
+  return drawReceipt(probe, opts, 80, RECEIPT_MARGIN_MM);
 }
 
 /** Exact roll height needed for this receipt; exported for verification tools. */
@@ -432,7 +441,7 @@ export function estimateReceiptHeight(opts: ReceiptPdfOptions): number {
 
 export function generateReceiptPdf(opts: ReceiptPdfOptions): jsPDF {
   const pw = 80;
-  const m = 4;
+  const m = RECEIPT_MARGIN_MM;
   const ph = estimateReceiptHeight(opts);
   const doc = new jsPDF({ unit: 'mm', format: [pw, ph], compress: true });
   drawReceipt(doc, opts, pw, m);

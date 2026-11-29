@@ -22,21 +22,62 @@ export async function buildReceiptPdfFromElement(element: HTMLElement): Promise<
   // ~300 DPI at 80mm roll width keeps the vector barcode path crisp when the
   // SVG is rasterised into the PDF page.
   const pixelRatio = Math.min(4, Math.max(2, 900 / Math.max(cssWidth, 1)));
-  const canvas = await withTimeout(
-    toCanvas(element, {
-      pixelRatio,
-      backgroundColor: '#ffffff',
-      fontEmbedCSS,
-      cacheBust: true,
-    }),
-    45_000,
-    'PDF capture timed out. Try again or use Print.'
-  );
 
-  const widthMm = 80;
-  const heightMm = widthMm * (canvas.height / Math.max(canvas.width, 1));
-  const pdf = new jsPDF({ unit: 'mm', format: [widthMm, heightMm], compress: true });
-  pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, widthMm, heightMm, undefined, 'FAST');
+  // Capture an offscreen clone pinned to margin 0. html-to-image copies the
+  // receipt's resolved `margin: 0 auto` into its internal clone; because the
+  // receipt is centred in the modal, that resolved left margin shifted the
+  // captured image right and clipped the totals column. A clone also avoids
+  // visibly moving the live receipt while the PDF is generated.
+  const wrapper = document.createElement('div');
+  wrapper.style.cssText =
+    'position:fixed;left:-10000px;top:0;background:#fff;pointer-events:none;' +
+    `width:${cssWidth}px;`;
+  const clone = element.cloneNode(true) as HTMLElement;
+  clone.removeAttribute('id');
+  clone.style.margin = '0';
+  clone.style.width = `${cssWidth}px`;
+  clone.style.maxWidth = 'none';
+  wrapper.appendChild(clone);
+  document.body.appendChild(wrapper);
+  void clone.offsetWidth; // force the clone's layout before measuring it
+
+  let canvas: HTMLCanvasElement;
+  try {
+    canvas = await withTimeout(
+      toCanvas(clone, {
+        pixelRatio,
+        backgroundColor: '#ffffff',
+        fontEmbedCSS,
+        cacheBust: true,
+      }),
+      45_000,
+      'PDF capture timed out. Try again or use Print.'
+    );
+  } finally {
+    wrapper.remove();
+  }
+
+  // 80mm paper is not 80mm printable: most thermal printers have a ~4mm
+  // non-printable dead zone on each side. Keep the PDF page at the physical
+  // 80mm width, but inset the captured receipt so no glyph lands in that dead
+  // zone. The receipt's own 12px padding scales down with the image, leaving
+  // the first text roughly 6.8mm from the paper edge.
+  const pageWidthMm = 80;
+  const safeMarginMm = 4;
+  const contentWidthMm = pageWidthMm - safeMarginMm * 2;
+  const contentHeightMm = contentWidthMm * (canvas.height / Math.max(canvas.width, 1));
+  const pageHeightMm = contentHeightMm + safeMarginMm * 2;
+  const pdf = new jsPDF({ unit: 'mm', format: [pageWidthMm, pageHeightMm], compress: true });
+  pdf.addImage(
+    canvas.toDataURL('image/png'),
+    'PNG',
+    safeMarginMm,
+    safeMarginMm,
+    contentWidthMm,
+    contentHeightMm,
+    undefined,
+    'FAST'
+  );
   return pdf;
 }
 

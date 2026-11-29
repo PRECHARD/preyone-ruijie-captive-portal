@@ -52,6 +52,7 @@ export default function ReceiptModal({
 }) {
   const [logoUri, setLogoUri] = useState<string>('');
   const [logoSize, setLogoSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [logoFailed, setLogoFailed] = useState(false);
   const [pdfError, setPdfError] = useState('');
   const [liveCompany, setLiveCompany] = useState<CompanyProfile | null>(company ?? null);
   const receiptRef = useRef<HTMLDivElement>(null);
@@ -91,7 +92,12 @@ export default function ReceiptModal({
   const logoUrl =
     branded?.logoUrl ||
     liveCompany?.logo_url ||
-    (liveCompany?.logo_path ? `/images/${liveCompany.logo_path}` : '/brand/Preyone.svg');
+    (liveCompany?.logo_path ? `/images/${liveCompany.logo_path}` : '/Preyone.svg');
+
+  useEffect(() => {
+    setLogoFailed(false);
+    setLogoUri('');
+  }, [logoUrl]);
 
   useEffect(() => {
     let alive = true;
@@ -315,12 +321,15 @@ export default function ReceiptModal({
           {/* Compact emerald store header */}
           <div className="receipt-center receipt-header">
             <div className="receipt-top-rule" />
-            <img
-              src={logoUrl}
-              alt={`${brandName} logo`}
-              className="receipt-logo"
-              style={{ filter: 'grayscale(100%) brightness(0)', height: 24, margin: '0 auto 3px' }}
-            />
+            {!logoFailed && (
+              <img
+                src={logoUri || logoUrl}
+                alt={`${brandName} logo`}
+                className="receipt-logo"
+                onError={() => setLogoFailed(true)}
+                style={{ filter: 'grayscale(100%) brightness(0)', height: 24, margin: '0 auto 3px' }}
+              />
+            )}
             <div className="receipt-brand">{brandName.toUpperCase()}</div>
             <div className="receipt-accent" />
             {brandTagline && <div className="receipt-subbrand receipt-tagline">{brandTagline}</div>}
