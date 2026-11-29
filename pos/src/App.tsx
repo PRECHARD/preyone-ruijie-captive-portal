@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, auth, ApiError, installSessionHeartbeat, type StaffUser, type MethodTotal, type Shift } from './api';
+import {
+  api,
+  auth,
+  ApiError,
+  installSessionHeartbeat,
+  type StaffUser,
+  type MethodTotal,
+  type Shift,
+  type SubscriptionPlans,
+} from './api';
 import PinLogin from './components/PinLogin';
 import ShiftGate from './components/ShiftGate';
 import Terminal from './components/Terminal';
@@ -10,6 +19,7 @@ import SettingsView from './components/SettingsView';
 import AccountingView from './components/AccountingView';
 import CloudSyncIndicator from './components/CloudSyncIndicator';
 import ThemeToggle from './components/ThemeToggle';
+import UpgradeModal from './components/UpgradeModal';
 import { applyCssVars } from './theme';
 
 export interface Toast {
@@ -27,6 +37,9 @@ export default function App() {
   const [homeTab, setHomeTab] = useState<'register' | 'documents'>('register');
   const [switching, setSwitching] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
+  const [plan, setPlan] = useState<SubscriptionPlans['current']>(null);
+  const [planNonce, setPlanNonce] = useState(0);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const notify = useCallback((msg: string, kind: 'ok' | 'error' = 'ok') => {
     setToast({ msg, kind });
@@ -53,6 +66,35 @@ export default function App() {
   useEffect(() => {
     if (user) refreshShift();
   }, [user, refreshShift]);
+
+  // Subscription state drives the lapse banner. It is read from the same
+  // /api/subscription/plans contract the Settings > Billing pane uses, so the
+  // till and the invoice workspace always agree on "expired" vs "suspended".
+  useEffect(() => {
+    if (!user) {
+      setPlan(null);
+      return;
+    }
+    let alive = true;
+    api
+      .subscriptionPlans()
+      .then((res) => {
+        if (alive) setPlan(res.current);
+      })
+      .catch(() => {
+        /* Billing lookup is advisory: never block the till on it. */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [user, planNonce]);
+
+  const planLapsed = Boolean(plan) && (
+    plan!.subscription_status === 'suspended' ||
+    plan!.subscription_status === 'expired' ||
+    (Boolean(plan!.subscription_expires_at) &&
+      Date.parse(plan!.subscription_expires_at as string) <= Date.now())
+  );
 
   // Inherit Settings & Branding palette once the PIN session is live.
   useEffect(() => {
@@ -137,6 +179,22 @@ export default function App() {
             <button className="ghost-btn" onClick={logout}>Sign out</button>
           </header>
 
+          {planLapsed && (
+            <div className="plan-alert" role="alert">
+              <span className="plan-alert-icon" aria-hidden>!</span>
+              <div className="plan-alert-copy">
+                <strong>Your Preyone plan has expired or been suspended.</strong>
+                <span>
+                  Renew to keep device registration and plan updates active. Sales, receipts and
+                  printing keep working.
+                </span>
+              </div>
+              <button className="plan-alert-action" type="button" onClick={() => setUpgradeOpen(true)}>
+                Renew now
+              </button>
+            </div>
+          )}
+
           {view === 'settings' ? (
             <SettingsView user={user} notify={notify} onApiError={sessionExpired} />
           ) : view === 'accounting' ? (
@@ -220,6 +278,18 @@ export default function App() {
           }}
           onError={(m) => {
             if (!sessionExpired(m)) notify(m, 'error');
+          }}
+        />
+      )}
+
+      {upgradeOpen && (
+        <UpgradeModal
+          appName="POS"
+          onClose={() => setUpgradeOpen(false)}
+          onUpgraded={(planType) => {
+            setUpgradeOpen(false);
+            setPlanNonce((n) => n + 1);
+            notify(`Plan upgraded to ${planType.replace('_', ' ')}`);
           }}
         />
       )}

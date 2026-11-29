@@ -75,7 +75,7 @@ describe('POS receipt preview / print / PDF parity', () => {
   it('captures the same receipt card for download and WhatsApp', () => {
     expect(modal).toContain('ref={receiptRef}');
     expect(modal).toContain('const getPdfDoc = useCallback(async () => {');
-    expect(modal).toContain('buildReceiptPdfFromElement(element)');
+    expect(modal).toContain('buildReceiptPdfFromElement(element, { paperWidthMm: paper })');
     expect(modal.match(/await getPdfDoc\(\)/g)).toHaveLength(2);
     // The vector renderer remains an explicit compatibility fallback only.
     expect(modal).toContain('generateReceiptPdf({');
@@ -87,10 +87,11 @@ describe('POS receipt preview / print / PDF parity', () => {
     expect(capture).toContain('toCanvas(clone');
     expect(capture).toContain('element.cloneNode(true)');
     expect(capture).toContain("clone.style.margin = '0'");
-    // Keep the physical 80mm page but inset the capture past the printer's
-    // ~4mm non-printable edge so the totals column is never clipped.
-    expect(capture).toContain('const pageWidthMm = 80');
-    expect(capture).toContain('const safeMarginMm = 4');
+    // Keep the physical roll width but inset the capture past the printer's
+    // ~4mm non-printable edge so the totals column is never clipped. The
+    // 80mm default and its 4mm inset live in utils/paper.ts.
+    expect(capture).toContain('const pageWidthMm = paper.widthMm');
+    expect(capture).toContain('const safeMarginMm = paper.pdfMarginMm');
     expect(capture).toContain('format: [pageWidthMm, pageHeightMm]');
   });
 

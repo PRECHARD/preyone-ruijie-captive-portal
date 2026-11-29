@@ -1,5 +1,11 @@
 import jsPDF from 'jspdf';
 import { getFontEmbedCSS, toCanvas } from 'html-to-image';
+import { paperSpec, type PaperWidth } from './paper.ts';
+
+export interface ReceiptCaptureOptions {
+  /** Thermal roll the PDF will be printed on. Defaults to the 80mm shop standard. */
+  paperWidthMm?: PaperWidth;
+}
 
 /**
  * Capture the exact receipt card shown in the modal. Print already targets
@@ -10,7 +16,11 @@ import { getFontEmbedCSS, toCanvas } from 'html-to-image';
  * The vector generator in receiptPdf.ts remains as a compatibility fallback
  * for callers that have no DOM, so existing integrations are unchanged.
  */
-export async function buildReceiptPdfFromElement(element: HTMLElement): Promise<jsPDF> {
+export async function buildReceiptPdfFromElement(
+  element: HTMLElement,
+  options: ReceiptCaptureOptions = {}
+): Promise<jsPDF> {
+  const paper = paperSpec(options.paperWidthMm);
   await document.fonts?.ready?.catch(() => undefined);
 
   const fontEmbedCSS = await withTimeout(getFontEmbedCSS(element), 10_000, 'font embed timeout')
@@ -57,13 +67,13 @@ export async function buildReceiptPdfFromElement(element: HTMLElement): Promise<
     wrapper.remove();
   }
 
-  // 80mm paper is not 80mm printable: most thermal printers have a ~4mm
-  // non-printable dead zone on each side. Keep the PDF page at the physical
-  // 80mm width, but inset the captured receipt so no glyph lands in that dead
-  // zone. The receipt's own 12px padding scales down with the image, leaving
-  // the first text roughly 6.8mm from the paper edge.
-  const pageWidthMm = 80;
-  const safeMarginMm = 4;
+  // Thermal paper is not fully printable: most heads have a ~4mm dead zone on
+  // each side. Keep the PDF page at the physical roll width (58 or 80mm), but
+  // inset the captured receipt so no glyph lands in that dead zone. The
+  // receipt's own padding scales down with the image, leaving the first text
+  // roughly 6mm from the paper edge on both rolls.
+  const pageWidthMm = paper.widthMm;
+  const safeMarginMm = paper.pdfMarginMm;
   const contentWidthMm = pageWidthMm - safeMarginMm * 2;
   const contentHeightMm = contentWidthMm * (canvas.height / Math.max(canvas.width, 1));
   const pageHeightMm = contentHeightMm + safeMarginMm * 2;

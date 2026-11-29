@@ -3,9 +3,95 @@ import { api, type CheckoutResult, type CompanyProfile } from '../api';
 import { generateReceiptPdf, downloadReceiptPdf, receiptPdfToBlob } from '../utils/receiptPdf';
 import { buildReceiptPdfFromElement } from '../utils/receiptDomPdf';
 import { code128Bars, verificationBarcodePayload } from '../utils/code128';
+import {
+  PAPER,
+  PAPER_WIDTHS,
+  applyPrintPage,
+  loadPaperWidth,
+  savePaperWidth,
+  type PaperWidth,
+} from '../utils/paper';
 import ReceiptPoweredBy from './ReceiptPoweredBy';
 
 const money = (n: number): string => `$${(Number(n) || 0).toFixed(2)}`;
+
+/** Bundled wordmark: always available, even when a tenant logo URL is stale. */
+const FALLBACK_LOGO = '/Preyone.svg';
+
+/** Blob → data URI, used when canvas rasterisation is unavailable or tainted. */
+function blobToDataUri(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Logo could not be read'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * SVGs with only a `viewBox` have no intrinsic pixel size, and Chrome then
+ * reports naturalWidth/naturalHeight as 0. Give the tag explicit width/height
+ * from the viewBox so the logo can still be measured and drawn.
+ */
+async function withIntrinsicSize(blob: Blob): Promise<Blob> {
+  const isSvg = (blob.type || '').includes('svg');
+  if (!isSvg) return blob;
+  const text = await blob.text();
+  if (/\swidth\s*=/.test(text) && /\sheight\s*=/.test(text)) return blob;
+  const viewBox = /viewBox\s*=\s*["']([^"']+)["']/i.exec(text);
+  if (!viewBox) return blob;
+  const parts = viewBox[1].trim().split(/[\s,]+/).map(Number);
+  if (parts.length !== 4 || !(parts[2] > 0) || !(parts[3] > 0)) return blob;
+  const patched = text.replace(/<svg\b/i, `<svg width="${parts[2]}" height="${parts[3]}"`);
+  return new Blob([patched], { type: 'image/svg+xml' });
+}
+
+/** Fetch a logo into a self-contained data URI so print, PDF and share never
+ *  depend on a live network request (or on html-to-image re-fetching it). */
+async function logoDataUri(url: string): Promise<{ uri: string; w: number; h: number } | null> {
+  const res = await fetch(url, { credentials: 'include' });
+  if (!res.ok) return null;
+  const type = res.headers.get('content-type') || '';
+  if (type && !type.startsWith('image/')) return null;
+  const blob = await withIntrinsicSize(await res.blob());
+  if (blob.type && !blob.type.startsWith('image/')) return null;
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.crossOrigin = 'anonymous';
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Logo could not be decoded'));
+      el.src = objectUrl;
+    });
+    const nw = img.naturalWidth || img.width || 0;
+    const nh = img.naturalHeight || img.height || 0;
+    if (!nw || !nh) return null;
+    try {
+      const scale = Math.min(1, 900 / Math.max(nw, nh));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(nw * scale));
+      canvas.height = Math.max(1, Math.round(nh * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas unavailable');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return { uri: canvas.toDataURL('image/png'), w: nw, h: nh };
+    } catch {
+      // Cross-origin pixels can taint the canvas. A data-URI SVG is still
+      // self-contained, so the receipt keeps its logo either way.
+      return { uri: await blobToDataUri(blob), w: nw, h: nh };
+    }
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/** Let React commit the logo <img> before a capture or the print dialog. */
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
 
 /** Vector Code 128 strip: no image rasterisation, so thermal prints stay sharp. */
 function ReceiptBarcode({ code }: { code: string }) {
@@ -50,12 +136,13 @@ export default function ReceiptModal({
   onDone: () => void;
   date?: string;
 }) {
-  const [logoUri, setLogoUri] = useState<string>('');
-  const [logoSize, setLogoSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [logo, setLogo] = useState<{ uri: string; w: number; h: number } | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
   const [pdfError, setPdfError] = useState('');
+  const [paper, setPaper] = useState<PaperWidth>(() => loadPaperWidth());
   const [liveCompany, setLiveCompany] = useState<CompanyProfile | null>(company ?? null);
   const receiptRef = useRef<HTMLDivElement>(null);
+  const logoTask = useRef<Promise<void>>(Promise.resolve());
 
   // Re-read the company on every receipt open. Settings & Branding can change
   // while a till is logged in; the receipt must never print yesterday's logo
@@ -92,66 +179,48 @@ export default function ReceiptModal({
   const logoUrl =
     branded?.logoUrl ||
     liveCompany?.logo_url ||
-    (liveCompany?.logo_path ? `/images/${liveCompany.logo_path}` : '/Preyone.svg');
+    (liveCompany?.logo_path ? `/images/${liveCompany.logo_path}` : FALLBACK_LOGO);
 
+  // Every print surface uses the selected roll: the card, the @page sheet, the
+  // captured PDF and the vector fallback all follow this one choice.
   useEffect(() => {
-    setLogoFailed(false);
-    setLogoUri('');
-  }, [logoUrl]);
+    applyPrintPage(paper);
+    savePaperWidth(paper);
+  }, [paper]);
 
+  // Resolve the tenant logo, then the bundled wordmark. A stale logo URL used
+  // to leave the receipt, PDF and WhatsApp share without any mark at all.
   useEffect(() => {
     let alive = true;
-    if (!logoUrl) {
-      setLogoUri('');
-      setLogoSize({ w: 0, h: 0 });
-      return;
-    }
-    fetch(logoUrl, { credentials: 'include' })
-      .then((r) => {
-        if (!r.ok) throw new Error(`Logo ${r.status}`);
-        return r.blob();
-      })
-      .then((blob) => {
-        const objectUrl = URL.createObjectURL(blob);
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => {
-          try {
-            const nw = img.naturalWidth || img.width || 0;
-            const nh = img.naturalHeight || img.height || 0;
-            if (!alive || !nw || !nh) return;
-            const scale = Math.min(1, 900 / Math.max(nw, nh));
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.round(nw * scale));
-            canvas.height = Math.max(1, Math.round(nh * scale));
-            const ctx = canvas.getContext('2d');
-            if (!ctx) return;
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            setLogoUri(canvas.toDataURL('image/png'));
-            setLogoSize({ w: nw, h: nh });
-          } finally {
-            URL.revokeObjectURL(objectUrl);
-          }
-        };
-        img.onerror = () => {
-          URL.revokeObjectURL(objectUrl);
-          if (alive) {
-            setLogoUri('');
-            setLogoSize({ w: 0, h: 0 });
-          }
-        };
-        img.src = objectUrl;
-      })
-      .catch(() => {
-        if (alive) {
-          setLogoUri('');
-          setLogoSize({ w: 0, h: 0 });
+    setLogo(null);
+    setLogoFailed(false);
+    const candidates = Array.from(new Set([logoUrl, FALLBACK_LOGO].filter(Boolean)));
+    const task = (async () => {
+      for (const url of candidates) {
+        const loaded = await logoDataUri(url).catch(() => null);
+        if (!alive) return;
+        if (loaded) {
+          setLogo(loaded);
+          return;
         }
-      });
+      }
+      if (alive) setLogoFailed(true);
+    })();
+    logoTask.current = task;
     return () => {
       alive = false;
     };
   }, [logoUrl]);
+
+  // Wait for the logo task and one paint so the data URI is really in the DOM
+  // before the PDF capture or the browser print snapshot runs.
+  const settleLogo = useCallback(async () => {
+    await Promise.race([
+      logoTask.current,
+      new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
+    ]).catch(() => undefined);
+    await nextPaint();
+  }, []);
 
   const nowFmt = () =>
     new Date().toLocaleString('en-GB', {
@@ -188,10 +257,11 @@ export default function ReceiptModal({
   const getPdfDoc = useCallback(async () => {
     // Print targets this exact DOM node. Capture it for PDF too so the saved
     // file matches the modal card rather than a parallel vector layout.
+    await settleLogo();
     const element = receiptRef.current;
     if (element) {
       try {
-        return await buildReceiptPdfFromElement(element);
+        return await buildReceiptPdfFromElement(element, { paperWidthMm: paper });
       } catch (e) {
         console.error('Exact receipt capture failed; using vector fallback:', e);
         setPdfError('Showing the printable vector receipt; the preview capture was unavailable.');
@@ -231,8 +301,9 @@ export default function ReceiptModal({
         tagline: brandTagline,
         footerText: brandFooter,
       },
-      logoDataUri: logoUri,
-      logoNatural: logoSize.w > 0 ? logoSize : undefined,
+      logoDataUri: logo?.uri,
+      logoNatural: logo ? { w: logo.w, h: logo.h } : undefined,
+      paperWidthMm: paper,
     });
   }, [
     result,
@@ -249,8 +320,9 @@ export default function ReceiptModal({
     brandTagline,
     brandFooter,
     branded,
-    logoUri,
-    logoSize,
+    logo,
+    paper,
+    settleLogo,
   ]);
 
   const downloadPdf = async () => {
@@ -264,12 +336,15 @@ export default function ReceiptModal({
     }
   };
 
-  const printReceipt = () => {
+  const printReceipt = async () => {
+    // The logo must be in the DOM before the print snapshot is taken.
+    await settleLogo();
     // Native Android APK bridges thermal printing through window.AndroidPOS.
+    // Extra keys are additive: older bridges ignore paperWidthMm.
     const bridge = (window as { AndroidPOS?: { printReceipt?: (json: string) => void } }).AndroidPOS;
     if (bridge?.printReceipt) {
       try {
-        bridge.printReceipt(JSON.stringify(result));
+        bridge.printReceipt(JSON.stringify({ ...result, paperWidthMm: paper }));
       } catch (e) {
         console.error('Native print failed:', e);
         window.print();
@@ -315,18 +390,52 @@ export default function ReceiptModal({
   };
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal-card">
-        <div id="receipt-print-area" ref={receiptRef} className="receipt-paper">
+    <div className="modal-backdrop receipt-studio-backdrop">
+      <div className="modal-card receipt-studio">
+        <header className="studio-head">
+          <div>
+            <span className="studio-eyebrow">Print studio</span>
+            <h3 className="studio-title">
+              {title} · {result.doc_number}
+            </h3>
+            <p className="studio-sub">
+              Exact preview · {PAPER[paper].label} {PAPER[paper].caption.toLowerCase()}
+            </p>
+          </div>
+          <span className="studio-chip">{PAPER[paper].label}</span>
+        </header>
+
+        <div className="studio-paper" role="group" aria-label="Receipt paper width">
+          {PAPER_WIDTHS.map((width) => (
+            <button
+              key={width}
+              type="button"
+              aria-pressed={paper === width}
+              className={`studio-paper-option${paper === width ? ' is-on' : ''}`}
+              onClick={() => setPaper(width)}
+            >
+              <strong>{PAPER[width].label}</strong>
+              <span>{PAPER[width].caption}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="studio-stage">
+          <div className="studio-roll">
+            <div
+              id="receipt-print-area"
+              ref={receiptRef}
+              className="receipt-paper"
+              data-paper={paper}
+            >
           {/* Compact emerald store header */}
           <div className="receipt-center receipt-header">
             <div className="receipt-top-rule" />
-            {!logoFailed && (
+            {logo && !logoFailed && (
               <img
-                src={logoUri || logoUrl}
+                src={logo.uri}
                 alt={`${brandName} logo`}
                 className="receipt-logo"
-                onError={() => setLogoFailed(true)}
                 style={{ filter: 'grayscale(100%) brightness(0)', height: 24, margin: '0 auto 3px' }}
               />
             )}
@@ -439,15 +548,22 @@ export default function ReceiptModal({
           <div className="r-thanks">{brandFooter || 'THANKS FOR YOUR PURCHASE'}</div>
           <ReceiptPoweredBy website={brandWebsite} />
           {result.verify_code && <ReceiptBarcode code={result.verify_code} />}
+            </div>
+          </div>
         </div>
 
         {pdfError && <div className="err-msg" style={{ marginTop: 8 }}>{pdfError}</div>}
 
-        <div className="receipt-actions">
-          <button onClick={printReceipt}>Print</button>
+        <div className="receipt-actions studio-actions">
+          <button className="studio-print" onClick={() => void printReceipt()}>
+            Print
+          </button>
           <button onClick={() => void downloadPdf()}>Download PDF</button>
           <button onClick={shareWhatsApp}>WhatsApp PDF</button>
         </div>
+        <p className="studio-hint">
+          Prints on {PAPER[paper].label} paper. This till remembers the roll you pick.
+        </p>
         <button className="primary-btn" onClick={onDone}>New sale</button>
       </div>
     </div>

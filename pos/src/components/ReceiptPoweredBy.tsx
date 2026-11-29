@@ -8,29 +8,31 @@ import { RECEIPT_POWERED_BY, receiptFooterWebsite } from '../utils/receiptPowere
  */
 const wrap: CSSProperties = {
   textAlign: 'center',
-  margin: '3px 0 2px',
-  lineHeight: 1.15,
+  margin: '4px 0 3px',
+  lineHeight: 1.2,
   fontFamily: 'inherit',
 };
 
+// Thermal paper turns thin grey type into broken dots, so the label and
+// website print bold and near-black while the locked wording stays identical.
 const label: CSSProperties = {
-  color: RECEIPT_POWERED_BY.muted,
-  fontSize: '8px',
-  fontWeight: 500,
+  color: RECEIPT_POWERED_BY.navy,
+  fontSize: '9px',
+  fontWeight: 700,
   letterSpacing: RECEIPT_POWERED_BY.labelTracking,
 };
 
 const brand: CSSProperties = {
   color: RECEIPT_POWERED_BY.navy,
-  fontSize: '11px',
+  fontSize: '12.5px',
   fontWeight: 800,
   letterSpacing: RECEIPT_POWERED_BY.brandTracking,
 };
 
 const websiteStyle: CSSProperties = {
-  color: RECEIPT_POWERED_BY.muted,
-  fontSize: '9px',
-  fontWeight: 500,
+  color: RECEIPT_POWERED_BY.navy,
+  fontSize: '10px',
+  fontWeight: 700,
 };
 
 export default function ReceiptPoweredBy({ website }: { website?: string }) {

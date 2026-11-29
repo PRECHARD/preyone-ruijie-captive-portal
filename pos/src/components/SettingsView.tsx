@@ -12,6 +12,7 @@ import {
 import UpgradeModal from './UpgradeModal';
 import { ConfirmDialog, type ConfirmOptions } from './ConfirmDialog';
 import { mergePlanTiers } from '../plans';
+import { PAPER, PAPER_WIDTHS, loadPaperWidth, savePaperWidth, type PaperWidth } from '../utils/paper';
 
 const fmtDate = (t: string | null): string =>
   !t || Number.isNaN(Date.parse(t))
@@ -106,6 +107,7 @@ export default function SettingsView({
   const [busy, setBusy] = useState(false);
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmOptions | null>(null);
+  const [paper, setPaper] = useState<PaperWidth>(() => loadPaperWidth());
 
   const loadTill = useCallback(async () => {
     const [c, s, cust] = await Promise.all([
@@ -793,6 +795,32 @@ export default function SettingsView({
               <button className="secondary-btn" disabled={busy} onClick={() => void testDrawer()}>
                 {busy ? 'Logging…' : 'Log a test drawer kick'}
               </button>
+            </div>
+
+            <div className="settings-block">
+              <h4>Receipt printer</h4>
+              <p className="settings-hint">
+                Pick the roll loaded in this till. The print preview, downloaded PDF, WhatsApp
+                share and browser print all use it.
+              </p>
+              <div className="paper-choice" role="group" aria-label="Receipt paper width">
+                {PAPER_WIDTHS.map((width) => (
+                  <button
+                    key={width}
+                    type="button"
+                    aria-pressed={paper === width}
+                    className={paper === width ? 'is-on' : ''}
+                    onClick={() => {
+                      setPaper(width);
+                      savePaperWidth(width);
+                      notify(`Receipts will print on ${PAPER[width].label} paper`);
+                    }}
+                  >
+                    <strong>{PAPER[width].label}</strong>
+                    <span>{PAPER[width].caption}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="settings-block">

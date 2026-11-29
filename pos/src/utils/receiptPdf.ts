@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import { code128Bars, verificationBarcodePayload } from './code128.ts';
 import { RECEIPT_POWERED_BY, receiptFooterWebsite } from './receiptPoweredBy.ts';
+import { paperSpec, type PaperWidth } from './paper.ts';
 
 export interface ReceiptPdfOptions {
   docNumber: string;
@@ -32,6 +33,9 @@ export interface ReceiptPdfOptions {
   };
   logoDataUri?: string;
   logoNatural?: { w: number; h: number };
+  /** Thermal roll width. 58mm mini printers and 80mm shop printers share one
+   *  layout; only the page width and safe margin change. */
+  paperWidthMm?: PaperWidth;
 }
 
 /** High-Tech Emerald palette shared with invoice.preyone.com documents. */
@@ -50,11 +54,10 @@ const C = {
 const money = (value: number) => `$${(Number(value) || 0).toFixed(2)}`;
 
 /**
- * 80mm paper is only ~72mm printable on most thermal printers. A 6mm margin
- * leaves 68mm of content and ~2mm of clearance beyond the usual 4mm dead zone,
- * so left-aligned item names and rules are never clipped by the print head.
+ * Margins live in utils/paper.ts: 80mm paper is only ~72mm printable on most
+ * thermal printers, so the 80mm roll uses 6mm sides (68mm content, ~2mm past
+ * the usual 4mm dead zone); the 58mm mini roll uses 4mm sides (50mm content).
  */
-const RECEIPT_MARGIN_MM = 6;
 
 function setFill(doc: jsPDF, rgb: readonly [number, number, number]) {
   doc.setFillColor(rgb[0], rgb[1], rgb[2]);
@@ -382,24 +385,26 @@ function drawReceipt(doc: jsPDF, opts: ReceiptPdfOptions, pw: number, m: number)
 
   // Locked transit-matched footer: Powered by / brand / website. Kept in the
   // vector fallback too, so PDFs still match if DOM capture is unavailable.
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.2);
-  setText(doc, RECEIPT_POWERED_BY.mutedRgb);
-  doc.text(RECEIPT_POWERED_BY.label, center, y + 1.7, { align: 'center' });
-  y += 2.2;
-
+  // Thermal heads render thin grey type as broken dots, so the label and
+  // website print bold and near-black instead of 6pt grey.
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  setText(doc, RECEIPT_POWERED_BY.navyRgb);
-  doc.text(RECEIPT_POWERED_BY.brand, center, y + 2, { align: 'center' });
+  doc.setFontSize(7.2);
+  setText(doc, C.ink);
+  doc.text(RECEIPT_POWERED_BY.label, center, y + 1.9, { align: 'center' });
   y += 2.6;
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  setText(doc, RECEIPT_POWERED_BY.mutedRgb);
-  doc.text(receiptFooterWebsite(opts.company.website), center, y + 1.6, { align: 'center' });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  setText(doc, RECEIPT_POWERED_BY.navyRgb);
+  doc.text(RECEIPT_POWERED_BY.brand, center, y + 2.1, { align: 'center' });
+  y += 2.9;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
+  setText(doc, C.ink);
+  doc.text(receiptFooterWebsite(opts.company.website), center, y + 1.8, { align: 'center' });
   // Clear the website line's descenders before the barcode starts.
-  y += 4.2;
+  y += 4.4;
 
   const payload = verificationBarcodePayload(opts.verifyCode || '');
   if (payload) {
@@ -430,8 +435,9 @@ function drawReceipt(doc: jsPDF, opts: ReceiptPdfOptions, pw: number, m: number)
 
 /** Final drawn y coordinate on an uncut roll; exported for verification tools. */
 export function estimateReceiptContentBottom(opts: ReceiptPdfOptions): number {
-  const probe = new jsPDF({ unit: 'mm', format: [80, 1200], compress: true });
-  return drawReceipt(probe, opts, 80, RECEIPT_MARGIN_MM);
+  const paper = paperSpec(opts.paperWidthMm);
+  const probe = new jsPDF({ unit: 'mm', format: [paper.widthMm, 1200], compress: true });
+  return drawReceipt(probe, opts, paper.widthMm, paper.vectorMarginMm);
 }
 
 /** Exact roll height needed for this receipt; exported for verification tools. */
@@ -440,8 +446,9 @@ export function estimateReceiptHeight(opts: ReceiptPdfOptions): number {
 }
 
 export function generateReceiptPdf(opts: ReceiptPdfOptions): jsPDF {
-  const pw = 80;
-  const m = RECEIPT_MARGIN_MM;
+  const paper = paperSpec(opts.paperWidthMm);
+  const pw = paper.widthMm;
+  const m = paper.vectorMarginMm;
   const ph = estimateReceiptHeight(opts);
   const doc = new jsPDF({ unit: 'mm', format: [pw, ph], compress: true });
   drawReceipt(doc, opts, pw, m);
