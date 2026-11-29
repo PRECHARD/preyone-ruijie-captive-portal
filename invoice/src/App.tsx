@@ -2011,6 +2011,54 @@ function DocumentDrawer({
       }
     : null;
 
+  // The drawer proof follows the same scaled A4 component as the composer's
+  // live proof. While editing, it is derived from the draft state so it updates
+  // on every keystroke; saved/PDF output still uses `drawerSheet` above.
+  const proofSheet: SheetDoc | null = (() => {
+    if (!doc) return null;
+    if (!editMode || !edit) return drawerSheet;
+    const items = edit.items
+      .filter((line) => line.description.trim())
+      .map((line) => ({
+        description: line.description.trim() || 'Line item description',
+        details: parseDetails(line.details),
+        qty: Number(line.qty) || 0,
+        price: Number(line.price) || 0,
+      }));
+    const subtotal =
+      Math.round(
+        items.reduce(
+          (sum, line) => sum + Math.round(line.qty * line.price * 100) / 100,
+          0
+        ) * 100
+      ) / 100;
+    const discount = (subtotal * (Number(edit.discountPct) || 0)) / 100;
+    return {
+      docType: doc.doc_type,
+      number: doc.doc_number,
+      status: doc.status,
+      verifyCode: doc.verify_code,
+      issueDate: edit.issueDate,
+      dueDate: edit.dueDate || null,
+      customerName: edit.customerName.trim() || 'Walk-in customer',
+      customerAddress: edit.customerAddress.trim() || null,
+      customerEmail: edit.customerEmail.trim() || null,
+      customerPhone: edit.customerPhone.trim() || null,
+      items,
+      notes: edit.notes.trim() || null,
+      poNumber: edit.poNumber.trim() || null,
+      reference: edit.reference.trim() || null,
+      subtotal,
+      discountPct: Number(edit.discountPct) || 0,
+      taxPct: Number(edit.taxPct) || 0,
+      total: subtotal - discount,
+      amountPaid: Number(doc.amount_paid) || 0,
+      cashTendered: paidCashTendered || undefined,
+      cashChange: paidCashChange || undefined,
+      currency: doc.currency || 'USD',
+    };
+  })();
+
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
@@ -2635,14 +2683,20 @@ function DocumentDrawer({
             <div className="split">
               <div>
                 <div className="card drawer-doc-card no-print">
-                  <div className="a4-preview-shell preview-1to1">
-                    {drawerSheet && (
-                      <DocumentSheet doc={drawerSheet} company={company} template={template} />
+                  <div className="drawer-proof-head">
+                    <div className="panel-title">Live A4 proof</div>
+                    <div className="muted small">
+                      {template ? `${template.id}. ${template.name}` : 'House template'} ·{' '}
+                      {editMode ? 'updates as you type' : 'final document'}
+                    </div>
+                  </div>
+                  <div className="a4-preview-shell drawer-proof">
+                    {proofSheet && (
+                      <DocumentSheet doc={proofSheet} company={company} template={template} />
                     )}
                   </div>
                   <div className="drawer-doc-caption">
-                    {template ? `Template ${template.id} · ${template.name}` : 'House template'} · A4 ·{' '}
-                    {money(balance, doc.currency || 'USD')} balance
+                    A4 · {money(balance, doc.currency || 'USD')} balance
                   </div>
                 </div>
               </div>

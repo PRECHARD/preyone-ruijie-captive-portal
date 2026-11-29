@@ -579,9 +579,10 @@ html[data-preyone-plan='blocked'] .a4-plan-watermark { display: grid; }
   padding: 12px;
 }
 .a4-preview-shell .a4-doc { zoom: var(--preview-zoom, .38); }
-/* The document drawer is the modal view of the printed page. Keep the sheet
-   at true A4 scale and let the outer .sheet own both scroll axes. */
-.a4-preview-shell.preview-1to1 .a4-doc { zoom: 1 !important; }
+/* The document drawer uses the same scaled proof as the composer. True A4
+   geometry is reserved for the body-level print host, never the modal tray. */
+.drawer-doc-card .a4-preview-shell { padding: 12px; }
+.drawer-doc-card .a4-preview-shell .a4-doc { --preview-zoom: .4; }
 .a4-preview-shell .a4-sheet {
   margin: 0 auto;
   box-shadow:
@@ -784,6 +785,14 @@ html[data-preyone-plan='blocked'] .a4-plan-watermark { display: grid; }
     radial-gradient(420px 240px at 100% 0%, rgba(5, 150, 105, .12), transparent 70%),
     linear-gradient(160deg, rgba(148, 163, 184, .08), rgba(9, 16, 30, .38));
 }
+.drawer-proof-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.drawer-proof-head .muted { text-align: right; }
 .drawer-doc-caption {
   margin-top: 9px;
   text-align: center;

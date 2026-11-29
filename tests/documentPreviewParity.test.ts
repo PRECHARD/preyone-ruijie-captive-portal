@@ -11,13 +11,19 @@ describe('invoice preview / print / PDF / email parity', () => {
 
   it('renders the same DocumentSheet in the modal and the print host', () => {
     expect(app).toContain(
-      '<DocumentSheet doc={drawerSheet} company={company} template={template} />'
+      '<DocumentSheet doc={proofSheet} company={company} template={template} />'
     );
     expect(app).toContain(
       '<DocumentSheet doc={drawerSheet} company={company} template={template} printRoot />'
     );
     // One document source, no simplified drawer-only markup.
     expect(app).not.toContain('drawer-only-sheet');
+  });
+
+  it('updates the drawer A4 proof from draft fields while editing', () => {
+    expect(app).toContain('const proofSheet: SheetDoc | null');
+    expect(app).toContain('if (!editMode || !edit) return drawerSheet;');
+    expect(app).toContain('updates as you type');
   });
 
   it('exports and emails the rendered sheet, not a second vector layout', () => {
@@ -45,8 +51,10 @@ describe('invoice preview / print / PDF / email parity', () => {
     expect(workspace).toMatch(/\.sheet \{[^}]*overflow-x: auto[^}]*overflow-y: auto/s);
     expect(css).toMatch(/\.a4-preview-shell \{[^}]*overflow: visible/s);
     expect(css).not.toMatch(/\.a4-preview-shell \{[^}]*overflow: hidden/s);
-    expect(app).toContain('className="a4-preview-shell preview-1to1"');
-    expect(css).toContain('.a4-preview-shell.preview-1to1 .a4-doc { zoom: 1 !important; }');
+    expect(app).toContain('className="a4-preview-shell drawer-proof"');
+    expect(css).toContain('.drawer-doc-card .a4-preview-shell .a4-doc { --preview-zoom: .4; }');
+    expect(app).not.toContain('preview-1to1');
+    expect(css).not.toContain('.a4-preview-shell.preview-1to1');
   });
 
   it('prints the same cash tender and change rows captured in the modal sheet', () => {
