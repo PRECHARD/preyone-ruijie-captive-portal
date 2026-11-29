@@ -17,6 +17,7 @@ import { INVOICE_DOCUMENT_TYPES, ALL_DOCUMENT_TYPES } from '../services/pesepay'
 import { POS_THEMES, CURRENCIES, type PosTheme } from '../catalog/ecosystem';
 import { themeCssVariables, themeCssBlock } from '../utils/themeVars';
 import {
+  buildDocumentEmailHtml,
   sendPasswordResetEmail,
   sendShiftCloseEmail,
   sendStaffWelcomeEmail,
@@ -515,12 +516,6 @@ const DOCUMENT_LABELS: Record<string, string> = {
   credit_note: 'Credit Note',
   purchase_order: 'Purchase Order',
 };
-
-function escapeHtml(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) =>
-    ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '"' ? '&quot;' : '&#39;'
-  );
-}
 
 const documentEmailLimiter = rateLimit({
   windowMs: 60_000,
@@ -1846,37 +1841,15 @@ router.post('/documents/:id/email', documentEmailLimiter, async (req, res) => {
     `Dear ${customerName},\n\nPlease find attached ${label} ${doc.doc_number} for ${total}.` +
       (balance > 0 ? ` Balance due: ${fmt(balance)}.` : '') +
       `\n\nKind regards,\n${companyName}`;
-  const bodyHtml = escapeHtml(bodyText).replace(/\r?\n/g, '<br/>');
-  const contact = [doc.company_phone, doc.company_email, doc.company_website]
-    .map((v) => str(v))
-    .filter(Boolean)
-    .map(escapeHtml)
-    .join(' &middot; ');
-
-  const html = `<!DOCTYPE html>
-<html><body style="margin:0;padding:24px;background:#eef7f2;font-family:'Segoe UI',Arial,sans-serif;color:#10241c">
-  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #d3e5dc">
-    <div style="background:linear-gradient(100deg,#04231a,#047857 55%,#10b981);padding:24px 26px;color:#fff">
-      <div style="font-size:11px;letter-spacing:.18em;text-transform:uppercase;opacity:.85">${escapeHtml(companyName)}</div>
-      <div style="font-size:22px;font-weight:700;margin-top:6px">${escapeHtml(label)} ${escapeHtml(doc.doc_number)}</div>
-    </div>
-    <div style="padding:24px 26px">
-      <div style="font-size:14px;line-height:1.65">${bodyHtml}</div>
-      <table style="width:100%;border-collapse:collapse;font-size:14px;margin:18px 0">
-        <tr><td style="padding:6px 0;color:#536b60">Total</td><td align="right" style="padding:6px 0;font-weight:700">${escapeHtml(total)}</td></tr>
-        ${
-          balance > 0
-            ? `<tr><td style="padding:6px 0;color:#536b60">Balance due</td><td align="right" style="padding:6px 0;font-weight:700;color:#047857">${escapeHtml(fmt(balance))}</td></tr>`
-            : ''
-        }
-      </table>
-      <p style="margin:0;color:#536b60;font-size:13px">The ${escapeHtml(label.toLowerCase())} PDF is attached.</p>
-    </div>
-    <div style="padding:16px 26px;background:#f3faf6;font-size:12px;color:#536b60">
-      ${escapeHtml(companyName)}${contact ? ` &middot; ${contact}` : ''}
-    </div>
-  </div>
-</body></html>`;
+  const html = buildDocumentEmailHtml({
+    companyName,
+    label,
+    docNumber: str(doc.doc_number),
+    bodyText,
+    total,
+    balance: balance > 0 ? fmt(balance) : null,
+    contact: [doc.company_phone, doc.company_email, doc.company_website],
+  });
 
   const filename = `${String(doc.doc_number || 'document').replace(/[^A-Za-z0-9._-]+/g, '-') || 'document'}.pdf`;
   const rawFrom = String(process.env.SMTP_FROM || '').trim();
