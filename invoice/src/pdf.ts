@@ -11,6 +11,7 @@ import { getFontEmbedCSS, toCanvas } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import type { InvoiceTemplate } from './api';
 import type { SheetCompany, SheetDoc } from './DocumentSheet';
+import { normalizeDocumentLogo, resolveDocumentLogo } from './documentLogo';
 
 const PAGE_W = 210;
 const M = 15;
@@ -113,44 +114,20 @@ interface LogoImage {
 }
 
 /**
- * Rasterise the company logo so jsPDF can embed it. Fetching and drawing via a
- * canvas also converts WebP/SVG marks (which jsPDF cannot embed directly) into
- * a PNG data URL. Failure is non-fatal: the PDF falls back to a monogram.
+ * Rasterise the document logo so jsPDF can embed it. The shared normaliser
+ * applies the same house-template choice and transparent-padding trim as the
+ * on-screen sheet, so the vector fallback never drifts from the preview.
+ * Failure is non-fatal: the PDF falls back to a monogram.
  */
-async function loadLogo(company: SheetCompany): Promise<LogoImage | null> {
-  const source = company.logo_url || (company.logo_path ? `/images/${company.logo_path}` : '');
+async function loadLogo(
+  company: SheetCompany,
+  template?: InvoiceTemplate | null
+): Promise<LogoImage | null> {
+  const source = resolveDocumentLogo(company, template);
   if (!source) return null;
-  let objectUrl: string | null = null;
-  try {
-    const res = await fetch(source, { credentials: 'include' });
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    if (!blob.type.startsWith('image/')) return null;
-    objectUrl = URL.createObjectURL(blob);
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = reject;
-      el.src = objectUrl as string;
-    });
-    const nw = img.naturalWidth || img.width || 0;
-    const nh = img.naturalHeight || img.height || 0;
-    if (!nw || !nh) return null;
-    const scale = Math.min(1, 900 / Math.max(nw, nh));
-    const w = Math.max(1, Math.round(nw * scale));
-    const h = Math.max(1, Math.round(nh * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, w, h);
-    return { dataUrl: canvas.toDataURL('image/png'), ratio: nw / nh };
-  } catch {
-    return null;
-  } finally {
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
-  }
+  const normalized = await normalizeDocumentLogo(source);
+  if (!normalized) return null;
+  return { dataUrl: normalized.src, ratio: normalized.visibleRatio };
 }
 
 export interface InvoicePdfInput {
@@ -174,7 +151,7 @@ export async function buildInvoicePdf({ doc, company, template, title }: Invoice
   const accent = accentRgb(template);
   const zebra = tint(accent, 0.055);
   const soft = tint(accent, 0.12);
-  const logo = template?.showLogo === false ? null : await loadLogo(company);
+  const logo = template?.showLogo === false ? null : await loadLogo(company, template);
 
   const round2 = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100;
   const items = Array.isArray(doc.items) ? doc.items : [];

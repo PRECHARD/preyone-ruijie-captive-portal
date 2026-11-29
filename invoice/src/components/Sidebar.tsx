@@ -193,14 +193,14 @@ function clearAuthStorage(): void {
 export function Brand({ company }: { company?: Company | null }) {
   // The platform mark is a house asset and is intentionally hard-coded: tenant
   // logo uploads live on invoices/receipts, never on the workspace chrome.
-  // The lockup mirrors the auth hero's mark + division hierarchy, but on a
-  // dark glass card instead of the hero's white wordmark plate.
+  // The lockup mirrors the auth hero's mark + division hierarchy, but uses the
+  // inverse white mark on the dark glass card instead of the hero's white plate.
   const companyName = String(company?.name || '').trim();
   return (
     <div className="brand">
       <div className="brand-lockup">
         <span className="brand-tile">
-          <img className="brand-logo" src="/images/preyonelogomainzw-email.png" alt="Preyone" />
+          <img className="brand-logo" src="/images/preyone-logo-mainInverse-400.png" alt="Preyone" />
         </span>
         <span className="brand-copy">
           <span className="brand-name">Preyone</span>

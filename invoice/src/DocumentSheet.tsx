@@ -1,5 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { InvoiceTemplate } from './api';
+import {
+  normalizeDocumentLogo,
+  resolveDocumentLogo,
+  type NormalizedLogo,
+} from './documentLogo';
 
 /**
  * A4 document sheet.
@@ -300,9 +305,23 @@ export function DocumentSheet({
   const hasContact = Boolean(company.support_phone || company.email || company.website);
   const contactLine = [company.support_phone].filter(Boolean).join('  |  ');
 
-  const logo =
-    company.logo_url || (company.logo_path ? `/images/${company.logo_path}` : null) || '/brand/Preyone.svg';
+  // House templates always use the house mark; tenant logos are reserved for
+  // client templates. The shared helper keeps DOM, print and PDF in agreement.
+  const logo = resolveDocumentLogo(company, template);
   const showLogo = template?.showLogo !== false;
+  const [normalizedLogo, setNormalizedLogo] = useState<NormalizedLogo | null>(null);
+  useEffect(() => {
+    let active = true;
+    setNormalizedLogo(null);
+    if (showLogo) {
+      normalizeDocumentLogo(logo).then((value) => {
+        if (active) setNormalizedLogo(value);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [logo, showLogo]);
   const legacy = isLegacyTemplate(template);
   const docLabel = quote ? 'Quotation' : 'Invoice';
 
@@ -447,7 +466,7 @@ export function DocumentSheet({
         {showLogo ? (
           <img
             className="a4-brand-logo"
-            src={logo}
+            src={normalizedLogo?.src || logo}
             alt={company.name || 'Company logo'}
             crossOrigin="anonymous"
           />
