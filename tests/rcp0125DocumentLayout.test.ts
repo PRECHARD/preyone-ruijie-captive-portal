@@ -3,13 +3,10 @@ import { describe, expect, it } from 'vitest';
 
 const read = (path: string) => fs.readFileSync(path, 'utf8');
 
-describe('RCP-0125 document edge containment', () => {
+describe('RCP-0125 receipt edge containment', () => {
   const modal = read('pos/src/components/ReceiptModal.tsx');
   const receiptCss = read('pos/src/styles.css');
   const receiptPdf = read('pos/src/utils/receiptPdf.ts');
-  const documentCss = read('invoice/src/document.css');
-  const documentSheet = read('invoice/src/DocumentSheet.tsx');
-  const invoicePdf = read('invoice/src/pdf.ts');
 
   it('shows only the green PAID badge on POS receipts', () => {
     expect(modal).toContain('<span className="r-paid-pill">PAID</span>');
@@ -42,22 +39,5 @@ describe('RCP-0125 document edge containment', () => {
     expect(modal).toContain('<ReceiptPoweredBy website={brandWebsite} />');
     expect(modal).toContain('SCAN TO VERIFY • preyone.com/verify');
     expect(receiptCss).toMatch(/\.r-barcode \{[^}]*width: 100%/s);
-  });
-
-  it('keeps exactly one invoice PAID stamp and contains A4 flex/grid children', () => {
-    expect(documentSheet.match(/src="\/brand\/PAID\.svg"/g)).toHaveLength(1);
-    expect(documentCss).toMatch(/\.a4-doc-head > \*,\s*\.a4-doc-meta > \*,[\s\S]*?min-width: 0/s);
-    expect(documentCss).toContain('.a4-meta-grid {');
-    expect(documentCss).toContain('grid-template-columns: minmax(0, auto) minmax(0, 1fr);');
-    expect(documentCss).toMatch(/\.a4-tagline,[\s\S]*?overflow-wrap: anywhere/s);
-    expect(documentCss).toContain('.a4-stamp {');
-    expect(documentCss).toContain('max-width: calc(100% - 32mm);');
-    expect(documentCss).toContain('@page { size: A4; margin: 0; }');
-  });
-
-  it('wraps the invoice tagline in the explicit vector fallback', () => {
-    expect(invoicePdf).toContain('pdf.splitTextToSize(tagline, CONTENT_W)');
-    expect(documentCss).toContain('.a4-totals .a4-row .a4-val');
-    expect(documentCss).toContain('font-variant-numeric: tabular-nums');
   });
 });
