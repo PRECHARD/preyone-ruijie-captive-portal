@@ -501,8 +501,8 @@ export default function SettingsView({
                   <span>Receipt logo</span>
                   <div className="settings-logo-row">
                     <div className="settings-logo-preview" aria-hidden="true">
-                      {company?.branding?.logoUrl || company?.logo_url ? (
-                        <img src={company?.branding?.logoUrl || company?.logo_url || ''} alt="" />
+                      {company?.branding?.receipt?.logoUrl || company?.branding?.logoUrl || company?.logo_url ? (
+                        <img src={(company?.branding?.receipt?.logoUrl as string | undefined) || company?.branding?.logoUrl || company?.logo_url || ''} alt="" />
                       ) : (
                         <span>No logo</span>
                       )}
@@ -644,9 +644,9 @@ export default function SettingsView({
               <aside className="settings-preview">
                 <span className="settings-eyebrow">Receipt preview</span>
                 <div className="settings-receipt">
-                  {(company?.branding?.logoUrl || company?.logo_url) ? (
+                  {(company?.branding?.receipt?.logoUrl || company?.branding?.logoUrl || company?.logo_url) ? (
                     <img
-                      src={company?.branding?.logoUrl || company?.logo_url || ''}
+                      src={(company?.branding?.receipt?.logoUrl as string | undefined) || company?.branding?.logoUrl || company?.logo_url || ''}
                       alt=""
                       className="settings-receipt-logo"
                     />

@@ -222,7 +222,7 @@ export default function ReceiptModal({
   const settleLogo = useCallback(async () => {
     await Promise.race([
       logoTask.current,
-      new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 5000)),
     ]).catch(() => undefined);
     await nextPaint();
   }, []);

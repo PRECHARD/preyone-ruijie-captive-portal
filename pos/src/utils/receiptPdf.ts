@@ -112,8 +112,8 @@ function drawReceipt(doc: jsPDF, opts: ReceiptPdfOptions, pw: number, m: number)
 
   if (opts.logoDataUri) {
     try {
-      const maxW = 22;
-      const maxH = 14;
+      const maxW = 37;
+      const maxH = 6.35;
       let lw: number;
       let lh: number;
       if (opts.logoNatural && opts.logoNatural.w > 0 && opts.logoNatural.h > 0) {
