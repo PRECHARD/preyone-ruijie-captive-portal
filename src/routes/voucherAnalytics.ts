@@ -55,6 +55,8 @@ export interface ConsumptionRow {
   totalMB: number | null;
   pct: number | null;
   expiryTime: number | null;
+  /** Latest renewal timestamp (epoch-ms) for recency sorting in the Consumption tab. */
+  renewedAt?: number | string | Date | null;
   status: ConsumptionStatus;
   onlineNow: boolean;
   activeDevices: number;
@@ -79,12 +81,18 @@ async function buildLiveRows(
   const codes = vouchers
     .map((v) => String(v.voucherCode ?? '').trim().toLowerCase())
     .filter(Boolean);
-  const localByCode = new Map<string, { holderName: string | null; holderPhone: string | null; priceAmount: number | null; packageTier: string | null }>();
+  const localByCode = new Map<string, { holderName: string | null; holderPhone: string | null; priceAmount: number | null; packageTier: string | null; renewedAt: string | Date | null }>();
   if (codes.length > 0) {
     const { rows: localRows } = await pool.query(
-      `SELECT lower(code) AS code, holder_name, holder_phone, price_amount, package_tier
-         FROM vouchers
-        WHERE lower(code) = ANY($1::text[]) AND deleted_at IS NULL`,
+      `SELECT lower(v.code) AS code, v.holder_name, v.holder_phone, v.price_amount, v.package_tier,
+              COALESCE(rn.renewal_count, 0) AS renewal_count, rn.last_renewed_at
+         FROM vouchers v
+         LEFT JOIN LATERAL (
+           SELECT COUNT(*)::int AS renewal_count, MAX(s.sold_at) AS last_renewed_at
+             FROM sales s
+            WHERE s.voucher_id = v.id AND s.sale_type = 'renewal'
+         ) rn ON TRUE
+        WHERE lower(v.code) = ANY($1::text[]) AND v.deleted_at IS NULL`,
       [[...new Set(codes)]]
     );
     for (const row of localRows) {
@@ -93,6 +101,7 @@ async function buildLiveRows(
         holderPhone: row.holder_phone ?? null,
         priceAmount: row.price_amount == null ? null : Number(row.price_amount),
         packageTier: row.package_tier ?? null,
+        renewedAt: row.last_renewed_at ?? null,
       });
     }
   }
@@ -112,6 +121,7 @@ async function buildLiveRows(
       totalMB: v.quotaMb ?? null,
       pct: pct == null ? null : Math.round(pct * 10) / 10,
       expiryTime: v.expiryTime ?? null,
+      renewedAt: local?.renewedAt ?? null,
       status: consumptionStatus(v, pct, now, thresholds),
       onlineNow: (v.currentClients ?? 0) > 0,
       activeDevices: Math.max(0, Math.trunc(Number(v.currentClients ?? 0))),
@@ -278,10 +288,17 @@ voucherAnalyticsRouter.get('/', async (_req: Request, res: Response) => {
     // Ruijie roster normally supplies (used/total/pct/devices) stay null so the
     // UI renders "—" rather than inventing numbers.
     const { rows: localRows } = await pool.query(
-      `SELECT code, package_tier, holder_name, holder_phone, price_amount, expires_at, is_disabled
-         FROM vouchers
-        WHERE deleted_at IS NULL
-        ORDER BY created_at DESC
+      `SELECT v.code, v.package_tier, v.holder_name, v.holder_phone, v.price_amount, v.expires_at, v.is_disabled,
+              COALESCE(rn.renewal_count, 0) AS renewal_count,
+              rn.last_renewed_at
+         FROM vouchers v
+         LEFT JOIN LATERAL (
+           SELECT COUNT(*)::int AS renewal_count, MAX(s.sold_at) AS last_renewed_at
+             FROM sales s
+            WHERE s.voucher_id = v.id AND s.sale_type = 'renewal'
+         ) rn ON TRUE
+        WHERE v.deleted_at IS NULL
+        ORDER BY COALESCE(rn.last_renewed_at, v.created_at) DESC
         LIMIT 500`
     );
     const now = Date.now();
@@ -304,6 +321,7 @@ voucherAnalyticsRouter.get('/', async (_req: Request, res: Response) => {
         totalMB: null,
         pct: null,
         expiryTime: expiry,
+        renewedAt: v.last_renewed_at ?? null,
         status,
         onlineNow: false,
         activeDevices: 0,

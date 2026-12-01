@@ -53,14 +53,14 @@ function escapeHtml(value: unknown): string {
 function reconciliationColor(status: MonthEndSummary['reconciliationStatus']): string {
   switch (status) {
     case 'Reconciled':
-      return '#22e6a8';
+      return '#34d399';
     case 'Overpaid':
-      return '#00ccff';
+      return '#e879f9';
     case 'Shortfall':
     case 'Pending':
-      return '#ffcc00';
+      return '#c026d3';
     default:
-      return '#e2e8f0';
+      return '#f5f3ff';
   }
 }
 
@@ -113,42 +113,42 @@ export function renderMonthEndHtml(vars: MonthEndTemplateVars): string {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;text-align:center;margin-bottom:18px">
       <tr>
         <td align="center" style="padding:0">
-          <p style="margin:0;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#00ccff;font-weight:700">Preyone Admin Console</p>
+          <p style="margin:0;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#e879f9;font-weight:700">Preyone Admin Console</p>
           <h2 style="margin:6px 0 4px;color:#ffffff;font-size:20px;line-height:1.3">Month-End Report</h2>
-          <p style="margin:0;color:#ffcc00;font-size:13px;font-weight:700">${values.PERIOD_LABEL}</p>
+          <p style="margin:0;color:#c026d3;font-size:13px;font-weight:700">${values.PERIOD_LABEL}</p>
         </td>
       </tr>
     </table>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;border-spacing:8px;margin-bottom:16px">
       <tr>
-        <td width="50%" style="background:#151f35;border:1px solid #3d3418;border-radius:12px;padding:14px">
-          <p style="margin:0 0 4px;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#a9b6cc">Total Monthly Revenue</p>
-          <p style="margin:0;font-size:24px;font-weight:800;color:#ffcc00">${values.TOTAL_REVENUE}</p>
+        <td width="50%" style="background:#121425;border:1px solid #4a1d5c;border-radius:12px;padding:14px">
+          <p style="margin:0 0 4px;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#a9a6c2">Total Monthly Revenue</p>
+          <p style="margin:0;font-size:24px;font-weight:800;color:#c026d3">${values.TOTAL_REVENUE}</p>
         </td>
-        <td width="50%" style="background:#112234;border:1px solid #174a63;border-radius:12px;padding:14px">
-          <p style="margin:0 0 4px;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#a9b6cc">Total Sales Count</p>
-          <p style="margin:0;font-size:24px;font-weight:800;color:#00ccff">${values.SALES_COUNT}</p>
+        <td width="50%" style="background:#121425;border:1px solid #4a1d5c;border-radius:12px;padding:14px">
+          <p style="margin:0 0 4px;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#a9a6c2">Total Sales Count</p>
+          <p style="margin:0;font-size:24px;font-weight:800;color:#e879f9">${values.SALES_COUNT}</p>
         </td>
       </tr>
       <tr>
-        <td width="50%" style="background:#1a1630;border:1px solid #46307a;border-radius:12px;padding:14px">
-          <p style="margin:0 0 4px;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#a9b6cc">Active Cash Handovers</p>
-          <p style="margin:0;font-size:24px;font-weight:800;color:#c084fc">${values.ACTIVE_HANDOVERS}</p>
+        <td width="50%" style="background:#121425;border:1px solid #4a1d5c;border-radius:12px;padding:14px">
+          <p style="margin:0 0 4px;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#a9a6c2">Active Cash Handovers</p>
+          <p style="margin:0;font-size:24px;font-weight:800;color:#a78bfa">${values.ACTIVE_HANDOVERS}</p>
         </td>
-        <td width="50%" style="background:#112234;border:1px solid #174a63;border-radius:12px;padding:14px">
-          <p style="margin:0 0 4px;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#a9b6cc">Staff Commissions</p>
-          <p style="margin:0;font-size:24px;font-weight:800;color:#00ccff">${values.STAFF_COMMISSIONS}</p>
+        <td width="50%" style="background:#121425;border:1px solid #4a1d5c;border-radius:12px;padding:14px">
+          <p style="margin:0 0 4px;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#a9a6c2">Staff Commissions</p>
+          <p style="margin:0;font-size:24px;font-weight:800;color:#e879f9">${values.STAFF_COMMISSIONS}</p>
         </td>
       </tr>
     </table>
-    <p style="margin:0 0 8px;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#a9b6cc">Reconciliation Status</p>
+    <p style="margin:0 0 8px;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#a9a6c2">Reconciliation Status</p>
     <p style="margin:0 0 18px;font-size:15px;font-weight:800;color:${values.RECON_COLOR}">${values.RECONCILIATION_STATUS}</p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;font-size:12px">
-      <thead><tr style="background:#122238">
-        <th align="left" style="padding:8px;color:#a9b6cc">Staff</th>
-        <th align="right" style="padding:8px;color:#a9b6cc">Sales</th>
-        <th align="right" style="padding:8px;color:#a9b6cc">Gross</th>
-        <th align="right" style="padding:8px;color:#a9b6cc">Comm.</th>
+      <thead><tr style="background:#121425">
+        <th align="left" style="padding:8px;color:#a9a6c2">Staff</th>
+        <th align="right" style="padding:8px;color:#a9a6c2">Sales</th>
+        <th align="right" style="padding:8px;color:#a9a6c2">Gross</th>
+        <th align="right" style="padding:8px;color:#a9a6c2">Comm.</th>
       </tr></thead>
       <tbody>${values.STAFF_ROWS}</tbody>
     </table>`;
@@ -158,16 +158,16 @@ export function renderMonthEndHtml(vars: MonthEndTemplateVars): string {
 /** One `<tr>` per staff member for the email table. */
 export function buildStaffRowsHtml(summary: MonthEndSummary): string {
   if (summary.staffCommissions.length === 0) {
-    return '<tr><td colspan="4" style="padding:12px;text-align:center;color:#66768f">No commission rows configured.</td></tr>';
+    return '<tr><td colspan="4" style="padding:12px;text-align:center;color:#71718c">No commission rows configured.</td></tr>';
   }
   return summary.staffCommissions
     .map((line, index) => {
-      const bg = index % 2 === 0 ? '#101a2e' : '#0f172a';
+      const bg = index % 2 === 0 ? '#121425' : '#0e101c';
       return `<tr style="background:${bg}">
-        <td align="left" style="padding:8px 8px;color:#e2e8f0;border-bottom:1px solid #1e3a5f">${escapeHtml(line.staffName)}</td>
-        <td align="right" style="padding:8px 8px;color:#8ea0bb;border-bottom:1px solid #1e3a5f">${line.salesCount}</td>
-        <td align="right" style="padding:8px 8px;color:#e2e8f0;border-bottom:1px solid #1e3a5f">${escapeHtml(money(line.gross, summary.currency))}</td>
-        <td align="right" style="padding:8px 8px;color:#ffcc00;font-weight:700;border-bottom:1px solid #1e3a5f">${escapeHtml(money(line.commissionDue, summary.currency))}</td>
+        <td align="left" style="padding:8px 8px;color:#f5f3ff;border-bottom:1px solid #23263a">${escapeHtml(line.staffName)}</td>
+        <td align="right" style="padding:8px 8px;color:#a9a6c2;border-bottom:1px solid #23263a">${line.salesCount}</td>
+        <td align="right" style="padding:8px 8px;color:#f5f3ff;border-bottom:1px solid #23263a">${escapeHtml(money(line.gross, summary.currency))}</td>
+        <td align="right" style="padding:8px 8px;color:#c026d3;font-weight:700;border-bottom:1px solid #23263a">${escapeHtml(money(line.commissionDue, summary.currency))}</td>
       </tr>`;
     })
     .join('');

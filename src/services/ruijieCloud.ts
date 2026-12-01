@@ -96,11 +96,23 @@ export interface RuijieUserGroup {
 export interface RuijieVoucher {
   codeNo: string;
   voucherCode?: string;
+  /** Internal cloud UUID. Required by the console's update/reset/disable APIs. */
+  uuid?: string;
+  tenantId?: string;
   expiryTime?: number;
   profile?: string;
+  profileId?: string;
   userGroupId?: string;
+  userGroupName?: string;
+  nameRef?: string;
   status?: string;
   comment?: string;
+  packagePrice?: number;
+  downloadRateLimit?: number;
+  uploadRateLimit?: number;
+  bindMac?: number;
+  limitClients?: number;
+  createTime?: number;
   // ΓöÇΓöÇ Accounting (verified live 2026-10-15) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
   // quota/usedQuota are MEGABYTES (quota: 5120 == 5 GB preLite_Daily),
   // usedTime is minutes of accumulated login time, loginTime is epoch-ms of
@@ -431,11 +443,22 @@ export async function getRuijieVouchers(input: GetRuijieVouchersInput = {}): Pro
       return list.map((v: any) => ({
         codeNo: String(v.codeNo ?? v.voucherCode ?? ''),
         voucherCode: v.voucherCode != null ? String(v.voucherCode) : v.codeNo != null ? String(v.codeNo) : undefined,
+        uuid: v.uuid != null ? String(v.uuid) : undefined,
+        tenantId: v.tenantId != null ? String(v.tenantId) : undefined,
         expiryTime: parseExpiry(v.expiryTime ?? v.expireTime ?? v.expire_time),
         profile: v.profile != null ? String(v.profile) : undefined,
+        profileId: v.profileId != null ? String(v.profileId) : undefined,
         userGroupId: v.userGroupId != null ? String(v.userGroupId) : undefined,
+        userGroupName: v.userGroupName != null ? String(v.userGroupName) : undefined,
+        nameRef: v.nameRef != null ? String(v.nameRef) : undefined,
         status: v.status != null ? String(v.status) : undefined,
         comment: v.comment != null ? String(v.comment) : undefined,
+        packagePrice: toNum(v.packagePrice),
+        downloadRateLimit: toNum(v.downloadRateLimit),
+        uploadRateLimit: toNum(v.uploadRateLimit),
+        bindMac: toNum(v.bindMac),
+        limitClients: toNum(v.limitClients),
+        createTime: parseExpiry(v.createTime),
         quotaMb: toNum(v.quota ?? v.quotaMb),
         usedQuotaMb: toNum(v.usedQuota ?? v.usedQuotaMb),
         usedTimeMin: toNum(v.usedTime ?? v.usedTimeMin),

@@ -84,6 +84,11 @@ interface Package {
     holder_phone?: string | null;
     // Sold-by display name returned by the voucher list query's admin_users join.
     sold_by_name?: string | null;
+    // Renewal ledger summary from the voucher list query. The voucher keeps one
+    // created_at; every renewal has its own sales.sold_at.
+    renewal_count?: number;
+    last_renewed_at?: string | null;
+    last_renewal_amount?: number | null;
     // Returned by the list query (admin.ts SELECT) and /vouchers/:id/renew.
     is_disabled?: boolean;
     deleted_at?: string | null;
@@ -211,13 +216,18 @@ export default function Vouchers() {
   const [renewPackageTier, setRenewPackageTier] = useState('');
   const [renewSaving, setRenewSaving] = useState(false);
   const [renewError, setRenewError] = useState('');
+  // Synchronous double-submit latch. `renewSaving` only updates after React
+  // re-renders, so two clicks in the same tick would both see `false` and book
+  // two sales rows. A ref flips immediately, before any await.
+  const renewInFlight = useRef(false);
   // Stamp of the last successful list sync, surfaced as the "Live" pill so an
   // operator can tell at a glance whether what they are reading is current.
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [listStatus, setListStatus] = useState('all');
+  const [voucherSearch, setVoucherSearch] = useState('');
+  const voucherSearchRef = useRef<HTMLInputElement | null>(null);
   const [syncingStatuses, setSyncingStatuses] = useState(false);
 
-  const [toggleBusy, setToggleBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Voucher | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
@@ -508,10 +518,12 @@ const codes = a.voucher_data?.codes;
     if (!ok) return;
     setVoucherActionBusy(v.id);
     try {
-      await api.post(`/vouchers/${v.id}/disable`, { disabled: disable });
+      const data = await api.post<any>(`/vouchers/${v.id}/disable`, { disabled: disable });
+      const remote = data?.ruijie_sync;
       showToast({
         title: disable ? 'Voucher Disabled' : 'Voucher Enabled',
-        message: `"${lc(v.code)}" is now ${disable ? 'disabled' : 'active'}`,
+        message: `"${lc(v.code)}" is now ${disable ? 'disabled' : 'active'}` +
+          (remote?.disabled ? ' · Ruijie Cloud updated' : remote?.skipped ? ` · local only (${remote.reason || 'Ruijie copy not found'})` : ''),
         type: 'success',
       });
       reloadVouchers();
@@ -536,16 +548,43 @@ const codes = a.voucher_data?.codes;
     }
     setVoucherActionBusy(v.id);
     try {
-      const data = await api.post<{ expires_at: string | null }>(`/vouchers/${v.id}/extend`, { minutes });
+      const data = await api.post<{ expires_at: string | null; ruijie_sync?: any }>(`/vouchers/${v.id}/extend`, { minutes });
+      const remote = data.ruijie_sync;
       showToast({
         title: 'Voucher Extended',
-        message: `"${lc(v.code)}" +${minutes} min (new expiry: ${data.expires_at ? fmtDate(data.expires_at) : 'never'})`,
+        message: `"${lc(v.code)}" +${minutes} min (new expiry: ${data.expires_at ? fmtDate(data.expires_at) : 'never'})` +
+          (remote?.reset ? ' · Ruijie Cloud reset' : remote?.skipped ? ` · local only (${remote.reason || 'Ruijie copy active/not found'})` : ''),
         type: 'success',
       });
       reloadVouchers();
       setDetailVoucher(prev => (prev && prev.id === v.id ? { ...prev, expires_at: data.expires_at ?? prev.expires_at } : prev));
     } catch (err: any) {
       showToast({ title: 'Failed', message: err.message || 'Could not extend voucher', type: 'error' });
+    } finally {
+      setVoucherActionBusy(null);
+    }
+  };
+
+  // ── Ruijie Cloud recovery — POST /vouchers/:id/reset-ruijie ──
+  // Clears the cloud usage/expiry counters without touching local history or
+  // booking a sale. Use this when the gateway still says an expired PIN is
+  // expired after the local record has been renewed/extended.
+  const handleResetRuijie = async (v: Voucher) => {
+    const ok = window.confirm(
+      `Reset voucher ${lc(v.code)} in Ruijie Cloud? This clears its cloud usage and expiry counters so the same PIN can be redeemed again. Local sales history is not changed.`
+    );
+    if (!ok) return;
+    setVoucherActionBusy(v.id);
+    try {
+      const data = await api.post<any>(`/vouchers/${v.id}/reset-ruijie`);
+      showToast({
+        title: 'Ruijie Cloud reset',
+        message: data?.message || `Voucher ${lc(v.code)} reset in Ruijie Cloud`,
+        type: 'success',
+      });
+      refreshVouchers();
+    } catch (err: any) {
+      showToast({ title: 'Ruijie reset failed', message: err.message || 'Could not reset the Ruijie voucher.', type: 'error' });
     } finally {
       setVoucherActionBusy(null);
     }
@@ -769,12 +808,21 @@ const codes = a.voucher_data?.codes;
     : null;
 
   const submitRenew = async () => {
-    if (!renewTarget || renewSaving) return;
+    if (!renewTarget || renewSaving || renewInFlight.current) return;
     const price = parseFloat(renewPrice);
     if (!Number.isFinite(price) || price <= 0) {
       setRenewError('Enter the amount the client paid for this renewal.');
       return;
     }
+    if (!Number.isFinite(renewDuration) || renewDuration <= 0) {
+      setRenewError('Enter a validity period greater than zero minutes.');
+      return;
+    }
+    if (renewDuration > 525600) {
+      setRenewError('A single renewal cannot exceed 525600 minutes (1 year).');
+      return;
+    }
+    renewInFlight.current = true;
     setRenewSaving(true);
     setRenewError('');
     try {
@@ -799,30 +847,46 @@ const codes = a.voucher_data?.codes;
     } catch (err: any) {
       setRenewError(err.message || 'Could not renew this voucher.');
     } finally {
+      renewInFlight.current = false;
       setRenewSaving(false);
     }
   };
 
-  // Disabling is reversible (the endpoint takes {disabled:false} to re-enable),
-  // unlike Delete which soft-deletes and turns the code off in the same breath.
-  const toggleDisable = async (v: Voucher) => {
-    if (toggleBusy) return;
-    const next = !v.is_disabled;
-    setToggleBusy(true);
+  // ── Search + paste-to-find ────────────────────────────────────────────────
+  // Operators usually paste a PIN straight from WhatsApp. Normalise edge
+  // whitespace and casing on paste/type, and fall back to a focused input when
+  // the browser refuses programmatic clipboard reads (insecure origin, Safari,
+  // or a denied permission prompt).
+  const handleVoucherSearchPaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
+    const text = event.clipboardData?.getData('text') ?? '';
+    if (!text) return;
+    event.preventDefault();
+    setVoucherSearch(text.trim().toUpperCase());
+  };
+
+  const pasteVoucherSearch = async () => {
     try {
-      await api.post(`/vouchers/${v.id}/disable`, { disabled: next });
+      if (!navigator.clipboard?.readText) throw new Error('clipboard_unavailable');
+      const text = await navigator.clipboard.readText();
+      const clean = text.trim().toUpperCase();
+      if (!clean) {
+        showToast({ title: 'Clipboard empty', message: 'Copy a voucher code first, then press Paste.', type: 'info' });
+        return;
+      }
+      setVoucherSearch(clean);
+    } catch {
+      voucherSearchRef.current?.focus();
       showToast({
-        title: next ? 'Voucher disabled' : 'Voucher enabled',
-        message: `${lc(v.code)} is now ${next ? 'blocked from redemption' : 'redeemable again'}`,
-        type: next ? 'warning' : 'success',
+        title: 'Paste with the keyboard',
+        message: 'Clipboard access was blocked. Press Ctrl+V (⌘V on Mac) in the search field.',
+        type: 'info',
       });
-      setDetailVoucher(prev => (prev && prev.id === v.id ? { ...prev, is_disabled: next, status: next ? 'Disabled' : prev.status } : prev));
-      setVouchers(prev => prev.map(x => (x.id === v.id ? { ...x, is_disabled: next, status: next ? 'Disabled' : x.status } : x)));
-    } catch (err: any) {
-      showToast({ title: 'Could not update voucher', message: err.message || 'Please try again.', type: 'error' });
-    } finally {
-      setToggleBusy(false);
     }
+  };
+
+  const clearVoucherSearch = () => {
+    setVoucherSearch('');
+    voucherSearchRef.current?.focus();
   };
 
   const confirmDelete = async () => {
@@ -1053,9 +1117,25 @@ const codes = a.voucher_data?.codes;
   const isRestrictedTier = selectedPkg && APPROVAL_TIERS.includes(selectedPkg.tier_name);
   const createDisabled = creating || (needsClockIn && !isClockedIn && !isRestrictedTier);
   const listStatuses = ['all', 'Unused', 'Active', 'Expired', 'Disabled'];
-  const filteredVouchers = listStatus === 'all'
-    ? vouchers
-    : vouchers.filter(v => (v.status || 'Unknown') === listStatus);
+  const searchTerm = voucherSearch.trim().toUpperCase();
+  const compactSearch = searchTerm.replace(/\s+/g, '');
+  const compactPhoneSearch = searchTerm.replace(/[\s-]/g, '');
+  const filteredVouchers = vouchers.filter(v => {
+    if (listStatus !== 'all' && (v.status || 'Unknown') !== listStatus) return false;
+    if (!searchTerm) return true;
+
+    const code = String(v.code || '').toUpperCase();
+    if (code.includes(searchTerm) || code.replace(/\s+/g, '').includes(compactSearch)) return true;
+
+    const holder = [v.holder_name, v.first_name, v.last_name, v.alias, v.redemption_name]
+      .filter(Boolean)
+      .join(' ')
+      .toUpperCase();
+    if (holder.includes(searchTerm)) return true;
+
+    const phone = [v.holder_phone, v.phone].filter(Boolean).join(' ').replace(/\s+/g, '');
+    return phone.includes(compactPhoneSearch);
+  });
 
   return (
     <div className="vouchers-page">
@@ -1116,17 +1196,7 @@ const codes = a.voucher_data?.codes;
             <div className="vcb-selected">
               <span className="vcb-pkg-badge">{selectedPkg?.tier_name || '—'}</span>
             </div>
-            <div className="vcb-code">
-              <label>Voucher Code</label>
-              <div className="input-with-btn">
-                <input type="text" value={vCode} onChange={e => setVCode(e.target.value.toLowerCase())} placeholder="Select a package" readOnly={!selectedPkg} />
-                {selectedPkg && (
-                  <button type="button" className="btn-icon" onClick={() => setVCode(generateCode(selectedPkg.tier_name))} title="Generate new code">
-                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 10a7 7 0 1 1-2-5" /><polyline points="17 3 17 7 13 7" /></svg>
-                  </button>
-                )}
-              </div>
-            </div>
+            {/* Voucher code is minted/generated automatically; no manual code entry. */}
             <div className="vcb-meta vcb-meta--price">
               <label>Sale Price</label>
               <div className="stepper">
@@ -1506,6 +1576,45 @@ const codes = a.voucher_data?.codes;
       <div className="section-head" style={{ marginTop: '2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
         <h2 className="section-head-title" style={{ margin: 0 }}>Voucher List</h2>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div className="voucher-search" role="search">
+            <svg className="voucher-search__icon" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <circle cx="8.5" cy="8.5" r="5.5" />
+              <path d="M13 13l4 4" />
+            </svg>
+            <input
+              ref={voucherSearchRef}
+              className="voucher-search__input"
+              type="search"
+              value={voucherSearch}
+              onChange={e => setVoucherSearch(e.target.value.toUpperCase())}
+              onPaste={handleVoucherSearchPaste}
+              placeholder="Search code, holder or phone"
+              aria-label="Search vouchers by code, holder name or phone"
+              spellCheck={false}
+              autoComplete="off"
+            />
+            {voucherSearch && (
+              <button
+                type="button"
+                className="voucher-search__clear"
+                onClick={clearVoucherSearch}
+                aria-label="Clear voucher search"
+                title="Clear search"
+              >
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M4 4l8 8M12 4l-8 8" />
+                </svg>
+              </button>
+            )}
+            <button
+              type="button"
+              className="voucher-search__paste"
+              onClick={() => { void pasteVoucherSearch(); }}
+              title="Paste a voucher code from the clipboard"
+            >
+              Paste
+            </button>
+          </div>
           <select
             className="form-select"
             aria-label="Filter vouchers by status"
@@ -1542,7 +1651,9 @@ const codes = a.voucher_data?.codes;
         {vouchers.length === 0 ? (
           <div className="table-empty"><p>No vouchers created yet.</p></div>
         ) : filteredVouchers.length === 0 ? (
-          <div className="table-empty"><p>No vouchers match this status.</p></div>
+          <div className="table-empty">
+            <p>{searchTerm ? `No vouchers match “${voucherSearch.trim()}”.` : 'No vouchers match this status.'}</p>
+          </div>
         ) : (
           <table className="data-table">
             <thead><tr><th>Code</th><th>Status</th><th>Price</th><th>Duration</th><th>Bandwidth</th><th>Data</th><th>Max Uses</th><th>Used</th><th>Devices</th><th>Package</th><th>Created</th><th>Actions</th></tr></thead>
@@ -1564,12 +1675,20 @@ const codes = a.voucher_data?.codes;
                           <span className="live-dot" />In use
                         </span>
                       )}
+                      {(v.renewal_count ?? 0) > 0 && (
+                        <span
+                          className="badge badge--renewal"
+                          title={`Renewed ${v.renewal_count} time${v.renewal_count === 1 ? '' : 's'}${v.last_renewed_at ? ` · last ${fmtDate(v.last_renewed_at)}` : ''}`}
+                        >
+                          ↻ {v.renewal_count}
+                        </span>
+                      )}
                     </span>
                   </td>
                   <td><span className="money money--sm">{v.price_amount ? '$' + parseFloat(v.price_amount).toFixed(2) : '—'}</span></td>
                   <td>{fmtDur(v.duration_min)}</td>
                   <td>{v.bandwidth_mbps_up}/{v.bandwidth_mbps_down} Mbps</td>
-                  <td>{v.is_uncapped ? 'Unlimited' : (v.data_limit_gb ?? 'Unlimited') + ' GB'}</td>
+                  <td>{v.is_uncapped || v.data_limit_gb == null ? 'Unlimited' : `${v.data_limit_gb} GB`}</td>
                   <td>{v.max_uses}</td>
                   <td>
                     <span className="used-cell">
@@ -1591,14 +1710,18 @@ const codes = a.voucher_data?.codes;
                   <td>
                     <div className="row-actions">
                       <button
-                        className="btn-sm"
+                        className="btn-sm row-action"
                         onClick={() => setDetailVoucher(v)}
                         aria-label={`View details for voucher ${lc(v.code)}`}
                       >
-                        Details
+                        <svg className="row-action__icon" viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                          <path d="M1.8 10S4.6 4.5 10 4.5 18.2 10 18.2 10 15.4 15.5 10 15.5 1.8 10 1.8 10Z" />
+                          <circle cx="10" cy="10" r="2.6" />
+                        </svg>
+                        <span>Details</span>
                       </button>
                       <button
-                        className="btn-sm"
+                        className="btn-sm row-action"
                         onClick={() => {
                           setEditHolderVoucher(v);
                           setEditName(v.holder_name || '');
@@ -1607,23 +1730,37 @@ const codes = a.voucher_data?.codes;
                         }}
                         aria-label={`Edit holder for voucher ${lc(v.code)}`}
                       >
-                        Edit Holder
+                        <svg className="row-action__icon" viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                          <circle cx="8" cy="6.5" r="3" />
+                          <path d="M2.5 17c.4-3 2.6-4.8 5.5-4.8 1.2 0 2.2.3 3.1.9" />
+                          <path d="M13.2 12.2l4.1 4.1M15.6 10.7l1.7 1.7-2.4 2.4-1.7-1.7z" />
+                        </svg>
+                        <span>Edit Holder</span>
                       </button>
                       <button
-                        className="btn-sm"
+                        className="btn-sm row-action"
                         disabled={voucherActionBusy === v.id}
                         onClick={() => handleToggleDisable(v)}
                         aria-label={`${v.status === 'Disabled' ? 'Enable' : 'Disable'} voucher ${lc(v.code)}`}
                       >
-                        {voucherActionBusy === v.id ? '…' : v.status === 'Disabled' ? 'Enable' : 'Disable'}
+                        <svg className="row-action__icon" viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                          <path d="M10 2.5v6" />
+                          <path d="M5.6 4.7a7 7 0 1 0 8.8 0" />
+                        </svg>
+                        <span>{voucherActionBusy === v.id ? 'Working…' : v.status === 'Disabled' ? 'Enable' : 'Disable'}</span>
                       </button>
                       <button
-                        className="btn-sm"
+                        className="btn-sm row-action"
                         disabled={voucherActionBusy === v.id}
                         onClick={() => handleExtend(v)}
                         aria-label={`Extend voucher ${lc(v.code)}`}
                       >
-                        Extend
+                        <svg className="row-action__icon" viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                          <circle cx="9" cy="11" r="6.2" />
+                          <path d="M9 7.5V11l2.4 1.5" />
+                          <path d="M14.5 2.8l1.7 1.7-2.1 2.1" />
+                        </svg>
+                        <span>Extend</span>
                       </button>
                     </div>
                   </td>
@@ -1752,49 +1889,93 @@ const codes = a.voucher_data?.codes;
         const devices = (Array.isArray(v.devices) && v.devices.length > 0)
           ? v.devices
           : macs.map(m => ({ mac_address: m, label: null, is_active: true, bound_at: null, last_seen_at: null, unbound_at: null }));
+        const activeDevices = v.device_count ?? devices.length;
+        const maxUses = Math.max(1, v.max_uses || 1);
+        const usedUses = v.used_count || 0;
+        const usedPct = Math.min(100, Math.round((usedUses / maxUses) * 100));
+        const dataLabel = v.is_uncapped || v.data_limit_gb == null ? 'Unlimited' : `${v.data_limit_gb} GB`;
+        const trafficLabel = trafficUsed ? `${trafficUsed}${trafficTotal ? ' / ' + trafficTotal : ''}` : 'No usage recorded';
+        const expiryLabel = v.expires_at ? fmtDate(v.expires_at) : 'Never expires';
+        const sessionLabel = redemptionMac || 'No MAC captured';
+        const sessionMeta = redemptionAt
+          ? `Redeemed ${fmtDate(redemptionAt)}`
+          : v.last_seen_at
+            ? `Last seen ${fmtDate(v.last_seen_at)}`
+            : 'No session yet';
 
         return (
           <Modal open onClose={() => setDetailVoucher(null)} title={`Voucher ${lc(v.code)}`} wide>
-            <div className="voucher-detail">
+            <div className="voucher-detail voucher-detail--streamlined">
               <div className="vd-head">
-                <div className="vd-code" onClick={() => copyCode(lc(v.code))} title="Click to copy">{lc(v.code)}</div>
-                <span className="vd-badges">
+                <div className="vd-head__identity">
+                  <span className="vd-eyebrow">Voucher PIN</span>
+                  <div className="vd-code" onClick={() => copyCode(lc(v.code))} title="Click to copy">{lc(v.code)}</div>
+                </div>
+                <div className="vd-head__meta">
                   <span className={`badge badge--${statusTone(v.status)}`}>{v.status || 'Unknown'}</span>
-                  {(v.device_count ?? 0) > 0 && (
+                  {activeDevices > 0 && (
                     <span className="badge badge--live"><span className="live-dot" />In use</span>
                   )}
-                </span>
+                  <span className="vd-head__package">{v.package_tier || 'Custom'}</span>
+                </div>
               </div>
 
-              <div className="vd-grid">
-                <div className="vd-cell"><span className="vd-label">Price</span><span className="vd-value">{v.price_amount ? '$' + parseFloat(v.price_amount).toFixed(2) : '—'}</span></div>
-                <div className="vd-cell"><span className="vd-label">Duration</span><span className="vd-value">{fmtDur(v.duration_min)}</span></div>
-                <div className="vd-cell"><span className="vd-label">Bandwidth</span><span className="vd-value">{v.bandwidth_mbps_up}/{v.bandwidth_mbps_down} Mbps</span></div>
-                <div className="vd-cell"><span className="vd-label">Data</span><span className="vd-value">{v.is_uncapped ? 'Unlimited' : (v.data_limit_gb ?? 'Unlimited') + ' GB'}</span></div>
-                <div className="vd-cell"><span className="vd-label">Uses</span><span className="vd-value">{v.used_count}/{v.max_uses}</span></div>
-                <div className="vd-cell"><span className="vd-label">Devices</span><span className="vd-value">{(v.device_count ?? 0)}/{maxDevices ?? '—'}</span></div>
-                <div className="vd-cell"><span className="vd-label">Package</span><span className="vd-value">{v.package_tier || '—'}</span></div>
-                <div className="vd-cell"><span className="vd-label">Created</span><span className="vd-value">{fmtDate(v.created_at)}</span></div>
-                <div className="vd-cell"><span className="vd-label">Activated</span><span className="vd-value">{v.activated_at ? fmtDate(v.activated_at) : '—'}</span></div>
-                <div className="vd-cell"><span className="vd-label">Last seen</span><span className="vd-value">{v.last_seen_at ? fmtDate(v.last_seen_at) : '—'}</span></div>
-                <div className="vd-cell"><span className="vd-label">First redeemed</span><span className="vd-value">{v.first_redeemed_at ? fmtDate(v.first_redeemed_at) : '—'}</span></div>
-                <div className="vd-cell"><span className="vd-label">Expires</span><span className="vd-value">{fmtDate(v.expires_at)}</span></div>
+              <div className="vd-telemetry">
+                <div className="vd-tile">
+                  <span className="vd-label">Plan &amp; Price</span>
+                  <span className="vd-tile__value">{v.package_tier || 'Custom'}</span>
+                  <span className="vd-tile__meta">{v.price_amount ? '$' + parseFloat(v.price_amount).toFixed(2) : 'No price recorded'}</span>
+                </div>
+
+                <div className="vd-tile">
+                  <span className="vd-label">Quota &amp; Speed</span>
+                  <span className="vd-tile__value">{dataLabel}</span>
+                  <span className="vd-tile__meta">{v.bandwidth_mbps_up}/{v.bandwidth_mbps_down} Mbps · {trafficLabel}</span>
+                </div>
+
+                <div className="vd-tile">
+                  <span className="vd-label">Validity &amp; Expiry</span>
+                  <span className="vd-tile__value">{fmtDur(v.duration_min)}</span>
+                  <span className="vd-tile__meta">Expires {expiryLabel}</span>
+                  {(v.renewal_count ?? 0) > 0 && (
+                    <span className="vd-tile__meta vd-tile__meta--renewal">
+                      ↻ Renewed {v.renewal_count}×{v.last_renewed_at ? ` · last ${fmtDate(v.last_renewed_at)}` : ''}
+                    </span>
+                  )}
+                </div>
+
+                <div className="vd-tile">
+                  <span className="vd-label">Usage &amp; Devices</span>
+                  <span className="vd-tile__value">{usedUses}/{v.max_uses} uses</span>
+                  <span className="vd-tile__meta">{activeDevices}/{maxDevices ?? '—'} device slots</span>
+                  <span className="vd-meter" aria-hidden="true"><span className="vd-meter__fill" style={{ width: `${usedPct}%` }} /></span>
+                </div>
+
+                <div className="vd-tile">
+                  <span className="vd-label">Subscriber</span>
+                  <span className="vd-tile__value">{redemptionName || 'Unassigned'}</span>
+                  <span className="vd-tile__meta">{redemptionPhone || 'No phone on file'}</span>
+                </div>
+
+                <div className="vd-tile">
+                  <span className="vd-label">Session / MAC</span>
+                  <span className="vd-tile__value vd-mono">{sessionLabel}</span>
+                  <span className="vd-tile__meta">{sessionMeta}</span>
+                </div>
               </div>
 
-              {(redemptionName || redemptionPhone || redemptionMac || redemptionAt || trafficUsed || theRedemptions.length > 0) && (
-                <section className="vd-section">
-                  <h4 className="vd-section-title">Redemption</h4>
-                  <div className="vd-grid">
-                    <div className="vd-cell"><span className="vd-label">Holder</span><span className="vd-value">{redemptionName || '—'}</span></div>
-                    <div className="vd-cell"><span className="vd-label">Phone</span><span className="vd-value">{redemptionPhone || '—'}</span></div>
-                    <div className="vd-cell"><span className="vd-label">MAC</span><span className="vd-value vd-mono">{redemptionMac || '—'}</span></div>
-                    <div className="vd-cell"><span className="vd-label">Redeemed on</span><span className="vd-value">{redemptionAt ? fmtDate(redemptionAt) : '—'}</span></div>
-                    <div className="vd-cell"><span className="vd-label">Traffic</span><span className="vd-value">{trafficUsed ? `${trafficUsed}${trafficTotal ? ' / ' + trafficTotal : ''}` : '—'}</span></div>
-                  </div>
-                  {theRedemptions.length > 0 && (
-                    <>
-                      <p className="vd-count">{theRedemptions.length} activation{theRedemptions.length === 1 ? '' : 's'} recorded</p>
-                      <ul className="vd-macs">
+              <details className="vd-activity">
+                <summary className="vd-activity__summary">
+                  <span>Activity &amp; bindings</span>
+                  <span className="vd-activity__hint">
+                    {theRedemptions.length} activation{theRedemptions.length === 1 ? '' : 's'} · {devices.length} device{devices.length === 1 ? '' : 's'}
+                  </span>
+                </summary>
+                <div className="vd-activity__body">
+                  <div className="vd-activity__column">
+                    <h5 className="vd-activity__title">Activation history</h5>
+                    {theRedemptions.length > 0 ? (
+                      <ul className="vd-macs vd-macs--stack">
                         {theRedemptions.map((red, i) => (
                           <li key={i}>
                             {red.full_name || 'Unknown person'}
@@ -1804,124 +1985,142 @@ const codes = a.voucher_data?.codes;
                           </li>
                         ))}
                       </ul>
-                    </>
-                  )}
-                </section>
-              )}
+                    ) : (
+                      <p className="muted">No activation history recorded.</p>
+                    )}
+                  </div>
+                  <div className="vd-activity__column">
+                    <h5 className="vd-activity__title">Bound devices</h5>
+                    {devices.length > 0 ? (
+                      <ul className="vd-macs vd-macs--stack">
+                        {devices.map(d => (
+                          <li key={d.mac_address}>
+                            <span className="vd-mono">{d.mac_address}</span>
+                            {d.label ? ` · ${d.label}` : ''}
+                            {d.bound_at ? ` · bound ${fmtDate(d.bound_at)}` : ''}
+                            {d.last_seen_at ? ` · last seen ${fmtDate(d.last_seen_at)}` : ''}
+                            {!d.is_active ? ' · released' : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="muted">No devices currently bound.</p>
+                    )}
+                  </div>
+                </div>
+              </details>
 
-              <section className="vd-section">
-                <h4 className="vd-section-title">Device bindings</h4>
-                <p className="vd-count">{(v.device_count ?? macs.length)} of {maxDevices ?? '—'} device slot{(maxDevices ?? 2) === 1 ? '' : 's'} in use</p>
-                {devices.length > 0 ? (
-                  <ul className="vd-macs">
-                    {devices.map(d => (
-                      <li key={d.mac_address}>
-                        <span className="vd-mono">{d.mac_address}</span>
-                        {d.label ? ` · ${d.label}` : ''}
-                        {d.bound_at ? ` · bound ${fmtDate(d.bound_at)}` : ''}
-                        {d.last_seen_at ? ` · last seen ${fmtDate(d.last_seen_at)}` : ''}
-                        {!d.is_active ? ' · released' : ''}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="muted">No devices currently bound.</p>
-                )}
+              <div className="vd-actionbar">
                 {canManageVoucher && (
-                  <button
-                    className="btn-sm btn-reject"
-                    onClick={() => handleReleaseMac(v)}
-                    disabled={releasingMac || (v.device_count ?? macs.length) === 0}
-                  >
-                    {releasingMac ? 'Releasing…' : 'Release all bindings'}
-                  </button>
-                )}
-              </section>
-
-              <section className="vd-section">
-                <h4 className="vd-section-title">Manage</h4>
-                <p className="vd-count">
-                  Block redemption or push the expiry date out. Changes are audit-logged.
-                </p>
-                <div className="vd-actions">
-                  <button
-                    className="btn-sm"
-                    disabled={voucherActionBusy === v.id}
-                    onClick={() => handleToggleDisable(v)}
-                  >
-                    {v.status === 'Disabled' ? 'Re-enable' : 'Disable'}
-                  </button>
-                  <button
-                    className="btn-sm"
-                    disabled={voucherActionBusy === v.id}
-                    onClick={() => handleExtend(v)}
-                  >
-                    Extend expiry…
-                  </button>
-                  {isMgmt && (
-                    <button
-                      className="btn-sm btn-reject"
-                      disabled={voucherActionBusy === v.id}
-                      onClick={() => handleArchive(v)}
-                      title="Soft-delete this voucher (history preserved)"
-                    >
-                      Archive
-                    </button>
-                  )}
-                </div>
-              </section>
-
-              <section className="vd-section">
-                <h4 className="vd-section-title">Share &amp; Notify</h4>
-                <p className="vd-count">Download, print, or send this voucher as an image.</p>
-                <div className="vd-actions">
-                  <button className="btn-sm" onClick={() => copyVoucherPin(v.code)} title="Copy the voucher PIN only">
-                    Copy All
-                  </button>
-                  <button className="btn-action btn-action--download" onClick={() => handleDownloadJpeg(v)}>
-                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10 3v12M5 10l5 5 5-5" /><path d="M3 16v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1" /></svg>
-                    Download JPEG
-                  </button>
-                  <button className="btn-action btn-action--print" onClick={() => printVoucherPdf(v)}>
-                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 4h12v12H4z" /><path d="M7 10h6M10 7v6" /></svg>
-                    Print
-                  </button>
-                  <button className="btn-action btn-action--wa" onClick={() => { void shareWhatsApp(v); }} aria-label="Share voucher on WhatsApp" title="Share on WhatsApp" disabled={sharingWa}>
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
-                    <span className="vd-action-label">{sharingWa ? 'Preparing…' : 'Send via WhatsApp'}</span>
-                  </button>
-                </div>
-              </section>
-
-              {canManageVoucher && (
-                <section className="vd-section">
-                  <h4 className="vd-section-title">Manage</h4>
-                  <p className="vd-count">
-                    Renew keeps this PIN, buys the client another period and books the payment as a new sale.
-                    Disable blocks redemption but keeps the voucher (and its history) intact.
-                  </p>
-                  <div className="vd-actions">
-                    <button className="btn-sm btn-approve" onClick={() => openRenew(v)}>
+                  <div className="vd-actionbar__group vd-actionbar__group--primary">
+                    <button className="btn-sm vd-action vd-action--renew" onClick={() => openRenew(v)}>
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <path d="M16.5 8.5A6.5 6.5 0 1 0 16 13" />
+                        <path d="M16.5 3.5v5h-5" />
+                      </svg>
                       Renew / Resell
                     </button>
-                    <button
-                      className={`btn-sm ${v.is_disabled ? 'btn-approve' : 'btn-reject'}`}
-                      disabled={toggleBusy}
-                      onClick={() => toggleDisable(v)}
-                    >
-                      {toggleBusy ? '…' : v.is_disabled ? 'Enable' : 'Disable'}
+                    <button className="btn-sm vd-action" disabled={voucherActionBusy === v.id} onClick={() => handleExtend(v)}>
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <circle cx="9" cy="11" r="6.2" />
+                        <path d="M9 7.5V11l2.4 1.5" />
+                        <path d="M14.8 2.6l1.8 1.8-2.1 2.1" />
+                      </svg>
+                      Extend Expiry
                     </button>
-                    <button className="btn-sm btn-danger" onClick={() => setDeleteTarget(v)}>
+                    <button
+                      className={`btn-sm vd-action ${v.status === 'Disabled' ? 'vd-action--enable' : 'vd-action--disable'}`}
+                      disabled={voucherActionBusy === v.id}
+                      onClick={() => handleToggleDisable(v)}
+                    >
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <path d="M10 2.5v6" />
+                        <path d="M5.6 4.7a7 7 0 1 0 8.8 0" />
+                      </svg>
+                      {voucherActionBusy === v.id ? 'Working…' : v.status === 'Disabled' ? 'Enable' : 'Disable'}
+                    </button>
+                    <button
+                      className="btn-sm vd-action"
+                      onClick={() => handleReleaseMac(v)}
+                      disabled={releasingMac || activeDevices === 0}
+                      title="Release every active device binding"
+                    >
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <path d="M8 12l4-4" />
+                        <path d="M6.5 9.5l-1.6 1.6a2.8 2.8 0 0 0 4 4l1.6-1.6" />
+                        <path d="M13.5 10.5l1.6-1.6a2.8 2.8 0 0 0-4-4L9.5 6.5" />
+                      </svg>
+                      {releasingMac ? 'Releasing…' : 'Release Bindings'}
+                    </button>
+                    <button
+                      className="btn-sm vd-action"
+                      disabled={voucherActionBusy === v.id}
+                      onClick={() => handleResetRuijie(v)}
+                      title="Clear Ruijie Cloud usage and expiry so the same PIN is usable again"
+                    >
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <path d="M16.5 8.5A6.5 6.5 0 1 0 16 13" />
+                        <path d="M16.5 3.5v5h-5" />
+                      </svg>
+                      {voucherActionBusy === v.id ? 'Resetting…' : 'Reset Ruijie'}
+                    </button>
+                  </div>
+                )}
+
+                <div className="vd-actionbar__group vd-actionbar__group--share">
+                  <button className="btn-sm vd-action" onClick={() => copyVoucherPin(v.code)} title="Copy the voucher PIN only">
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <rect x="6" y="2.5" width="11" height="13" rx="2" />
+                      <path d="M3 6v10a2 2 0 0 0 2 2h8" />
+                    </svg>
+                    Copy PIN
+                  </button>
+                  <button className="btn-sm vd-action" onClick={() => handleDownloadJpeg(v)}>
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <path d="M10 3v10M6 9.5l4 4 4-4" />
+                      <path d="M3 16v1a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1" />
+                    </svg>
+                    Download JPEG
+                  </button>
+                  <button className="btn-sm vd-action" onClick={() => printVoucherPdf(v)}>
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <path d="M5 7V3h10v4" />
+                      <rect x="3" y="7" width="14" height="7" rx="1.5" />
+                      <path d="M6 11h8v6H6z" />
+                    </svg>
+                    Print
+                  </button>
+                  <button className="btn-sm vd-action vd-action--wa" onClick={() => { void shareWhatsApp(v); }} aria-label="Share voucher on WhatsApp" title="Share on WhatsApp" disabled={sharingWa}>
+                    <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true">
+                      <path d="M10 2.4a7.6 7.6 0 0 0-6.5 11.5L2.5 17.5l3.7-1a7.6 7.6 0 1 0 3.8-14.1Zm0 1.6a6 6 0 1 1-3 11.2l-.4-.2-2.1.6.6-2-.2-.4A6 6 0 0 1 10 4Zm-2.3 2.8c-.2 0-.4.1-.6.3-.2.2-.7.7-.7 1.5s.6 1.6.7 1.8c.1.2 1.2 1.9 3 2.6 1.5.6 1.8.5 2.2.5.4 0 1.3-.5 1.5-1 .2-.5.2-.9.1-1-.1-.1-.2-.2-.4-.3l-1.4-.7c-.2-.1-.4-.1-.5.1l-.7.9c-.1.1-.3.1-.4.1-.2-.1-.8-.3-1.5-.9-.6-.5-1-1.1-1.1-1.3-.1-.2 0-.3.1-.4l.3-.4c.1-.1.1-.2.2-.4 0-.1 0-.3-.1-.4l-.6-1.4c-.1-.3-.3-.3-.4-.3h-.5Z" />
+                    </svg>
+                    {sharingWa ? 'Preparing…' : 'WhatsApp'}
+                  </button>
+                </div>
+
+                {isMgmt && (
+                  <div className="vd-actionbar__group vd-actionbar__group--danger">
+                    <button className="btn-sm vd-action" disabled={voucherActionBusy === v.id} onClick={() => handleArchive(v)} title="Soft-delete this voucher (history preserved)">
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <path d="M3 6h14M5 6v11h10V6M8 6V3h4v3" />
+                        <path d="M8 9v5M12 9v5" />
+                      </svg>
+                      Archive
+                    </button>
+                    <button className="btn-sm vd-action vd-action--danger" onClick={() => setDeleteTarget(v)}>
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <path d="M4 6h12M6 6v11h8V6M8 6V3h4v3" />
+                        <path d="M8 9v5M12 9v5" />
+                      </svg>
                       Delete
                     </button>
                   </div>
-                </section>
-              )}
+                )}
+              </div>
             </div>
           </Modal>
         );
       })()}
-
       {/* ── Renew / Resell (POST /vouchers/:id/renew) ──
           Same PIN, new period, and the payment is written to `sales` as
           sale_type='renewal', so resale revenue counts towards every report. */}
@@ -1950,7 +2149,7 @@ const codes = a.voucher_data?.codes;
               </option>
               {mintPackages.map(p => (
                 <option key={p.tier_name} value={p.tier_name}>
-                  {p.display_name || p.tier_name} — ${parseFloat(String(p.price_amount || 0)).toFixed(2)} · {fmtDur(p.duration_min)} · {p.is_uncapped ? 'Unlimited' : `${p.data_limit_gb ?? 'Unlimited'} GB`} · {p.bandwidth_mbps_up}/{p.bandwidth_mbps_down} Mbps
+                  {p.display_name || p.tier_name} — ${parseFloat(String(p.price_amount || 0)).toFixed(2)} · {fmtDur(p.duration_min)} · {p.is_uncapped || p.data_limit_gb == null ? 'Unlimited' : `${p.data_limit_gb} GB`} · {p.bandwidth_mbps_up}/{p.bandwidth_mbps_down} Mbps
                 </option>
               ))}
             </select>
@@ -1959,7 +2158,7 @@ const codes = a.voucher_data?.codes;
               <>
                 <div className="vd-grid" style={{ marginTop: 8 }}>
                   <div className="vd-cell"><span className="vd-label">Speed</span><span className="vd-value">{renewSelectedPkg.bandwidth_mbps_up}/{renewSelectedPkg.bandwidth_mbps_down} Mbps</span></div>
-                  <div className="vd-cell"><span className="vd-label">Data quota</span><span className="vd-value">{renewSelectedPkg.is_uncapped ? 'Unlimited' : `${renewSelectedPkg.data_limit_gb ?? 'Unlimited'} GB`}</span></div>
+                  <div className="vd-cell"><span className="vd-label">Data quota</span><span className="vd-value">{renewSelectedPkg.is_uncapped || renewSelectedPkg.data_limit_gb == null ? 'Unlimited' : `${renewSelectedPkg.data_limit_gb} GB`}</span></div>
                   <div className="vd-cell"><span className="vd-label">Validity</span><span className="vd-value">{fmtDur(renewSelectedPkg.duration_min)}</span></div>
                   <div className="vd-cell"><span className="vd-label">Price</span><span className="vd-value">${parseFloat(String(renewSelectedPkg.price_amount || 0)).toFixed(2)}</span></div>
                 </div>

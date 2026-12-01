@@ -320,6 +320,260 @@ export function buildEmeraldEmail(opts: {
 </html>`;
 }
 
+// ── Admin console email shell ────────────────────────────────────────
+//
+// One table-based, inline-styled shell for every admin-console message:
+// account lifecycle, sign-in OTP, password notices and cash handover.
+// Obsidian surfaces (#07080f / #0e101c), electric magenta-violet accents
+// (#c026d3 / #e879f9) and a single emerald live/approved signal (#10b981).
+// Gmail and Outlook strip <style> blocks and flex/grid, so every layout rule
+// is inline and every alignment is a table cell. Existing copy, codes,
+// figures and links are passed in unchanged by the callers below.
+
+const ADMIN_MAIL = {
+  ink: '#07080f',
+  panel: '#0e101c',
+  panelSoft: '#121425',
+  line: '#23263a',
+  lineSoft: '#1a1d2c',
+  magenta: '#c026d3',
+  fuchsia: '#e879f9',
+  violet: '#8b5cf6',
+  emerald: '#10b981',
+  emeraldSoft: '#34d399',
+  cyan: '#22d3ee',
+  text: '#f5f3ff',
+  muted: '#a9a6c2',
+  dim: '#71718c',
+  danger: '#fb7185',
+} as const;
+
+const ADMIN_MAIL_SANS = "'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif";
+const ADMIN_MAIL_MONO = "'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace";
+
+type AdminMailTone = 'magenta' | 'emerald' | 'violet' | 'danger';
+
+function adminToneColors(tone: AdminMailTone): { fg: string; bg: string; border: string } {
+  switch (tone) {
+    case 'emerald':
+      return { fg: '#6ee7b7', bg: 'rgba(16,185,129,0.12)', border: 'rgba(16,185,129,0.38)' };
+    case 'danger':
+      return { fg: '#fda4af', bg: 'rgba(251,113,133,0.12)', border: 'rgba(251,113,133,0.38)' };
+    case 'violet':
+      return { fg: '#c4b5fd', bg: 'rgba(139,92,246,0.14)', border: 'rgba(139,92,246,0.4)' };
+    default:
+      return { fg: '#f0abfc', bg: 'rgba(192,38,211,0.14)', border: 'rgba(232,121,249,0.4)' };
+  }
+}
+
+function adminDetailsTable(rows: Array<[string, string]>): string {
+  if (rows.length === 0) return '';
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;background:${ADMIN_MAIL.panelSoft};border:1px solid ${ADMIN_MAIL.line};border-radius:14px;margin:18px 0">
+    ${rows
+      .map(
+        ([label, value]) => `<tr>
+          <td style="padding:10px 14px;font-family:${ADMIN_MAIL_SANS};font-size:12px;line-height:1.45;color:${ADMIN_MAIL.dim};border-bottom:1px solid ${ADMIN_MAIL.line};width:38%;vertical-align:top">${escapeEmailHtml(
+            label
+          )}</td>
+          <td style="padding:10px 14px;font-family:${ADMIN_MAIL_SANS};font-size:13px;line-height:1.45;color:${ADMIN_MAIL.text};border-bottom:1px solid ${ADMIN_MAIL.line};font-weight:600;word-break:break-word">${value}</td>
+        </tr>`
+      )
+      .join('')}
+  </table>`;
+}
+
+function adminButton(label: string, url: string, tone: 'primary' | 'secondary' | 'danger' = 'primary'): string {
+  const styles =
+    tone === 'primary'
+      ? `background:${ADMIN_MAIL.magenta};background-image:linear-gradient(135deg,${ADMIN_MAIL.magenta},${ADMIN_MAIL.fuchsia});border:1px solid ${ADMIN_MAIL.fuchsia};color:#170019`
+      : tone === 'danger'
+        ? `background:rgba(251,113,133,0.12);border:1px solid rgba(251,113,133,0.5);color:#fda4af`
+        : `background:${ADMIN_MAIL.panelSoft};border:1px solid ${ADMIN_MAIL.line};color:${ADMIN_MAIL.fuchsia}`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:8px auto">
+    <tr><td align="center" style="border-radius:11px;${styles}">
+      <a href="${escapeEmailHtml(url)}" target="_blank" style="display:inline-block;padding:13px 30px;font-family:${ADMIN_MAIL_SANS};font-size:14px;line-height:1;font-weight:700;text-decoration:none;border-radius:11px;color:${
+        tone === 'primary' ? '#170019' : tone === 'danger' ? '#fda4af' : ADMIN_MAIL.fuchsia
+      }">${escapeEmailHtml(label)}</a>
+    </td></tr>
+  </table>`;
+}
+
+function adminCodeBlock(code: string, caption?: string): string {
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 8px;background:${ADMIN_MAIL.panelSoft};border:1px solid ${ADMIN_MAIL.line};border-radius:14px">
+    <tr><td align="center" style="padding:24px 14px">
+      <div style="font-family:${ADMIN_MAIL_MONO};font-size:38px;line-height:1;font-weight:700;letter-spacing:12px;padding-left:12px;color:${ADMIN_MAIL.text};user-select:all;-webkit-user-select:all;-moz-user-select:all;mso-user-select:all">${escapeEmailHtml(
+        code
+      )}</div>
+    </td></tr>
+  </table>
+  ${caption ? `<p style="margin:0;text-align:center;font-size:12px;line-height:1.5;color:${ADMIN_MAIL.dim}">${caption}</p>` : ''}`;
+}
+
+function adminAmountBlock(opts: {
+  label: string;
+  value: string;
+  meta?: string;
+  badge?: { label: string; tone: AdminMailTone };
+}): string {
+  const badge = opts.badge ? adminToneColors(opts.badge.tone) : null;
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 4px;background:${ADMIN_MAIL.panelSoft};border:1px solid ${ADMIN_MAIL.line};border-radius:14px">
+    <tr><td align="center" style="padding:22px 18px 20px;font-family:${ADMIN_MAIL_SANS}">
+      <div style="font-size:10px;line-height:1.4;letter-spacing:1.8px;text-transform:uppercase;color:${ADMIN_MAIL.dim};font-weight:700">${escapeEmailHtml(
+        opts.label
+      )}</div>
+      <div style="margin-top:6px;font-size:34px;line-height:1.05;font-weight:700;color:${ADMIN_MAIL.text};font-variant-numeric:tabular-nums">${escapeEmailHtml(
+        opts.value
+      )}</div>
+      ${
+        opts.meta
+          ? `<div style="margin-top:8px;font-size:11px;line-height:1.5;color:${ADMIN_MAIL.muted}">${escapeEmailHtml(opts.meta)}</div>`
+          : ''
+      }
+      ${
+        badge
+          ? `<div style="margin-top:12px"><span style="display:inline-block;padding:5px 12px;border-radius:999px;background:${badge.bg};border:1px solid ${badge.border};color:${badge.fg};font-size:10px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase">${escapeEmailHtml(
+              opts.badge!.label
+            )}</span></div>`
+          : ''
+      }
+    </td></tr>
+  </table>`;
+}
+
+export function buildAdminEmail(opts: {
+  title: string;
+  eyebrow?: string;
+  preheader?: string;
+  status?: { label: string; tone?: AdminMailTone };
+  bodyHtml: string;
+  details?: Array<[string, string]>;
+  code?: { value: string; caption?: string };
+  amount?: { label: string; value: string; meta?: string; badge?: { label: string; tone: AdminMailTone } };
+  cta?: { label: string; url: string; tone?: 'primary' | 'secondary' | 'danger' };
+  secondaryCta?: { label: string; url: string; tone?: 'primary' | 'secondary' | 'danger' };
+  noteHtml?: string;
+  footerNote?: string;
+}): string {
+  const adminUrl = appBaseUrl('admin');
+  const wifiUrl = (process.env.BASE_URL || 'https://wifi.preyone.com').replace(/\/$/, '');
+  const invoiceUrl = appBaseUrl('invoice');
+  // PNG only — Gmail and Outlook do not render WebP.
+  const headerLogo = `${adminUrl}/images/preyonenoneglow-logo-zoom-800.png`;
+  const footerMark = `${adminUrl}/images/preyonelogomainzw-email.png`;
+  const status = opts.status ? adminToneColors(opts.status.tone || 'magenta') : null;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="supported-color-schemes" content="dark">
+  <title>${escapeEmailHtml(opts.title)}</title>
+</head>
+<body style="margin:0;padding:0;background:${ADMIN_MAIL.ink};-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%">
+  ${opts.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${escapeEmailHtml(opts.preheader)}</div>` : ''}
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background:${ADMIN_MAIL.ink}">
+    <tr><td align="center" style="padding:38px 16px">
+      <!--[if mso]><table role="presentation" width="560" cellspacing="0" cellpadding="0" border="0" align="center"><tr><td><![endif]-->
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;width:100%">
+        <tr><td style="background:${ADMIN_MAIL.panel};border:1px solid ${ADMIN_MAIL.line};border-radius:18px;overflow:hidden">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+            <tr><td style="height:3px;line-height:3px;font-size:0;background:${ADMIN_MAIL.magenta};background-image:linear-gradient(90deg,${ADMIN_MAIL.magenta},${ADMIN_MAIL.fuchsia},${ADMIN_MAIL.emerald})">&nbsp;</td></tr>
+          </table>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+            <tr><td align="center" style="padding:30px 28px 2px">
+              <img src="${headerLogo}" width="190" alt="Preyone" style="display:block;width:190px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none">
+            </td></tr>
+            <tr><td align="center" style="padding:14px 28px 0">
+              <div style="font-family:${ADMIN_MAIL_SANS};font-size:10px;font-weight:700;letter-spacing:2.4px;text-transform:uppercase;color:${ADMIN_MAIL.fuchsia}">${escapeEmailHtml(
+                opts.eyebrow || 'Preyone Admin Console'
+              )}</div>
+            </td></tr>
+            <tr><td align="center" style="padding:10px 28px 0">
+              <h1 style="margin:0;font-family:${ADMIN_MAIL_SANS};font-size:24px;line-height:1.3;font-weight:700;color:${ADMIN_MAIL.text};letter-spacing:-0.2px">${escapeEmailHtml(
+                opts.title
+              )}</h1>
+            </td></tr>
+            ${
+              status
+                ? `<tr><td align="center" style="padding:12px 28px 0"><span style="display:inline-block;padding:5px 12px;border-radius:999px;background:${status.bg};border:1px solid ${status.border};color:${status.fg};font-family:${ADMIN_MAIL_SANS};font-size:10px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase">${escapeEmailHtml(
+                    opts.status!.label
+                  )}</span></td></tr>`
+                : ''
+            }
+            <tr><td align="center" style="padding:16px 28px 0">
+              <table role="presentation" width="180" cellpadding="0" cellspacing="0" border="0" style="width:180px;margin:0 auto;border-collapse:collapse">
+                <tr><td style="height:3px;line-height:3px;font-size:0;background:${ADMIN_MAIL.magenta};background-image:linear-gradient(90deg,${ADMIN_MAIL.magenta},${ADMIN_MAIL.fuchsia},${ADMIN_MAIL.emerald});border-radius:3px">&nbsp;</td></tr>
+              </table>
+            </td></tr>
+          </table>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+            <tr><td style="padding:18px 30px 0;font-family:${ADMIN_MAIL_SANS};font-size:15px;line-height:1.65;color:${ADMIN_MAIL.muted}">
+              ${opts.bodyHtml}
+            </td></tr>
+          </table>
+          ${opts.amount ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding:0 30px">${adminAmountBlock(opts.amount)}</td></tr></table>` : ''}
+          ${opts.code ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding:0 30px">${adminCodeBlock(opts.code.value, opts.code.caption)}</td></tr></table>` : ''}
+          ${opts.details ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding:0 30px">${adminDetailsTable(opts.details)}</td></tr></table>` : ''}
+          ${
+            opts.cta
+              ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td align="center" style="padding:8px 30px 0">${adminButton(
+                  opts.cta.label,
+                  opts.cta.url,
+                  opts.cta.tone
+                )}${
+                  opts.secondaryCta
+                    ? `${adminButton(opts.secondaryCta.label, opts.secondaryCta.url, opts.secondaryCta.tone || 'secondary')}`
+                    : ''
+                }</td></tr></table>`
+              : ''
+          }
+          ${
+            opts.noteHtml
+              ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding:10px 30px 0;font-family:${ADMIN_MAIL_SANS};font-size:12px;line-height:1.6;color:${ADMIN_MAIL.dim};text-align:center">${opts.noteHtml}</td></tr></table>`
+              : ''
+          }
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+            <tr><td style="padding:26px 30px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="border-top:1px solid ${ADMIN_MAIL.line};font-size:1px;line-height:1px">&nbsp;</td></tr></table></td></tr>
+          </table>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+            <tr><td align="center" style="padding:20px 30px 2px">
+              <img src="${footerMark}" width="120" alt="Preyone Enterprises" style="display:block;width:120px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none">
+            </td></tr>
+            <tr><td align="center" style="padding:10px 30px 4px;font-family:${ADMIN_MAIL_SANS};font-size:12px;line-height:1.8;color:${ADMIN_MAIL.dim}">
+              <a href="${adminUrl}/" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Admin Console</a>
+              <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
+              <a href="${invoiceUrl}/" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Invoice &amp; POS</a>
+              <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
+              <a href="${wifiUrl}/" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">WiFi Portal</a>
+              <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
+              <a href="https://www.preyone.com" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Main Website</a>
+            </td></tr>
+            <tr><td align="center" style="padding:8px 30px 0;font-family:${ADMIN_MAIL_SANS};font-size:12px;line-height:1.7;color:${ADMIN_MAIL.dim}">
+              <a href="mailto:support@preyone.com" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:none">support@preyone.com</a>
+              <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
+              <a href="tel:+263771327202" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:none">+263 771 327 202</a>
+              <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
+              <a href="${wifiUrl}/terms.html" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:none">Terms of Service</a>
+            </td></tr>
+            <tr><td align="center" style="padding:10px 30px 0">
+              <a href="https://wa.me/263771327202" style="display:inline-block;background:${ADMIN_MAIL.magenta};background-image:linear-gradient(135deg,${ADMIN_MAIL.magenta},${ADMIN_MAIL.violet});color:#ffffff;padding:10px 24px;border-radius:8px;text-decoration:none;font-family:${ADMIN_MAIL_SANS};font-size:12px;font-weight:700;letter-spacing:0.02em;border:1px solid ${ADMIN_MAIL.fuchsia}">Chat on WhatsApp</a>
+            </td></tr>
+            <tr><td align="center" style="padding:16px 30px 24px;font-family:${ADMIN_MAIL_SANS};font-size:11px;line-height:1.7;color:${ADMIN_MAIL.dim}">
+              ${escapeEmailHtml(opts.footerNote || 'Preyone Admin Console · Secure operations')}<br>
+              &copy; ${new Date().getFullYear()} Preyone Enterprises. All rights reserved.<br>
+              <span style="font-size:10px;color:#4b4b63;font-style:italic;letter-spacing:0.3px">Innovating with IT Excellence, Driven by Faith, Growing Beyond Boundaries.</span>
+            </td></tr>
+          </table>
+        </td></tr>
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
+    </td></tr>
+  </table>
+</body>
+</html>`;
+}
+
 /**
  * HTML body for a document sent from Invoice/POS with the PDF attached.
  *
@@ -850,222 +1104,128 @@ export async function sendAdminSignupConfirmation(
 
 function buildAdminWelcomeHtml(fullName: string, email: string, role: string, status: 'activated' | 'pending', verifyUrl: string | null): string {
   const isActivated = status === 'activated';
-  const roleBadgeColor = role === 'CEO' ? '#ffd700' : role === 'Manager' ? '#367cff' : '#10b981';
-  const roleBadgeBg = role === 'CEO' ? '#fff8e1' : role === 'Manager' ? '#e8f0ff' : '#e6f7ee';
-  const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+  const safeName = escapeEmailHtml(fullName);
+  const safeEmail = escapeEmailHtml(email);
+  const safeRole = escapeEmailHtml(role);
+  const baseUrl = (process.env.ADMIN_BASE_URL || process.env.BASE_URL || 'https://admin.preyone.com').replace(/\/$/, '');
+  const roleTone: AdminMailTone = role === 'CEO' ? 'magenta' : role === 'Manager' ? 'violet' : 'emerald';
+  const roleColors = adminToneColors(roleTone);
+  const roleBadge = `<span style="display:inline-block;padding:2px 12px;border-radius:100px;font-size:12px;font-weight:600;background:${roleColors.bg};border:1px solid ${roleColors.border};color:${roleColors.fg}">${safeRole}</span>`;
 
   if (isActivated) {
-    return `
-<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:32px auto;background:#0a0a0a;border-radius:16px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,0.12),0 0 40px rgba(113,255,47,0.08)">
-  ${emailHeader('Admin Console')}
-
-  <!-- Hero Section -->
-  <div style="padding:32px 32px 0;text-align:center">
-    <div style="width:72px;height:72px;border-radius:50%;background:linear-gradient(135deg,rgba(113,255,47,0.15),rgba(19,216,255,0.15));display:flex;align-items:center;justify-content:center;margin:0 auto 16px;box-shadow:0 0 20px rgba(113,255,47,0.2)">
-      <span style="font-size:32px">✅</span>
-    </div>
-    <h1 style="margin:0 0 4px;font-size:22px;color:#ffffff;font-weight:700">Account Activated</h1>
-    <p style="margin:0 0 20px;font-size:14px;color:#13d8ff">Preyone Admin Console</p>
-  </div>
-
-  <!-- User Card -->
-  <div style="margin:0 32px;padding:20px;background:rgba(255,255,255,0.03);border-radius:12px;border:1px solid rgba(255,255,255,0.08)">
-    <table style="width:100%;border-collapse:collapse">
-      <tr>
-        <td style="padding:6px 12px;font-size:13px;color:#64748b;width:80px">Name</td>
-        <td style="padding:6px 12px;font-size:14px;color:#ffffff;font-weight:600">${fullName}</td>
-      </tr>
-      <tr>
-        <td style="padding:6px 12px;font-size:13px;color:#64748b">Email</td>
-        <td style="padding:6px 12px;font-size:14px;color:#ffffff">${email}</td>
-      </tr>
-      <tr>
-        <td style="padding:6px 12px;font-size:13px;color:#64748b">Role</td>
-        <td style="padding:6px 12px">
-          <span style="display:inline-block;padding:2px 12px;border-radius:100px;font-size:12px;font-weight:600;background:${roleBadgeBg};color:${roleBadgeColor}">${role}</span>
-        </td>
-      </tr>
-    </table>
-  </div>
-
-  <!-- Body -->
-  <div style="padding:24px 32px 0">
-    <p style="margin:0 0 12px;font-size:14px;color:#cbd5e1;line-height:1.6">Hi <strong style="color:#ffffff">${fullName}</strong>,</p>
-    <p style="margin:0 0 12px;font-size:14px;color:#cbd5e1;line-height:1.6">Your <strong style="color:#71ff2f">${role}</strong> account is ready. Please verify your email address to activate your account and gain full access to the <strong style="color:#13d8ff">Preyone Admin Console</strong>.</p>
-  </div>
-
-  <!-- Verify Email Button -->
-  ${verifyUrl ? `
-  <div style="padding:16px 32px;text-align:center">
-    <a href="${verifyUrl}" style="display:inline-block;background:linear-gradient(135deg,#71ff2f,#13d8ff);color:#0a0a0a;padding:14px 36px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;box-shadow:0 4px 20px rgba(113,255,47,0.3)">Verify Email Address</a>
-    <p style="margin:8px 0 0;font-size:12px;color:#64748b">Link expires in 24 hours</p>
-  </div>
-  ` : ''}
-
-  <!-- Divider -->
-  <div style="margin:16px 32px 0;border-top:1px solid rgba(255,255,255,0.06)"></div>
-
-  <!-- Quick Links -->
-  <div style="padding:16px 32px 0">
-    <p style="margin:0 0 8px;font-size:11px;color:#64748b;font-weight:600;letter-spacing:1px">QUICK LINKS</p>
-    <table style="width:100%;border-collapse:collapse">
-      <tr>
-        <td style="padding:4px 0"><a href="${baseUrl}" style="font-size:13px;color:#71ff2f;text-decoration:none">🔑 Sign In to Admin Console</a></td>
-      </tr>
-      <tr>
-        <td style="padding:4px 0"><a href="${baseUrl}/forgot-password" style="font-size:13px;color:#13d8ff;text-decoration:none">🔒 Reset Your Password</a></td>
-      </tr>
-      <tr>
-        <td style="padding:4px 0"><a href="https://www.preyone.com" style="font-size:13px;color:#8b4dff;text-decoration:none">🌐 Preyone Website</a></td>
-      </tr>
-    </table>
-  </div>
-
-  <!-- Need Help -->
-  <div style="margin:16px 32px 24px;padding:16px;background:rgba(19,216,255,0.05);border-radius:8px;border:1px solid rgba(19,216,255,0.1)">
-    <p style="margin:0 0 4px;font-size:13px;color:#13d8ff;font-weight:600">Need help?</p>
-    <p style="margin:0;font-size:12px;color:#64748b">Contact support at <a href="mailto:support@preyone.com" style="color:#71ff2f;text-decoration:underline">support@preyone.com</a> or call <a href="tel:+263771327202" style="color:#13d8ff;text-decoration:none">+263 771 327 202</a></p>
-  </div>
-
-  ${emailFooter()}
-</div>`;
+    return buildAdminEmail({
+      title: 'Account Activated',
+      eyebrow: 'Preyone Admin Console',
+      preheader: `Your ${role} account is ready.`,
+      status: { label: 'Activated', tone: 'emerald' },
+      bodyHtml: `<p style="margin:0 0 12px">Hi <strong style="color:${ADMIN_MAIL.text}">${safeName}</strong>,</p>
+        <p style="margin:0 0 14px">Your <strong style="color:${ADMIN_MAIL.fuchsia}">${safeRole}</strong> account is ready. Please verify your email address to activate your account and gain full access to the <strong style="color:${ADMIN_MAIL.fuchsia}">Preyone Admin Console</strong>.</p>
+        <p style="margin:18px 0 8px;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:${ADMIN_MAIL.dim};font-weight:700">QUICK LINKS</p>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse">
+          <tr><td style="padding:3px 0"><a href="${baseUrl}" style="font-size:13px;color:${ADMIN_MAIL.emeraldSoft};text-decoration:none">🔑 Sign In to Admin Console</a></td></tr>
+          <tr><td style="padding:3px 0"><a href="${baseUrl}/forgot-password" style="font-size:13px;color:${ADMIN_MAIL.fuchsia};text-decoration:none">🔒 Reset Your Password</a></td></tr>
+          <tr><td style="padding:3px 0"><a href="https://www.preyone.com" style="font-size:13px;color:${ADMIN_MAIL.cyan};text-decoration:none">🌐 Preyone Website</a></td></tr>
+        </table>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:18px 0 0;background:rgba(34,211,238,0.06);border:1px solid rgba(34,211,238,0.16);border-radius:12px">
+          <tr><td style="padding:14px 16px">
+            <p style="margin:0 0 4px;font-size:13px;color:${ADMIN_MAIL.cyan};font-weight:600">Need help?</p>
+            <p style="margin:0;font-size:12px;line-height:1.6;color:${ADMIN_MAIL.muted}">Contact support at <a href="mailto:support@preyone.com" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:underline">support@preyone.com</a> or call <a href="tel:+263771327202" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">+263 771 327 202</a></p>
+          </td></tr>
+        </table>`,
+      details: [
+        ['Name', safeName],
+        ['Email', safeEmail],
+        ['Role', roleBadge],
+      ],
+      cta: verifyUrl ? { label: 'Verify Email Address', url: verifyUrl } : undefined,
+      noteHtml: verifyUrl ? 'Link expires in 24 hours' : undefined,
+      footerNote: 'Preyone Admin Console · account activated',
+    });
   }
 
-  return `
-<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:32px auto;background:#0a0a0a;border-radius:16px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,0.12),0 0 40px rgba(113,255,47,0.08)">
-  ${emailHeader('Staff Account Created')}
-
-  <!-- Hero -->
-  <div style="padding:28px 32px 0;text-align:center">
-    <div style="width:80px;height:80px;border-radius:50%;background:linear-gradient(135deg,rgba(19,216,255,0.12),rgba(139,77,255,0.12));display:flex;align-items:center;justify-content:center;margin:0 auto 16px;box-shadow:0 0 30px rgba(19,216,255,0.15)">
-      <span style="font-size:36px">🎉</span>
-    </div>
-    <h1 style="margin:0 0 6px;font-size:24px;color:#ffffff;font-weight:800;letter-spacing:-0.5px">Welcome to the Team!</h1>
-    <p style="margin:0 0 4px;font-size:15px;color:#13d8ff;font-weight:500">Preyone Admin Console</p>
-  </div>
-
-  <!-- Intro -->
-  <div style="padding:24px 32px 0">
-    <p style="margin:0 0 16px;font-size:15px;color:#cbd5e1;line-height:1.7">Hi <strong style="color:#ffffff">${fullName}</strong>,</p>
-    <p style="margin:0 0 16px;font-size:15px;color:#cbd5e1;line-height:1.7">Great news—your staff account has been successfully created! To keep our workspace secure, a Manager or member of our Executive Team just needs to give your account a quick final approval before you can officially sign in.</p>
-  </div>
-
-  <!-- Steps -->
-  <div style="margin:0 32px;padding:20px;background:linear-gradient(135deg,rgba(113,255,47,0.04),rgba(19,216,255,0.04));border-radius:12px;border:1px solid rgba(255,255,255,0.06)">
-    <p style="margin:0 0 14px;font-size:14px;color:#71ff2f;font-weight:700">🚀 What happens next?</p>
-    <table style="width:100%;border-collapse:collapse">
-      <tr>
-        <td style="padding:6px 0;vertical-align:top;width:28px;color:#13d8ff;font-weight:700;font-size:14px">1.</td>
-        <td style="padding:6px 0;font-size:14px;color:#94a3b8;line-height:1.5"><strong style="color:#ffffff">The Review.</strong> Our leadership team is already on it.</td>
-      </tr>
-      <tr>
-        <td style="padding:6px 0;vertical-align:top;width:28px;color:#13d8ff;font-weight:700;font-size:14px">2.</td>
-        <td style="padding:6px 0;font-size:14px;color:#94a3b8;line-height:1.5"><strong style="color:#ffffff">The Notification.</strong> As soon as you're approved, we'll drop a fresh link straight into your inbox.</td>
-      </tr>
-      <tr>
-        <td style="padding:6px 0;vertical-align:top;width:28px;color:#13d8ff;font-weight:700;font-size:14px">3.</td>
-        <td style="padding:6px 0;font-size:14px;color:#94a3b8;line-height:1.5"><strong style="color:#ffffff">The Launch.</strong> You'll set your password, log in, and dive right in.</td>
-      </tr>
-    </table>
-  </div>
-
-  <!-- Verify Email -->
-  ${verifyUrl ? `
-  <div style="padding:20px 32px 0;text-align:center">
-    <p style="margin:0 0 10px;font-size:13px;color:#64748b">While you wait, please verify your email address:</p>
-    <a href="${verifyUrl}" style="display:inline-block;background:linear-gradient(135deg,#71ff2f,#13d8ff);color:#0a0a0a;padding:14px 36px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;box-shadow:0 4px 20px rgba(113,255,47,0.3)">Verify Email Address</a>
-    <p style="margin:8px 0 0;font-size:12px;color:#64748b">Link expires in 24 hours</p>
-  </div>
-  ` : ''}
-
-  <!-- Support -->
-  <div style="padding:20px 32px 0">
-    <div style="padding:16px;background:rgba(139,77,255,0.05);border-radius:8px;border:1px solid rgba(139,77,255,0.1)">
-      <p style="margin:0 0 8px;font-size:13px;color:#8b4dff;font-weight:600">Need a hand in the meantime?</p>
-      <p style="margin:0;font-size:13px;color:#94a3b8;line-height:1.5">If you have any immediate questions or feel there's been a delay, feel free to reach out to our support desk at <a href="mailto:support@preyone.com" style="color:#71ff2f;text-decoration:underline">support@preyone.com</a>.</p>
-    </div>
-  </div>
-
-  <!-- Sign-off -->
-  <div style="padding:24px 32px 0;text-align:center">
-    <p style="margin:0 0 4px;font-size:14px;color:#cbd5e1;line-height:1.6">We are incredibly excited to have you on board and can't wait to help you get started!</p>
-    <p style="margin:16px 0 0;font-size:14px;color:#ffffff;font-weight:600">Best regards,</p>
-    <p style="margin:4px 0 0;font-size:14px;color:#71ff2f;font-weight:700">The Preyone Team</p>
-    <p style="margin:4px 0 0"><a href="https://www.preyone.com" style="font-size:13px;color:#13d8ff;text-decoration:none">www.preyone.com</a></p>
-  </div>
-
-  ${emailFooter()}
-</div>`;
+  return buildAdminEmail({
+    title: 'Staff Account Created',
+    eyebrow: 'Preyone Admin Console',
+    preheader: 'Your staff account is waiting for final approval.',
+    status: { label: 'Pending Approval', tone: 'violet' },
+    bodyHtml: `<p style="margin:0 0 8px;font-size:17px;line-height:1.4;color:${ADMIN_MAIL.text};font-weight:700">🎉 Welcome to the Team!</p>
+      <p style="margin:0 0 14px">Hi <strong style="color:${ADMIN_MAIL.text}">${safeName}</strong>,</p>
+      <p style="margin:0 0 16px">Great news—your staff account has been successfully created! To keep our workspace secure, a Manager or member of our Executive Team just needs to give your account a quick final approval before you can officially sign in.</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:${ADMIN_MAIL.panelSoft};border:1px solid ${ADMIN_MAIL.line};border-radius:12px">
+        <tr><td style="padding:16px 18px">
+          <p style="margin:0 0 12px;font-size:14px;color:${ADMIN_MAIL.emeraldSoft};font-weight:700">🚀 What happens next?</p>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse">
+            <tr>
+              <td style="padding:5px 0;vertical-align:top;width:26px;color:${ADMIN_MAIL.fuchsia};font-weight:700;font-size:14px">1.</td>
+              <td style="padding:5px 0;font-size:13px;color:${ADMIN_MAIL.muted};line-height:1.55"><strong style="color:${ADMIN_MAIL.text}">The Review.</strong> Our leadership team is already on it.</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 0;vertical-align:top;width:26px;color:${ADMIN_MAIL.fuchsia};font-weight:700;font-size:14px">2.</td>
+              <td style="padding:5px 0;font-size:13px;color:${ADMIN_MAIL.muted};line-height:1.55"><strong style="color:${ADMIN_MAIL.text}">The Notification.</strong> As soon as you're approved, we'll drop a fresh link straight into your inbox.</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 0;vertical-align:top;width:26px;color:${ADMIN_MAIL.fuchsia};font-weight:700;font-size:14px">3.</td>
+              <td style="padding:5px 0;font-size:13px;color:${ADMIN_MAIL.muted};line-height:1.55"><strong style="color:${ADMIN_MAIL.text}">The Launch.</strong> You'll set your password, log in, and dive right in.</td>
+            </tr>
+          </table>
+        </td></tr>
+      </table>
+      ${verifyUrl ? `<p style="margin:18px 0 0;font-size:13px;line-height:1.6;color:${ADMIN_MAIL.muted};text-align:center">While you wait, please verify your email address:</p>` : ''}
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:18px 0 0;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.22);border-radius:12px">
+        <tr><td style="padding:14px 16px">
+          <p style="margin:0 0 6px;font-size:13px;color:${ADMIN_MAIL.fuchsia};font-weight:600">Need a hand in the meantime?</p>
+          <p style="margin:0;font-size:13px;line-height:1.55;color:${ADMIN_MAIL.muted}">If you have any immediate questions or feel there's been a delay, feel free to reach out to our support desk at <a href="mailto:support@preyone.com" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:underline">support@preyone.com</a>.</p>
+        </td></tr>
+      </table>
+      <p style="margin:20px 0 0;font-size:14px;line-height:1.6;color:${ADMIN_MAIL.muted};text-align:center">We are incredibly excited to have you on board and can't wait to help you get started!</p>
+      <p style="margin:16px 0 0;font-size:14px;line-height:1.6;color:${ADMIN_MAIL.text};font-weight:600;text-align:center">Best regards,<br><span style="color:${ADMIN_MAIL.emeraldSoft};font-weight:700">The Preyone Team</span><br><a href="https://www.preyone.com" style="font-size:13px;color:${ADMIN_MAIL.fuchsia};text-decoration:none">www.preyone.com</a></p>`,
+    cta: verifyUrl ? { label: 'Verify Email Address', url: verifyUrl } : undefined,
+    noteHtml: verifyUrl ? 'Link expires in 24 hours' : undefined,
+    footerNote: 'Preyone Admin Console · staff onboarding',
+  });
 }
 
 // ── Admin approval: notify staff they've been approved ──────────────────
 export async function sendAdminApprovedNotification(email: string, fullName: string): Promise<boolean> {
-  return sendMail(
-    email,
-    'Your Preyone Staff Account Has Been Approved',
-    `
-<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:32px auto;background:#0a0a0a;border-radius:16px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,0.12),0 0 40px rgba(113,255,47,0.08)">
-  ${emailHeader('Account Approved')}
-
-  <!-- Hero -->
-  <div style="padding:28px 32px 0;text-align:center">
-    <div style="width:80px;height:80px;border-radius:50%;background:linear-gradient(135deg,rgba(113,255,47,0.12),rgba(19,216,255,0.12));display:flex;align-items:center;justify-content:center;margin:0 auto 16px;box-shadow:0 0 30px rgba(113,255,47,0.15)">
-      <span style="font-size:36px">✅</span>
-    </div>
-    <h1 style="margin:0 0 6px;font-size:24px;color:#ffffff;font-weight:800;letter-spacing:-0.5px">You're Approved!</h1>
-    <p style="margin:0 0 4px;font-size:15px;color:#13d8ff;font-weight:500">Preyone Admin Console</p>
-  </div>
-
-  <!-- Intro -->
-  <div style="padding:24px 32px 0">
-    <p style="margin:0 0 16px;font-size:15px;color:#cbd5e1;line-height:1.7">Hi <strong style="color:#ffffff">${fullName}</strong>,</p>
-    <p style="margin:0 0 16px;font-size:15px;color:#cbd5e1;line-height:1.7">Great news—your staff account has been successfully approved! A Manager or member of our Executive Team has reviewed and authorised your account.</p>
-  </div>
-
-  <!-- Steps -->
-  <div style="margin:0 32px;padding:20px;background:linear-gradient(135deg,rgba(113,255,47,0.04),rgba(19,216,255,0.04));border-radius:12px;border:1px solid rgba(255,255,255,0.06)">
-    <p style="margin:0 0 14px;font-size:14px;color:#71ff2f;font-weight:700">🚀 What happens next?</p>
-    <table style="width:100%;border-collapse:collapse">
-      <tr>
-        <td style="padding:6px 0;vertical-align:top;width:28px;color:#13d8ff;font-weight:700;font-size:14px">1.</td>
-        <td style="padding:6px 0;font-size:14px;color:#94a3b8;line-height:1.5"><strong style="color:#ffffff">The Review.</strong> Our leadership team is already on it.</td>
-      </tr>
-      <tr>
-        <td style="padding:6px 0;vertical-align:top;width:28px;color:#13d8ff;font-weight:700;font-size:14px">2.</td>
-        <td style="padding:6px 0;font-size:14px;color:#94a3b8;line-height:1.5"><strong style="color:#ffffff">The Notification.</strong> As soon as you're approved, we'll drop a fresh link straight into your inbox.</td>
-      </tr>
-      <tr>
-        <td style="padding:6px 0;vertical-align:top;width:28px;color:#13d8ff;font-weight:700;font-size:14px">3.</td>
-        <td style="padding:6px 0;font-size:14px;color:#94a3b8;line-height:1.5"><strong style="color:#ffffff">The Launch.</strong> Log in, and dive right in.</td>
-      </tr>
-    </table>
-  </div>
-
-  <!-- Sign In Button -->
-  <div style="padding:24px 32px 0;text-align:center">
-    <a href="https://admin.preyone.com" style="display:inline-block;background:linear-gradient(135deg,#71ff2f,#13d8ff);color:#0a0a0a;padding:14px 36px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;box-shadow:0 4px 20px rgba(113,255,47,0.3)">Sign In to Admin Console</a>
-  </div>
-
-  <!-- Support -->
-  <div style="padding:20px 32px 0">
-    <div style="padding:16px;background:rgba(139,77,255,0.05);border-radius:8px;border:1px solid rgba(139,77,255,0.1)">
-      <p style="margin:0 0 8px;font-size:13px;color:#8b4dff;font-weight:600">Need a hand in the meantime?</p>
-      <p style="margin:0;font-size:13px;color:#94a3b8;line-height:1.5">If you have any immediate questions or feel there's been a delay, feel free to reach out to our support desk at <a href="mailto:admin@preyone.com" style="color:#71ff2f;text-decoration:underline">admin@preyone.com</a>.</p>
-    </div>
-  </div>
-
-  <!-- Sign-off -->
-  <div style="padding:24px 32px 0;text-align:center">
-    <p style="margin:0 0 4px;font-size:14px;color:#cbd5e1;line-height:1.6">We are incredibly excited to have you on board and can't wait to help you get started!</p>
-    <p style="margin:16px 0 0;font-size:14px;color:#ffffff;font-weight:600">Best regards,</p>
-    <p style="margin:4px 0 0;font-size:14px;color:#71ff2f;font-weight:700">The Preyone Team</p>
-    <p style="margin:4px 0 0"><a href="https://admin.preyone.com" style="font-size:13px;color:#13d8ff;text-decoration:none">admin.preyone.com</a></p>
-  </div>
-
-  ${emailFooter()}
-</div>`,
-    'Preyone', 'admin@preyone.com'
-  );
+  const safeName = escapeEmailHtml(fullName);
+  const html = buildAdminEmail({
+    title: "You're Approved!",
+    eyebrow: 'Account Approved · Preyone Admin Console',
+    preheader: 'Your Preyone staff account has been approved.',
+    status: { label: 'Account Approved', tone: 'emerald' },
+    bodyHtml: `<p style="margin:0 0 14px">Hi <strong style="color:${ADMIN_MAIL.text}">${safeName}</strong>,</p>
+      <p style="margin:0 0 16px">Great news—your staff account has been successfully approved! A Manager or member of our Executive Team has reviewed and authorised your account.</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:${ADMIN_MAIL.panelSoft};border:1px solid ${ADMIN_MAIL.line};border-radius:12px">
+        <tr><td style="padding:16px 18px">
+          <p style="margin:0 0 12px;font-size:14px;color:${ADMIN_MAIL.emeraldSoft};font-weight:700">🚀 What happens next?</p>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse">
+            <tr>
+              <td style="padding:5px 0;vertical-align:top;width:26px;color:${ADMIN_MAIL.fuchsia};font-weight:700;font-size:14px">1.</td>
+              <td style="padding:5px 0;font-size:13px;color:${ADMIN_MAIL.muted};line-height:1.55"><strong style="color:${ADMIN_MAIL.text}">The Review.</strong> Our leadership team is already on it.</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 0;vertical-align:top;width:26px;color:${ADMIN_MAIL.fuchsia};font-weight:700;font-size:14px">2.</td>
+              <td style="padding:5px 0;font-size:13px;color:${ADMIN_MAIL.muted};line-height:1.55"><strong style="color:${ADMIN_MAIL.text}">The Notification.</strong> As soon as you're approved, we'll drop a fresh link straight into your inbox.</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 0;vertical-align:top;width:26px;color:${ADMIN_MAIL.fuchsia};font-weight:700;font-size:14px">3.</td>
+              <td style="padding:5px 0;font-size:13px;color:${ADMIN_MAIL.muted};line-height:1.55"><strong style="color:${ADMIN_MAIL.text}">The Launch.</strong> Log in, and dive right in.</td>
+            </tr>
+          </table>
+        </td></tr>
+      </table>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:18px 0 0;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.22);border-radius:12px">
+        <tr><td style="padding:14px 16px">
+          <p style="margin:0 0 6px;font-size:13px;color:${ADMIN_MAIL.fuchsia};font-weight:600">Need a hand in the meantime?</p>
+          <p style="margin:0;font-size:13px;line-height:1.55;color:${ADMIN_MAIL.muted}">If you have any immediate questions or feel there's been a delay, feel free to reach out to our support desk at <a href="mailto:admin@preyone.com" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:underline">admin@preyone.com</a>.</p>
+        </td></tr>
+      </table>
+      <p style="margin:20px 0 0;font-size:14px;line-height:1.6;color:${ADMIN_MAIL.muted};text-align:center">We are incredibly excited to have you on board and can't wait to help you get started!</p>
+      <p style="margin:16px 0 0;font-size:14px;line-height:1.6;color:${ADMIN_MAIL.text};font-weight:600;text-align:center">Best regards,<br><span style="color:${ADMIN_MAIL.emeraldSoft};font-weight:700">The Preyone Team</span><br><a href="https://admin.preyone.com" style="font-size:13px;color:${ADMIN_MAIL.fuchsia};text-decoration:none">admin.preyone.com</a></p>`,
+    cta: { label: 'Sign In to Admin Console', url: 'https://admin.preyone.com' },
+    footerNote: 'Preyone Admin Console · account approved',
+  });
+  return sendMail(email, 'Your Preyone Staff Account Has Been Approved', html, 'Preyone', 'admin@preyone.com');
 }
 
 // ── Admin signup: notify CEO/Manager about new Staff ────────────────────
@@ -1081,27 +1241,21 @@ export async function sendAdminSignupNotification(
     return false;
   }
   const adminEmails: string[] = rows.map((r: any) => r.email);
-  const adminUrl = process.env.ADMIN_BASE_URL || process.env.BASE_URL || 'https://admin.preyone.com';
-  const html = `<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:32px auto;background:#0a0a0a;border-radius:16px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,0.12),0 0 40px rgba(113,255,47,0.08)">
-    ${emailHeader('New Staff Signup')}
-    <div style="padding:24px 32px">
-      <div style="width:64px;height:64px;border-radius:50%;background:linear-gradient(135deg,rgba(19,216,255,0.12),rgba(139,77,255,0.12));display:flex;align-items:center;justify-content:center;margin:0 auto 16px;box-shadow:0 0 20px rgba(19,216,255,0.12)">
-        <span style="font-size:28px">👤</span>
-      </div>
-      <p style="margin:0 0 16px;font-size:15px;color:#cbd5e1;line-height:1.6;text-align:center">A new staff member has signed up and needs your approval:</p>
-      <div style="background:linear-gradient(135deg,rgba(113,255,47,0.04),rgba(19,216,255,0.04));border-radius:12px;border:1px solid rgba(255,255,255,0.06);padding:16px;margin-bottom:16px">
-        <table style="width:100%;border-collapse:collapse">
-          <tr><td style="padding:8px 0;color:#64748b;font-size:14px;border-bottom:1px solid rgba(255,255,255,0.04)">Name</td><td style="padding:8px 0;font-size:14px;font-weight:600;text-align:right;color:#ffffff;border-bottom:1px solid rgba(255,255,255,0.04)">${staffName}</td></tr>
-          <tr><td style="padding:8px 0;color:#64748b;font-size:14px">Email</td><td style="padding:8px 0;font-size:14px;font-weight:600;text-align:right;color:#13d8ff">${staffEmail}</td></tr>
-        </table>
-      </div>
-      <p style="margin:0 0 16px;font-size:14px;color:#94a3b8;text-align:center">Log in to the admin panel to approve or reject this account.</p>
-      <p style="text-align:center;margin:0 0 8px">
-        <a href="${adminUrl}" style="display:inline-block;background:linear-gradient(135deg,#71ff2f,#13d8ff);color:#0a0a0a;padding:14px 36px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;box-shadow:0 4px 20px rgba(113,255,47,0.3)">Go to Admin Panel</a>
-      </p>
-      ${emailFooter()}
-    </div>
-  </div>`;
+  const adminUrl = (process.env.ADMIN_BASE_URL || process.env.BASE_URL || 'https://admin.preyone.com').replace(/\/$/, '');
+  const html = buildAdminEmail({
+    title: 'New Staff Signup',
+    eyebrow: 'Preyone Admin Console',
+    preheader: `${staffName} is waiting for account approval.`,
+    status: { label: 'Approval Required', tone: 'danger' },
+    bodyHtml: `<p style="margin:0 0 16px;text-align:center">A new staff member has signed up and needs your approval:</p>`,
+    details: [
+      ['Name', escapeEmailHtml(staffName)],
+      ['Email', `<span style="color:${ADMIN_MAIL.cyan}">${escapeEmailHtml(staffEmail)}</span>`],
+    ],
+    cta: { label: 'Go to Admin Panel', url: adminUrl },
+    noteHtml: 'Log in to the admin panel to approve or reject this account.',
+    footerNote: 'Preyone Admin Console · staff approvals',
+  });
   for (const email of adminEmails) {
     await sendMail(email, 'New Staff Signup — Pending Approval', html, 'Preyone', 'admin@preyone.com');
   }
@@ -1110,63 +1264,40 @@ export async function sendAdminSignupNotification(
 
 // ── Admin rejection: notify staff their account was declined ──────────
 export async function sendAdminRejectedNotification(email: string, fullName: string): Promise<boolean> {
-  return sendMail(
-    email,
-    'Your Preyone Staff Account Application',
-    `
-<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:32px auto;background:#0a0a0a;border-radius:16px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,0.12)">
-  ${emailHeader('Application Status')}
-
-  <!-- Hero -->
-  <div style="padding:28px 32px 0;text-align:center">
-    <div style="width:80px;height:80px;border-radius:50%;background:linear-gradient(135deg,rgba(255,107,107,0.12),rgba(139,77,255,0.12));display:flex;align-items:center;justify-content:center;margin:0 auto 16px;box-shadow:0 0 30px rgba(255,107,107,0.15)">
-      <span style="font-size:36px">💫</span>
-    </div>
-    <h1 style="margin:0 0 6px;font-size:24px;color:#ffffff;font-weight:800;letter-spacing:-0.5px">Application Update</h1>
-    <p style="margin:0 0 4px;font-size:15px;color:#13d8ff;font-weight:500">Preyone Admin Console</p>
-  </div>
-
-  <!-- Intro -->
-  <div style="padding:24px 32px 0">
-    <p style="margin:0 0 16px;font-size:15px;color:#cbd5e1;line-height:1.7">Hi <strong style="color:#ffffff">${fullName}</strong>,</p>
-    <p style="margin:0 0 16px;font-size:15px;color:#cbd5e1;line-height:1.7">Thank you for your interest in joining the Preyone team. After careful review, we are unable to approve your staff account application at this time.</p>
-  </div>
-
-  <!-- Next Steps -->
-  <div style="margin:0 32px;padding:20px;background:linear-gradient(135deg,rgba(255,107,107,0.04),rgba(139,77,255,0.04));border-radius:12px;border:1px solid rgba(255,255,255,0.06)">
-    <p style="margin:0 0 14px;font-size:14px;color:#ff6b6b;font-weight:700">💡 What you can do</p>
-    <table style="width:100%;border-collapse:collapse">
-      <tr>
-        <td style="padding:6px 0;vertical-align:top;width:28px;color:#13d8ff;font-weight:700;font-size:14px">1.</td>
-        <td style="padding:6px 0;font-size:14px;color:#94a3b8;line-height:1.5"><strong style="color:#ffffff">Contact Support.</strong> If you believe this was a mistake, reach out to our team for clarification.</td>
-      </tr>
-      <tr>
-        <td style="padding:6px 0;vertical-align:top;width:28px;color:#13d8ff;font-weight:700;font-size:14px">2.</td>
-        <td style="padding:6px 0;font-size:14px;color:#94a3b8;line-height:1.5"><strong style="color:#ffffff">Re-apply.</strong> You may submit a new application in the future.</td>
-      </tr>
-    </table>
-  </div>
-
-  <!-- Support -->
-  <div style="padding:20px 32px 0">
-    <div style="padding:16px;background:rgba(139,77,255,0.05);border-radius:8px;border:1px solid rgba(139,77,255,0.1)">
-      <p style="margin:0 0 8px;font-size:13px;color:#8b4dff;font-weight:600">Need more information?</p>
-      <p style="margin:0;font-size:13px;color:#94a3b8;line-height:1.5">Please contact our support desk at <a href="mailto:admin@preyone.com" style="color:#71ff2f;text-decoration:underline">admin@preyone.com</a> if you have any questions.</p>
-    </div>
-  </div>
-
-  <!-- Sign-off -->
-  <div style="padding:24px 32px 0;text-align:center">
-    <p style="margin:0 0 4px;font-size:14px;color:#cbd5e1;line-height:1.6">We appreciate your understanding and wish you all the best.</p>
-    <p style="margin:16px 0 0;font-size:14px;color:#ffffff;font-weight:600">Best regards,</p>
-    <p style="margin:4px 0 0;font-size:14px;color:#71ff2f;font-weight:700">The Preyone Team</p>
-    <p style="margin:4px 0 0"><a href="https://admin.preyone.com" style="font-size:13px;color:#13d8ff;text-decoration:none">admin.preyone.com</a></p>
-  </div>
-
-  ${emailFooter()}
-</div>`,
-    'Preyone', 'admin@preyone.com'
-  );
+  const safeName = escapeEmailHtml(fullName);
+  const html = buildAdminEmail({
+    title: 'Application Update',
+    eyebrow: 'Application Status · Preyone Admin Console',
+    preheader: 'An update on your Preyone staff account application.',
+    status: { label: 'Not Approved', tone: 'danger' },
+    bodyHtml: `<p style="margin:0 0 14px">Hi <strong style="color:${ADMIN_MAIL.text}">${safeName}</strong>,</p>
+      <p style="margin:0 0 16px">Thank you for your interest in joining the Preyone team. After careful review, we are unable to approve your staff account application at this time.</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:rgba(251,113,133,0.06);border:1px solid rgba(251,113,133,0.2);border-radius:12px">
+        <tr><td style="padding:16px 18px">
+          <p style="margin:0 0 12px;font-size:14px;color:${ADMIN_MAIL.danger};font-weight:700">💡 What you can do</p>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse">
+            <tr>
+              <td style="padding:5px 0;vertical-align:top;width:26px;color:${ADMIN_MAIL.fuchsia};font-weight:700;font-size:14px">1.</td>
+              <td style="padding:5px 0;font-size:13px;color:${ADMIN_MAIL.muted};line-height:1.55"><strong style="color:${ADMIN_MAIL.text}">Contact Support.</strong> If you believe this was a mistake, reach out to our team for clarification.</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 0;vertical-align:top;width:26px;color:${ADMIN_MAIL.fuchsia};font-weight:700;font-size:14px">2.</td>
+              <td style="padding:5px 0;font-size:13px;color:${ADMIN_MAIL.muted};line-height:1.55"><strong style="color:${ADMIN_MAIL.text}">Re-apply.</strong> You may submit a new application in the future.</td>
+            </tr>
+          </table>
+        </td></tr>
+      </table>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:18px 0 0;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.22);border-radius:12px">
+        <tr><td style="padding:14px 16px">
+          <p style="margin:0 0 6px;font-size:13px;color:${ADMIN_MAIL.fuchsia};font-weight:600">Need more information?</p>
+          <p style="margin:0;font-size:13px;line-height:1.55;color:${ADMIN_MAIL.muted}">Please contact our support desk at <a href="mailto:admin@preyone.com" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:underline">admin@preyone.com</a> if you have any questions.</p>
+        </td></tr>
+      </table>
+      <p style="margin:20px 0 0;font-size:14px;line-height:1.6;color:${ADMIN_MAIL.muted};text-align:center">We appreciate your understanding and wish you all the best.</p>
+      <p style="margin:16px 0 0;font-size:14px;line-height:1.6;color:${ADMIN_MAIL.text};font-weight:600;text-align:center">Best regards,<br><span style="color:${ADMIN_MAIL.emeraldSoft};font-weight:700">The Preyone Team</span><br><a href="https://admin.preyone.com" style="font-size:13px;color:${ADMIN_MAIL.fuchsia};text-decoration:none">admin.preyone.com</a></p>`,
+    footerNote: 'Preyone Admin Console · application status',
+  });
+  return sendMail(email, 'Your Preyone Staff Account Application', html, 'Preyone', 'admin@preyone.com');
 }
 
 // ── Password reset email ───────────────────────────────────────────────
@@ -1216,24 +1347,18 @@ export async function sendPasswordResetEmail(
     );
   }
 
-  return sendMail(
-    email,
-    'Reset Your Preyone Admin Password',
-    `<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:32px auto;background:#0a0a0a;border-radius:16px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,0.12),0 0 40px rgba(113,255,47,0.08)">
-      ${emailHeader('Password Reset')}
-      <div style="padding:24px 32px;text-align:center">
-        <div style="width:64px;height:64px;border-radius:50%;background:linear-gradient(135deg,rgba(113,255,47,0.12),rgba(19,216,255,0.12));display:flex;align-items:center;justify-content:center;margin:0 auto 16px;box-shadow:0 0 20px rgba(113,255,47,0.12)">
-          <span style="font-size:28px">🔒</span>
-        </div>
-        <p style="margin:0 0 12px;font-size:15px;color:#cbd5e1;line-height:1.6">Hi <strong style="color:#ffffff">${fullName}</strong>,</p>
-        <p style="margin:0 0 20px;font-size:15px;color:#cbd5e1;line-height:1.6">We received a request to reset your admin password. Click the button below to set a new one. This link expires in <strong style="color:#71ff2f">1 hour</strong>.</p>
-        <a href="${resetUrl}" style="display:inline-block;background:linear-gradient(135deg,#71ff2f,#13d8ff);color:#0a0a0a;padding:14px 36px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;box-shadow:0 4px 20px rgba(113,255,47,0.3)">Reset Password</a>
-        <p style="margin:16px 0 0;font-size:13px;color:#64748b">If you didn't request this, you can safely ignore this email.</p>
-        ${emailFooter()}
-      </div>
-    </div>`,
-    'Preyone', 'admin@preyone.com'
-  );
+  const html = buildAdminEmail({
+    title: 'Password Reset',
+    eyebrow: 'Preyone Admin Console',
+    preheader: 'A password reset was requested for your admin account.',
+    status: { label: 'Security', tone: 'violet' },
+    bodyHtml: `<p style="margin:0 0 12px">Hi <strong style="color:${ADMIN_MAIL.text}">${escapeEmailHtml(fullName)}</strong>,</p>
+      <p style="margin:0">We received a request to reset your admin password. Click the button below to set a new one. This link expires in <strong style="color:${ADMIN_MAIL.emeraldSoft}">1 hour</strong>.</p>`,
+    cta: { label: 'Reset Password', url: resetUrl },
+    noteHtml: "If you didn't request this, you can safely ignore this email.",
+    footerNote: 'Preyone Admin Console · account recovery',
+  });
+  return sendMail(email, 'Reset Your Preyone Admin Password', html, 'Preyone', 'admin@preyone.com');
 }
 
 // ── Portal email verification ─────────────────────────────────────────
@@ -1586,17 +1711,9 @@ export async function sendAdminLoginCode(
   client: MailClient = 'admin'
 ): Promise<boolean> {
   const app = MAIL_CLIENTS[resolveMailClient(client)];
-  // Self-contained template: the shared emailHeader()/emailFooter() helpers
-  // are styled for the older green skin and are reused by a dozen other
-  // transactional emails. Restyling them here would silently change all of
-  // them, so this OTP mail carries its own markup in the preyone.com palette
-  // (ink #050505, panel #0a0d17, brand #6a0dad, magenta #ff00ff, frost
-  // #f8fbff). PNG only — Gmail and Outlook do not render WebP.
+  // OTP and staff mails use the shared admin shell; Invoice/POS keeps the
+  // emerald shell. PNG logos only — Gmail and Outlook do not render WebP.
   const baseUrl = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
-  const logo = `${baseUrl}/images/preyonenoneglow-logo-zoom-800.png`;
-  const footerMark = `${baseUrl}/images/preyonelogomainzw-email.png`;
-  const sans = "'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif";
-  const mono = "'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace";
 
   // Gmail and Outlook group transactional mails that share a subject into one
   // conversation and hide the repeated body behind a "..." (three dots) that
@@ -1642,143 +1759,22 @@ export async function sendAdminLoginCode(
     );
   }
 
+  const html = buildAdminEmail({
+    title: `Your ${app.brand} sign-in code`,
+    eyebrow: app.brand,
+    preheader: `Your one-time code for ${app.domain}.`,
+    bodyHtml: `<p style="margin:0 0 10px">Hi <strong style="color:${ADMIN_MAIL.text}">${escapeEmailHtml(fullName)}</strong>,</p>
+      <p style="margin:0">Use the code below to finish signing in to ${escapeEmailHtml(app.brand)} (<span style="color:${ADMIN_MAIL.cyan}">${escapeEmailHtml(app.domain)}</span>).</p>`,
+    code: { value: code, caption: 'Expires in 15 minutes · single use' },
+    cta: { label: 'Copy code', url: copyUrl },
+    noteHtml:
+      'Opens a page that copies the code to your clipboard. You can also press and hold the code above.<br><br>This code expires in <strong style="color:#e879f9">15 minutes</strong>. It can only be used once.<br><br>Didn’t request this? You can safely ignore this email — and we recommend changing your password.',
+    footerNote: `${app.brand} · secure sign-in`,
+  });
   return sendMail(
     email,
     `Your ${app.brand} sign-in code \u00b7 ${stamp}`,
-    `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="supported-color-schemes" content="dark">
-  <title>Your ${app.brand} sign-in code</title>
-</head>
-<body style="margin:0;padding:0;background:#050505;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#050505">
-    <tr>
-      <td align="center" style="padding:40px 16px">
-        <!--[if mso]><table role="presentation" width="520" cellspacing="0" cellpadding="0" border="0" align="center"><tr><td><![endif]-->
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:520px;width:100%">
-          <tr>
-            <td style="background:#0a0d17;border:1px solid #1c2438;border-radius:16px;overflow:hidden">
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr><td style="height:3px;background:linear-gradient(90deg,#6a0dad,#ff00ff);font-size:1px;line-height:1px">&nbsp;</td></tr>
-              </table>
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td align="center" style="padding:34px 32px 4px">
-                    <img src="${logo}" width="190" alt="${app.brand}" style="display:block;width:190px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none">
-                  </td>
-                </tr>
-                <tr>
-                  <td align="center" style="padding:22px 32px 0">
-                    <h1 style="margin:0;font-family:${sans};font-size:24px;line-height:1.3;font-weight:700;color:#f8fbff;letter-spacing:-0.2px">Your ${app.brand} sign-in code</h1>
-                  </td>
-                </tr>
-              </table>
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td style="padding:22px 32px 0;font-family:${sans};font-size:15px;line-height:1.6;color:#94a3b8">
-                    <p style="margin:0 0 10px">Hi <strong style="color:#f8fbff;font-weight:600">${fullName}</strong>,</p>
-                    <p style="margin:0">Use the code below to finish signing in to ${app.brand} (<span style="color:#7be0ff">${app.domain}</span>).</p>
-                  </td>
-                </tr>
-              </table>
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td style="padding:24px 32px 0">
-                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#111827;border:1px solid #263049;border-radius:12px">
-                      <tr>
-                        <td align="center" style="padding:24px 16px 22px">
-                          <div style="font-family:${mono};font-size:38px;line-height:1;font-weight:700;letter-spacing:12px;padding-left:12px;color:#f8fbff;user-select:all;-webkit-user-select:all;-moz-user-select:all;mso-user-select:all">${code}</div>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-              </table>
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td align="center" style="padding:20px 32px 0">
-                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center">
-                      <tr>
-                        <td align="center" style="border-radius:10px;background:#6a0dad;background-image:linear-gradient(135deg,#6a0dad,#ff00ff)">
-                          <a href="${copyUrl}" target="_blank" style="display:inline-block;padding:14px 36px;font-family:${sans};font-size:15px;line-height:1;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px">Copy code</a>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-                <tr>
-                  <td align="center" style="padding:12px 32px 0;font-family:${sans};font-size:12px;line-height:1.5;color:#64748b">
-                    Opens a page that copies the code to your clipboard. You can also press and hold the code above.
-                  </td>
-                </tr>
-              </table>
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td style="padding:18px 32px 0;font-family:${sans};font-size:13px;line-height:1.6;color:#64748b" align="center">
-                    This code expires in <strong style="color:#7be0ff;font-weight:600">15 minutes</strong>. It can only be used once.
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding:16px 32px 0;font-family:${sans};font-size:13px;line-height:1.6;color:#64748b" align="center">
-                    Didn&rsquo;t request this? You can safely ignore this email &mdash; and we recommend changing your password.
-                  </td>
-                </tr>
-              </table>
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td style="padding:30px 32px 0">
-                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                      <tr><td style="border-top:1px solid #1c2438;font-size:1px;line-height:1px">&nbsp;</td></tr>
-                    </table>
-                  </td>
-                </tr>
-              </table>
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td align="center" style="padding:26px 32px 8px">
-                    <img src="${footerMark}" width="150" alt="Preyone Enterprises" style="display:block;width:150px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none">
-                  </td>
-                </tr>
-                <tr>
-                  <td align="center" style="padding:14px 32px 0">
-                    <a href="https://wa.me/263771327202" style="display:inline-block;background:#6a0dad;color:#ffffff;padding:11px 26px;border-radius:8px;text-decoration:none;font-family:${sans};font-size:13px;font-weight:700;letter-spacing:0.02em;border:1px solid #8b18c9">Chat on WhatsApp</a>
-                  </td>
-                </tr>
-                <tr>
-                  <td align="center" style="padding:18px 32px 0;font-family:${sans};font-size:12px;line-height:1.7;color:#64748b">
-                    <a href="mailto:support@preyone.com" style="color:#7be0ff;text-decoration:none">support@preyone.com</a>
-                    <span style="color:#263049">&nbsp;&nbsp;|&nbsp;&nbsp;</span>
-                    <a href="tel:+263771327202" style="color:#7be0ff;text-decoration:none">+263 771 327 202</a>
-                  </td>
-                </tr>
-                <tr>
-                  <td align="center" style="padding:16px 32px 30px;font-family:${sans};font-size:11px;line-height:1.6;color:#475569">
-                    &copy; ${new Date().getFullYear()} Preyone Enterprises. All rights reserved.
-                  </td>
-                </tr>
-              </table>
-
-            </td>
-          </tr>
-        </table>
-        <!--[if mso]></td></tr></table><![endif]-->
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`,
+    html,
     undefined,
     undefined,
     undefined,
@@ -1789,21 +1785,22 @@ export async function sendAdminLoginCode(
 
 export async function sendAdminPasswordChangedEmail(email: string, fullName: string): Promise<boolean> {
   const safeName = escapeEmailHtml(fullName);
-  const html = buildEmeraldEmail({
+  const html = buildAdminEmail({
     title: 'Your password was changed',
-    eyebrow: 'Security notice',
+    eyebrow: 'Preyone Admin Console',
     preheader: 'Your Preyone password was changed and all sessions were signed out.',
-    bodyHtml: `<p style="margin:0 0 10px">Hi <strong style="color:${EMERALD.text}">${safeName}</strong>,</p>
+    status: { label: 'Security Notice', tone: 'violet' },
+    bodyHtml: `<p style="margin:0 0 10px">Hi <strong style="color:${ADMIN_MAIL.text}">${safeName}</strong>,</p>
       <p style="margin:0">Your Preyone password was successfully changed. All existing sessions have been signed out.</p>`,
     noteHtml:
-      'If you made this change, no further action is needed. If you did not, contact <a href="mailto:support@preyone.com" style="color:#fca5a5">support@preyone.com</a> immediately.',
-    footerNote: 'Preyone Invoice & POS · security notice',
+      'If you made this change, no further action is needed. If you did not, contact <a href="mailto:support@preyone.com" style="color:#fda4af">support@preyone.com</a> immediately.',
+    footerNote: 'Preyone Admin Console · security notice',
   });
   return sendMail(
     email,
     'Your Preyone password was changed',
     html,
-    'Preyone Invoice',
+    'Preyone',
     'support@preyone.com'
   );
 }
@@ -1836,10 +1833,7 @@ function handoverEmailHtml(
   const approved = mode === 'approved';
   const rejected = mode === 'rejected';
   const adminUrl = (process.env.ADMIN_BASE_URL || 'https://admin.preyone.com').replace(/\/$/, '');
-  const baseUrl = (process.env.BASE_URL || 'https://wifi.preyone.com').replace(/\/$/, '');
-  const logoUrl = `${baseUrl}/images/preyonenoneglow-logo-zoom-800.png`;
-  const statusColor = approved ? '#22e6a8' : rejected ? '#ff4d6d' : '#00ccff';
-  const statusBg = approved ? 'rgba(34,230,168,0.12)' : rejected ? 'rgba(255,77,109,0.12)' : 'rgba(0,204,255,0.12)';
+  const tone: AdminMailTone = approved ? 'emerald' : rejected ? 'danger' : 'magenta';
   const title = approved ? 'Cash handover approved' : rejected ? 'Cash handover rejected' : 'Cash handover submitted';
   const lead = approved
     ? 'The handover has been approved and the cash is now confirmed.'
@@ -1848,106 +1842,34 @@ function handoverEmailHtml(
       : 'A staff cash handover is waiting for manager or CEO approval.';
   const stamp = data.submittedAt ? new Date(data.submittedAt).toLocaleString() : new Date().toLocaleString();
   const remaining = data.remainingCount != null
-    ? `<tr>
-         <td style="padding:9px 0;color:#94a3b8;font-size:13px">Still pending</td>
-         <td style="padding:9px 0;color:#f8fbff;font-size:13px;font-weight:600;text-align:right">${data.remainingCount} sale(s) &middot; $${Number(data.remainingAmount || 0).toFixed(2)}</td>
-       </tr>`
-    : '';
+    ? `${data.remainingCount} sale(s) &middot; $${Number(data.remainingAmount || 0).toFixed(2)}`
+    : null;
 
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="supported-color-schemes" content="dark">
-  <title>${title}</title>
-</head>
-<body style="margin:0;padding:0;background:#05070d;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#05070d">
-    <tr>
-      <td align="center" style="padding:36px 16px">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:540px;width:100%">
-          <tr>
-            <td style="background:#0a0f1d;border:1px solid #1c2740;border-radius:16px;overflow:hidden">
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr><td style="height:3px;background:linear-gradient(90deg,#00ccff,#ff2d95);font-size:1px;line-height:1px">&nbsp;</td></tr>
-              </table>
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td style="padding:30px 32px 0;font-family:'Segoe UI',Arial,sans-serif">
-                    <img src="${logoUrl}" alt="Preyone UltraNet" width="180" style="display:block;width:180px;max-width:100%;height:auto;margin:0 0 18px" />
-                    <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#00ccff;font-weight:700">Preyone UltraNet</div>
-                    <h1 style="margin:8px 0 0;font-size:23px;line-height:1.3;color:#f8fbff">${title}</h1>
-                    <p style="margin:10px 0 0;font-size:14px;line-height:1.6;color:#94a3b8">${lead}</p>
-                  </td>
-                </tr>
-              </table>
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td style="padding:20px 32px 0">
-                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#111827;border:1px solid #263049;border-radius:12px">
-                      <tr>
-                        <td align="center" style="padding:22px 16px 20px;font-family:'Segoe UI',Arial,sans-serif">
-                          <div style="font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:#64748b">Handover amount</div>
-                          <div style="margin-top:6px;font-size:34px;line-height:1;font-weight:700;color:#f8fbff">$${Number(data.amount || 0).toFixed(2)}</div>
-                          <div style="margin-top:12px;display:inline-block;padding:5px 12px;border-radius:999px;background:${statusBg};color:${statusColor};font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase">${mode}</div>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-              </table>
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td style="padding:16px 32px 0;font-family:'Segoe UI',Arial,sans-serif">
-                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                      <tr>
-                        <td style="padding:9px 0;color:#94a3b8;font-size:13px">Staff</td>
-                        <td style="padding:9px 0;color:#f8fbff;font-size:13px;font-weight:600;text-align:right">${escapeHandoverText(data.staffName)}</td>
-                      </tr>
-                      <tr>
-                        <td style="padding:9px 0;color:#94a3b8;font-size:13px">Sales</td>
-                        <td style="padding:9px 0;color:#f8fbff;font-size:13px;font-weight:600;text-align:right">${data.saleCount} sale(s)</td>
-                      </tr>
-                      <tr>
-                        <td style="padding:9px 0;color:#94a3b8;font-size:13px">Submitted</td>
-                        <td style="padding:9px 0;color:#f8fbff;font-size:13px;font-weight:600;text-align:right">${escapeHandoverText(stamp)}</td>
-                      </tr>
-                      ${data.decidedBy ? `<tr>
-                        <td style="padding:9px 0;color:#94a3b8;font-size:13px">${approved ? 'Approved' : 'Rejected'} by</td>
-                        <td style="padding:9px 0;color:#f8fbff;font-size:13px;font-weight:600;text-align:right">${escapeHandoverText(data.decidedBy)}</td>
-                      </tr>` : ''}
-                      ${remaining}
-                    </table>
-                  </td>
-                </tr>
-              </table>
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                <tr>
-                  <td align="center" style="padding:24px 32px 0">
-                    <a href="${adminUrl}/#/ultranet/reports" style="display:inline-block;background:#00ccff;color:#031018;padding:11px 24px;border-radius:8px;text-decoration:none;font-family:'Segoe UI',Arial,sans-serif;font-size:13px;font-weight:700">Open Payment Logs</a>
-                  </td>
-                </tr>
-                <tr>
-                  <td align="center" style="padding:26px 32px 30px;font-family:'Segoe UI',Arial,sans-serif;font-size:11px;line-height:1.7;color:#475569">
-                    Handover reference: ${escapeHandoverText(data.handoverId)}<br>
-                    &copy; ${new Date().getFullYear()} Preyone Enterprises. All rights reserved.
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
+  return buildAdminEmail({
+    title,
+    eyebrow: 'Preyone Cash Handover',
+    preheader: lead,
+    status: { label: mode, tone },
+    bodyHtml: `<p style="margin:0 0 4px">${lead}</p>`,
+    amount: {
+      label: 'Handover amount',
+      value: `$${Number(data.amount || 0).toFixed(2)}`,
+      badge: { label: mode, tone },
+    },
+    details: [
+      ['Staff', escapeHandoverText(data.staffName)],
+      ['Sales', `${data.saleCount} sale(s)`],
+      ['Submitted', escapeHandoverText(stamp)],
+      ...(data.decidedBy
+        ? ([[(approved ? 'Approved' : 'Rejected') + ' by', escapeHandoverText(data.decidedBy)]] as Array<[string, string]>)
+        : []),
+      ...(remaining ? ([['Still pending', remaining]] as Array<[string, string]>) : []),
+    ],
+    cta: { label: 'Open Payment Logs', url: `${adminUrl}/#/ultranet/reports` },
+    footerNote: `Handover reference: ${data.handoverId}`,
+  });
 }
+
 
 export async function sendCashHandoverSubmittedEmail(
   recipients: string[],
@@ -2004,36 +1926,10 @@ export async function sendTransactionalEmail(opts: {
 }
 
 export function buildEmailShell(title: string, bodyHtml: string): string {
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="dark light" />
-  <title>${title}</title>
-</head>
-<body style="margin:0;padding:0;width:100%;background:#050505;font-family:'Montserrat','Segoe UI',Arial,sans-serif;color:#f8fbff">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;background:#050505">
-    <tr>
-      <td align="center" style="padding:0;background:#050505">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:680px;margin:0 auto;border-collapse:collapse">
-          <tr><td style="padding:0">${emailHeader(title)}</td></tr>
-          <tr>
-            <td style="padding:8px 16px 32px;background:#050505">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:640px;margin:0 auto;border-collapse:separate;background:#0a0d17;border:1px solid #1c2438;border-radius:16px">
-                <tr>
-                  <td style="padding:28px 22px;background:#0a0d17;border-radius:16px;box-shadow:0 0 28px rgba(106,13,173,0.22),0 18px 48px rgba(0,0,0,0.45)">
-                    ${bodyHtml}
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-          <tr><td style="padding:0">${emailFooter()}</td></tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
+  return buildAdminEmail({
+    title,
+    eyebrow: 'Preyone Admin Console',
+    bodyHtml,
+    footerNote: 'Preyone Admin Console · automated report',
+  });
 }

@@ -319,7 +319,7 @@ export default function ConsumptionDetailModal({ code, row, onClose }: Props) {
 
   return (
     <Modal open={!!code} onClose={onClose} title={code ? `Voucher ${lc(code)}` : 'Voucher'} wide>
-      <div className="voucher-detail">
+      <div className="voucher-detail voucher-detail--streamlined">
         <div className="vd-head">
           <div className="vd-code" onClick={copyPin} title="Click to copy">{lc(code)}</div>
           <span className="vd-badges">
@@ -348,35 +348,35 @@ export default function ConsumptionDetailModal({ code, row, onClose }: Props) {
                 </>
               )}
             </div>
-            <div className="vd-grid">
-              <div className="vd-cell">
+            <div className="vd-telemetry">
+              <div className="vd-tile">
                 <span className="vd-label">Used / Bundle</span>
-                <span className="vd-value">
+                <span className="vd-tile__value">
                   {row.totalMB == null || row.totalMB <= 0
                     ? <>{fmtMB(row.usedMB)} / <span className="un-consume__unl">Unlimited</span></>
                     : <>{fmtMB(row.usedMB)} / {fmtMB(row.totalMB)}</>}
                 </span>
               </div>
-              <div className="vd-cell">
+              <div className="vd-tile">
                 <span className="vd-label">Consumed</span>
-                <span className="vd-value">{row.pct == null ? '∞' : `${Math.round(row.pct * 10) / 10}%`}</span>
+                <span className="vd-tile__value">{row.pct == null ? '∞' : `${Math.round(row.pct * 10) / 10}%`}</span>
               </div>
-              <div className="vd-cell">
+              <div className="vd-tile">
                 <span className="vd-label">Alerts 80 / 95</span>
-                <span className="vd-value">{row.alertsSent.t80} / {row.alertsSent.t95}</span>
+                <span className="vd-tile__value">{row.alertsSent.t80} / {row.alertsSent.t95}</span>
               </div>
-              <div className="vd-cell">
+              <div className="vd-tile">
                 <span className="vd-label">Last alert</span>
-                <span className="vd-value">{fmtWhen(row.lastAlertAt)}</span>
+                <span className="vd-tile__value">{fmtWhen(row.lastAlertAt)}</span>
               </div>
-              <div className="vd-cell">
+              <div className="vd-tile">
                 <span className="vd-label">Expires</span>
-                <span className="vd-value">{fmtDate(row.expiryTime ?? sale?.expires_at)}</span>
+                <span className="vd-tile__value">{fmtDate(row.expiryTime ?? sale?.expires_at)}</span>
               </div>
               {row.packageName && (
-                <div className="vd-cell">
+                <div className="vd-tile">
                   <span className="vd-label">Package</span>
-                  <span className="vd-value">{row.packageName}</span>
+                  <span className="vd-tile__value">{row.packageName}</span>
                 </div>
               )}
             </div>
@@ -393,29 +393,29 @@ export default function ConsumptionDetailModal({ code, row, onClose }: Props) {
 
         {sale && (
           <>
-            <div className="vd-grid">
-              <div className="vd-cell"><span className="vd-label">Price</span><span className="vd-value">{sale.price_amount ? '$' + parseFloat(sale.price_amount).toFixed(2) : '—'}</span></div>
-              <div className="vd-cell"><span className="vd-label">Duration</span><span className="vd-value">{fmtDur(sale.duration_min)}</span></div>
-              <div className="vd-cell"><span className="vd-label">Bandwidth</span><span className="vd-value">{sale.bandwidth_mbps_up}/{sale.bandwidth_mbps_down} Mbps</span></div>
-              <div className="vd-cell"><span className="vd-label">Data</span><span className="vd-value">{sale.is_uncapped ? 'Unlimited' : (sale.data_limit_gb ?? 'Unlimited') + ' GB'}</span></div>
-              <div className="vd-cell"><span className="vd-label">Uses</span><span className="vd-value">{sale.used_count}/{sale.max_uses}</span></div>
-              <div className="vd-cell"><span className="vd-label">Devices</span><span className="vd-value">{(sale.device_count ?? 0)}/{maxDevices ?? '—'}</span></div>
-              <div className="vd-cell"><span className="vd-label">Package</span><span className="vd-value">{sale.package_tier || '—'}</span></div>
-              <div className="vd-cell"><span className="vd-label">Created</span><span className="vd-value">{fmtDate(sale.created_at)}</span></div>
-              <div className="vd-cell"><span className="vd-label">Activated</span><span className="vd-value">{fmtDate(sale.activated_at)}</span></div>
-              <div className="vd-cell"><span className="vd-label">First redeemed</span><span className="vd-value">{fmtDate(sale.first_redeemed_at)}</span></div>
-              <div className="vd-cell"><span className="vd-label">Expires</span><span className="vd-value">{fmtDate(sale.expires_at)}</span></div>
+            <div className="vd-telemetry">
+              <div className="vd-tile"><span className="vd-label">Price</span><span className="vd-tile__value">{sale.price_amount ? '$' + parseFloat(sale.price_amount).toFixed(2) : '—'}</span></div>
+              <div className="vd-tile"><span className="vd-label">Duration</span><span className="vd-tile__value">{fmtDur(sale.duration_min)}</span></div>
+              <div className="vd-tile"><span className="vd-label">Bandwidth</span><span className="vd-tile__value">{sale.bandwidth_mbps_up}/{sale.bandwidth_mbps_down} Mbps</span></div>
+              <div className="vd-tile"><span className="vd-label">Data</span><span className="vd-tile__value">{sale.is_uncapped ? 'Unlimited' : (sale.data_limit_gb ?? 'Unlimited') + ' GB'}</span></div>
+              <div className="vd-tile"><span className="vd-label">Uses</span><span className="vd-tile__value">{sale.used_count}/{sale.max_uses}</span></div>
+              <div className="vd-tile"><span className="vd-label">Devices</span><span className="vd-tile__value">{(sale.device_count ?? 0)}/{maxDevices ?? '—'}</span></div>
+              <div className="vd-tile"><span className="vd-label">Package</span><span className="vd-tile__value">{sale.package_tier || '—'}</span></div>
+              <div className="vd-tile"><span className="vd-label">Created</span><span className="vd-tile__value">{fmtDate(sale.created_at)}</span></div>
+              <div className="vd-tile"><span className="vd-label">Activated</span><span className="vd-tile__value">{fmtDate(sale.activated_at)}</span></div>
+              <div className="vd-tile"><span className="vd-label">First redeemed</span><span className="vd-tile__value">{fmtDate(sale.first_redeemed_at)}</span></div>
+              <div className="vd-tile"><span className="vd-label">Expires</span><span className="vd-tile__value">{fmtDate(sale.expires_at)}</span></div>
             </div>
 
             {(holderName || holderPhone || redemptionMac || redemptionAt || trafficUsed) && (
               <section className="vd-section">
                 <h4 className="vd-section-title">Redemption</h4>
-                <div className="vd-grid">
-                  <div className="vd-cell"><span className="vd-label">Holder</span><span className="vd-value">{holderName || '—'}</span></div>
-                  <div className="vd-cell"><span className="vd-label">Phone</span><span className="vd-value">{holderPhone || '—'}</span></div>
-                  <div className="vd-cell"><span className="vd-label">MAC</span><span className="vd-value vd-mono">{redemptionMac || '—'}</span></div>
-                  <div className="vd-cell"><span className="vd-label">Redeemed on</span><span className="vd-value">{fmtDate(redemptionAt)}</span></div>
-                  <div className="vd-cell"><span className="vd-label">Traffic</span><span className="vd-value">{trafficUsed ? `${trafficUsed}${trafficTotal ? ' / ' + trafficTotal : ''}` : '—'}</span></div>
+                <div className="vd-telemetry">
+                  <div className="vd-tile"><span className="vd-label">Holder</span><span className="vd-tile__value">{holderName || '—'}</span></div>
+                  <div className="vd-tile"><span className="vd-label">Phone</span><span className="vd-tile__value">{holderPhone || '—'}</span></div>
+                  <div className="vd-tile"><span className="vd-label">MAC</span><span className="vd-tile__value vd-mono">{redemptionMac || '—'}</span></div>
+                  <div className="vd-tile"><span className="vd-label">Redeemed on</span><span className="vd-tile__value">{fmtDate(redemptionAt)}</span></div>
+                  <div className="vd-tile"><span className="vd-label">Traffic</span><span className="vd-tile__value">{trafficUsed ? `${trafficUsed}${trafficTotal ? ' / ' + trafficTotal : ''}` : '—'}</span></div>
                 </div>
               </section>
             )}

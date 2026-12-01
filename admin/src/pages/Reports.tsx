@@ -497,14 +497,19 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
               <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', fontWeight: 600, fontSize: 13 }}>All Sales</div>
               <div className="card-table">
                 <table className="data-table">
-                  <thead><tr><th>Date</th><th>Voucher</th><th>Package</th><th>Amount</th><th>Sold By</th></tr></thead>
+                  <thead><tr><th>Sold At</th><th>Type</th><th>Voucher</th><th>Package</th><th>Amount</th><th>Sold By</th></tr></thead>
                   <tbody>
                     {staffSales.allSales.map((s: any, i: number) => (
-                      <tr key={i}>
-                        <td>{s.created_at ? new Date(s.created_at).toLocaleString() : '—'}</td>
-                        <td><span className="code-cell">{s.code}</span></td>
+                      <tr key={s.id || i}>
+                        <td>{(s.sold_at || s.created_at) ? new Date(s.sold_at || s.created_at).toLocaleString() : '—'}</td>
+                        <td>
+                          {s.sale_type === 'renewal'
+                            ? <Badge variant="pending">↻ Renewal</Badge>
+                            : <Badge variant="approved">New</Badge>}
+                        </td>
+                        <td><span className="code-cell">{s.code || s.voucher_code}</span></td>
                         <td>{s.package_tier || '—'}</td>
-                        <td><span className="money money--sm">${Number(s.price_amount || 0).toFixed(2)} USD</span></td>
+                        <td><span className="money money--sm">${Number(s.amount ?? s.price_amount ?? 0).toFixed(2)} USD</span></td>
                         <td>{s.sold_by_name || s.sold_by || '—'}</td>
                       </tr>
                     ))}

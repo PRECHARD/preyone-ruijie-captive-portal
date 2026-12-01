@@ -20,7 +20,14 @@ import {
   sendPasswordResetEmail,
   sendSubscriptionPaymentReceiptEmail,
 } from '../services/notificationService';
-import { isRuijieCloudConfigured, mintRuijieVoucherForTier } from '../services/ruijieMint';
+import { findRuijieProfile, isRuijieCloudConfigured, mintRuijieVoucherForTier } from '../services/ruijieMint';
+import {
+  findRuijieVoucherByCode,
+  isRuijieVoucherExpiredOrDepleted,
+  resetRuijieVoucherUsage,
+  syncRuijieVoucher,
+  type RuijieVoucherSyncResult,
+} from '../services/ruijieVoucherAdmin';
 import { TIER_CATALOG } from './subscription';
 import { buildSubscriptionInvoicePdf } from '../services/subscriptionInvoicePdf';
 import {
@@ -350,6 +357,7 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
 // traffic SUM wrong.
 const VOUCHER_SORT_COLUMNS: Record<string, string> = {
   created_at: 'v.created_at',
+  renewed_at: 'COALESCE(ren.last_renewed_at, v.created_at)',
   code: 'v.code',
   price: 'v.price_amount',
   activated_at: 'v.activated_at',
@@ -390,7 +398,7 @@ adminRouter.get('/vouchers', async (req: Request, res: Response) => {
 
   const sortKey = typeof req.query.sort === 'string' && VOUCHER_SORT_COLUMNS[req.query.sort]
     ? req.query.sort
-    : 'created_at';
+    : 'renewed_at';
   const sortDir = req.query.dir === 'asc' ? 'ASC' : 'DESC';
 
   const parsedSize = parseInt(String(req.query.pageSize ?? ''), 10);
@@ -465,6 +473,13 @@ adminRouter.get('/vouchers', async (req: Request, res: Response) => {
       JOIN users u2 ON u2.id = w.user_id
       WHERE u2.voucher_code = v.code
     ) traffic ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*)::int AS renewal_count,
+             MAX(s.sold_at) AS last_renewed_at,
+             MAX(s.amount)::float AS last_renewal_amount
+      FROM sales s
+      WHERE s.voucher_id = v.id AND s.sale_type = 'renewal'
+    ) ren ON TRUE
     WHERE ${whereSql}`;
 
   const limitIdx = params.length + 1;
@@ -501,7 +516,10 @@ adminRouter.get('/vouchers', async (req: Request, res: Response) => {
             red.redemptions,
             COALESCE(traffic.used_bytes, 0) AS traffic_used_bytes,
             CASE WHEN v.is_uncapped OR v.data_limit_gb IS NULL THEN NULL
-                 ELSE (v.data_limit_gb * 1073741824)::bigint END AS traffic_total_bytes
+                 ELSE (v.data_limit_gb * 1073741824)::bigint END AS traffic_total_bytes,
+            COALESCE(ren.renewal_count, 0) AS renewal_count,
+            ren.last_renewed_at,
+            ren.last_renewal_amount
      ${dataFrom}
      ORDER BY ${VOUCHER_SORT_COLUMNS[sortKey]} ${sortDir} NULLS LAST, v.id ASC
      LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
@@ -533,7 +551,9 @@ async function loadScopedVoucher(
   voucherId: string
 ): Promise<any | null> {
   const params: any[] = [voucherId];
-  let sql = `SELECT id, code, package_tier, expires_at, is_disabled, deleted_at, used_count, max_uses
+  let sql = `SELECT id, code, package_tier, expires_at, is_disabled, deleted_at, used_count, max_uses,
+                    price_amount, duration_min, data_limit_gb, is_uncapped,
+                    bandwidth_mbps_up, bandwidth_mbps_down, max_devices, activated_at
              FROM vouchers v WHERE v.id = $1 AND v.deleted_at IS NULL`;
   if (role === 'Staff') {
     params.push(adminUserId);
@@ -549,19 +569,61 @@ adminRouter.post('/vouchers/:id/disable', requirePermission(PERMISSIONS.COMPANY_
 
   // Default to disabling; an explicit `disabled: false` re-enables.
   const disabled = req.body?.disabled !== false;
-  const { rows } = await pool.query(
-    `UPDATE vouchers SET is_disabled = $1 WHERE id = $2 RETURNING id, code, is_disabled`,
-    [disabled, voucher.id]
-  );
-  await recordAuditLog(
-    req.adminUser!.id,
-    req.adminUser!.fullName,
-    disabled ? 'voucher_disable' : 'voucher_enable',
-    'voucher',
-    voucher.id,
-    `${disabled ? 'Disabled' : 'Enabled'} voucher ${voucher.code}`
-  );
-  res.json(rows[0]);
+  let ruijieSync: RuijieVoucherSyncResult = {
+    synced: false,
+    skipped: true,
+    reason: 'not_attempted',
+    updated: false,
+    reset: false,
+    disabled: false,
+  };
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `UPDATE vouchers SET is_disabled = $1 WHERE id = $2 RETURNING id, code, is_disabled`,
+      [disabled, voucher.id]
+    );
+
+    const remote = await findRuijieVoucherByCode(voucher.code);
+    if (remote) {
+      try {
+        ruijieSync = await syncRuijieVoucher(remote, { disabled });
+      } catch (err: any) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        res.status(502).json({
+          error: `Voucher ${disabled ? 'disable' : 'enable'} not saved: Ruijie Cloud rejected the change — ${err?.message || 'unknown Ruijie error'}`,
+        });
+        return;
+      }
+    } else {
+      ruijieSync = {
+        synced: false,
+        skipped: true,
+        reason: 'not_found_in_ruijie',
+        updated: false,
+        reset: false,
+        disabled: false,
+      };
+    }
+
+    await client.query('COMMIT');
+    await recordAuditLog(
+      req.adminUser!.id,
+      req.adminUser!.fullName,
+      disabled ? 'voucher_disable' : 'voucher_enable',
+      'voucher',
+      voucher.id,
+      `${disabled ? 'Disabled' : 'Enabled'} voucher ${voucher.code}` +
+        ` · Ruijie ${ruijieSync.disabled ? 'toggled' : `not toggled (${ruijieSync.reason || 'already in sync'})`}`
+    );
+    res.json({ ...rows[0], ruijie_sync: ruijieSync });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
 });
 
 // ── Holder edit: customer name/phone ONLY ──
@@ -620,6 +682,14 @@ adminRouter.post('/vouchers/:id/extend', requirePermission(PERMISSIONS.COMPANY_A
   }
 
   const extendSessions = req.body?.extendSessions === true;
+  let ruijieSync: RuijieVoucherSyncResult = {
+    synced: false,
+    skipped: true,
+    reason: 'not_attempted',
+    updated: false,
+    reset: false,
+    disabled: false,
+  };
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -649,6 +719,50 @@ adminRouter.post('/vouchers/:id/extend', requirePermission(PERMISSIONS.COMPANY_A
       sessionsTouched = sres.rowCount ?? 0;
     }
 
+    // Ruijie Cloud computes a live voucher's expiry from its own profile period;
+    // the console has no "add minutes" edit. If the cloud copy is expired or
+    // depleted, reset it so the next redemption gets a fresh period. An active
+    // cloud copy is left alone rather than wiping a customer's remaining usage.
+    const remote = await findRuijieVoucherByCode(voucher.code);
+    if (remote) {
+      if (isRuijieVoucherExpiredOrDepleted(remote)) {
+        try {
+          await resetRuijieVoucherUsage(remote);
+          ruijieSync = {
+            synced: true,
+            skipped: false,
+            updated: false,
+            reset: true,
+            disabled: false,
+          };
+        } catch (err: any) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          res.status(502).json({
+            error: `Expiry not saved: Ruijie Cloud rejected the voucher reset — ${err?.message || 'unknown Ruijie error'}`,
+          });
+          return;
+        }
+      } else {
+        ruijieSync = {
+          synced: false,
+          skipped: true,
+          reason: 'active_cloud_period_left_unchanged',
+          updated: false,
+          reset: false,
+          disabled: false,
+        };
+      }
+    } else {
+      ruijieSync = {
+        synced: false,
+        skipped: true,
+        reason: 'not_found_in_ruijie',
+        updated: false,
+        reset: false,
+        disabled: false,
+      };
+    }
+
     await client.query('COMMIT');
     await recordAuditLog(
       req.adminUser!.id,
@@ -656,15 +770,287 @@ adminRouter.post('/vouchers/:id/extend', requirePermission(PERMISSIONS.COMPANY_A
       'voucher_extend',
       'voucher',
       voucher.id,
-      `Extended voucher ${voucher.code} by ${minutes} min${extendSessions ? ` (+${sessionsTouched} live sessions)` : ''}`
+      `Extended voucher ${voucher.code} by ${minutes} min${extendSessions ? ` (+${sessionsTouched} live sessions)` : ''}` +
+        ` · Ruijie ${ruijieSync.reset ? 'reset' : `not reset (${ruijieSync.reason || 'unknown'})`}`
     );
-    res.json({ ...rows[0], sessions_extended: sessionsTouched });
+    res.json({ ...rows[0], sessions_extended: sessionsTouched, ruijie_sync: ruijieSync });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw err;
   } finally {
     client.release();
   }
+});
+
+// ── Renew / Resell ───────────────────────────────────────────────────────────
+//
+// Re-arms an EXPIRED (or spent) voucher for another paid period under the SAME
+// PIN, so the client keeps their code and no new voucher has to be minted.
+//
+// Invariants:
+//   1. The code has to become redeemable again. auth.ts signup rejects when
+//      `used_count >= max_uses` or `expires_at < now`, so both are reset here
+//      and is_disabled is cleared. Device bindings are deliberately LEFT ALONE:
+//      the same phone keeps its slot and "Release Bindings" stays available.
+//   2. The revenue must not slip. Every revenue report reads `FROM sales`, so
+//      each renewal INSERTs its own row tagged sale_type='renewal'.
+//   3. A renewal is a real sale: non-CEO staff must be clocked in and the amount
+//      must be > 0, exactly like POST /vouchers.
+//
+// Expiry extends from the CURRENT expiry when it is still in the future, so
+// renewing early adds time instead of overwriting what the client paid for.
+// The arithmetic stays in Postgres (`GREATEST(NOW(), ...)` + interval), so it
+// follows the database's configured timezone consistently with every other
+// voucher timestamp, including DST boundaries.
+adminRouter.post('/vouchers/:id/renew', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
+  if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+
+  // A renewal books money, so it follows the same clock-in rule as a new sale.
+  if (req.adminUser!.role !== 'CEO') {
+    const clockedIn = await requireClockedIn(req.adminUser!.id);
+    if (!clockedIn) { res.status(403).json({ error: 'You must clock in before selling vouchers.' }); return; }
+  }
+
+  const body = (req.body ?? {}) as Record<string, unknown>;
+
+  // Optional tier swap: the modal offers a package picker, and the client
+  // expects its speed, quota and device cap to move with the renewal. The
+  // earlier UI-only version sent packageTier but this route ignored it.
+  const requestedTier = typeof body.packageTier === 'string' && body.packageTier.trim()
+    ? body.packageTier.trim()
+    : null;
+  let pkg: {
+    tier_name: string;
+    duration_min: number;
+    data_limit_gb: number | null;
+    is_uncapped: boolean;
+    bandwidth_mbps_up: number;
+    bandwidth_mbps_down: number;
+    max_devices: number | null;
+    price_amount: string | number | null;
+  } | null = null;
+  if (requestedTier) {
+    const { rows } = await pool.query(
+      `SELECT tier_name, duration_min, data_limit_gb, is_uncapped,
+              bandwidth_mbps_up, bandwidth_mbps_down, max_devices, price_amount
+         FROM packages WHERE tier_name = $1 AND deleted_at IS NULL`,
+      [requestedTier]
+    );
+    if (rows.length === 0) { res.status(422).json({ error: 'Package not found' }); return; }
+    pkg = rows[0];
+  }
+
+  const durationRaw = body.durationMin === undefined || body.durationMin === null || body.durationMin === ''
+    ? pkg?.duration_min ?? voucher.duration_min ?? 60
+    : parseInt(String(body.durationMin), 10);
+  if (!Number.isFinite(durationRaw) || durationRaw <= 0) {
+    res.status(422).json({ error: 'durationMin must be a positive integer' }); return;
+  }
+  if (durationRaw > 60 * 24 * 365) {
+    res.status(422).json({ error: 'durationMin cannot exceed 525600 (1 year)' }); return;
+  }
+
+  const priceRaw = body.priceAmount === undefined || body.priceAmount === null || body.priceAmount === ''
+    ? (pkg?.price_amount != null ? Number(pkg.price_amount) : voucher.price_amount == null ? null : Number(voucher.price_amount))
+    : Number(body.priceAmount);
+  // Non-positive revenue would be a freebie, not a resale — those belong on
+  // /vouchers/:id/extend, which books nothing. Rejecting here guarantees every
+  // renewal lands in `sales` and the reported figure can never drift.
+  if (priceRaw == null || !Number.isFinite(priceRaw) || priceRaw <= 0) {
+    res.status(422).json({ error: 'priceAmount must be greater than 0 — this is a paid resale' }); return;
+  }
+  const priceAmount = Math.round(priceRaw * 100) / 100;
+
+  const resetDataQuota = body.resetDataQuota !== false;
+  const saleMethod = typeof body.paymentMethod === 'string' && body.paymentMethod.trim() ? body.paymentMethod.trim() : 'Cash';
+  const saleReference = typeof body.paymentReference === 'string' && body.paymentReference.trim() ? body.paymentReference.trim() : null;
+
+  let ruijieSync: RuijieVoucherSyncResult = {
+    synced: false,
+    skipped: true,
+    reason: 'not_attempted',
+    updated: false,
+    reset: false,
+    disabled: false,
+  };
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Serialise concurrent renewals of the same PIN. Two managers clicking at
+    // once must not both read "no recent renewal" and book twice.
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1)::bigint)`, [`voucher-renew:${voucher.id}`]);
+
+    // Double-click guard. The client also latches synchronously, but the server
+    // remains the last line of defence. A previous renewal inside ten seconds
+    // is treated as the same click; a genuine later resale is unaffected.
+    const { rows: recentRenewals } = await client.query(
+      `SELECT id FROM sales
+        WHERE voucher_id = $1 AND sale_type = 'renewal'
+          AND sold_at > NOW() - INTERVAL '10 seconds'
+        LIMIT 1`,
+      [voucher.id]
+    );
+    if (recentRenewals.length > 0) {
+      await client.query('ROLLBACK');
+      res.status(409).json({
+        error: 'A renewal for this voucher was recorded moments ago. Wait a few seconds, then refresh if you need to renew it again.',
+      });
+      return;
+    }
+
+    // Ruijie Cloud keeps its own usage/expiry state. A renewal must reset that
+    // copy or the customer reaches the gateway and is still told the voucher is
+    // expired. The remote sync happens before COMMIT: if the cloud rejects it,
+    // the local renewal and sale row roll back instead of drifting.
+    const remote = await findRuijieVoucherByCode(voucher.code);
+    if (remote) {
+      const patch: {
+        resetUsage: boolean;
+        disabled: boolean;
+        userGroupId?: string;
+        profileId?: string;
+        timePeriodMin?: number;
+        quotaMb?: number;
+        maxClients?: number;
+        downloadRateLimit?: number;
+        uploadRateLimit?: number;
+      } = { resetUsage: true, disabled: false };
+      if (pkg) {
+        const profile = await findRuijieProfile(pkg.tier_name);
+        if (profile) {
+          patch.userGroupId = profile.ruijie_user_group_id;
+          patch.profileId = profile.ruijie_profile_uuid;
+          patch.timePeriodMin = profile.time_period_min ?? durationRaw;
+          patch.quotaMb = profile.quota_mb ?? (pkg.data_limit_gb != null ? Math.round(pkg.data_limit_gb * 1024) : 0);
+          patch.maxClients = profile.no_of_device ?? pkg.max_devices ?? undefined;
+          if (profile.rate_limit_kbps != null) {
+            patch.downloadRateLimit = profile.rate_limit_kbps;
+            patch.uploadRateLimit = profile.rate_limit_kbps;
+          }
+        }
+      }
+      try {
+        ruijieSync = await syncRuijieVoucher(remote, patch);
+      } catch (err: any) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        res.status(502).json({
+          error: `Renewal not saved: Ruijie Cloud rejected the voucher reset — ${err?.message || 'unknown Ruijie error'}`,
+        });
+        return;
+      }
+    } else {
+      ruijieSync = {
+        synced: false,
+        skipped: true,
+        reason: 'not_found_in_ruijie',
+        updated: false,
+        reset: false,
+        disabled: false,
+      };
+    }
+
+    const { rows } = await client.query(
+      `UPDATE vouchers
+          SET expires_at     = GREATEST(NOW(), COALESCE(expires_at, NOW())) + ($1::text || ' minutes')::interval,
+              used_count     = 0,
+              is_disabled    = FALSE,
+              data_consumed_mb = CASE WHEN $2::boolean THEN 0 ELSE data_consumed_mb END,
+              package_tier   = COALESCE($3::text, package_tier),
+              -- The period the client just bought drives the next session,
+              -- even when it differs from the package's catalogue duration.
+              duration_min   = $1::int,
+              data_limit_gb  = CASE WHEN $3::text IS NULL THEN data_limit_gb ELSE $4::numeric END,
+              is_uncapped    = CASE WHEN $3::text IS NULL THEN is_uncapped ELSE $5::boolean END,
+              bandwidth_mbps_up   = COALESCE($6::int, bandwidth_mbps_up),
+              bandwidth_mbps_down = COALESCE($7::int, bandwidth_mbps_down),
+              max_devices    = CASE WHEN $3::text IS NULL THEN max_devices ELSE $8::int END
+        WHERE id = $9
+        RETURNING id, code, expires_at, used_count, max_uses, price_amount, duration_min,
+                  is_disabled, package_tier, data_limit_gb, is_uncapped,
+                  bandwidth_mbps_up, bandwidth_mbps_down, max_devices`,
+      [
+        durationRaw,
+        resetDataQuota,
+        requestedTier,
+        pkg?.data_limit_gb ?? null,
+        pkg?.is_uncapped ?? null,
+        pkg?.bandwidth_mbps_up ?? null,
+        pkg?.bandwidth_mbps_down ?? null,
+        pkg?.max_devices ?? null,
+        voucher.id,
+      ]
+    );
+
+    const { rows: saleRows } = await client.query(
+      `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference, sale_type)
+       VALUES ($1, $2, $3, $4, $5, 'USD', $6, $7, 'renewal')
+       RETURNING id, amount, currency, sale_type, sold_at`,
+      [voucher.id, voucher.code, req.adminUser!.id, req.adminUser!.fullName, priceAmount, saleMethod, saleReference]
+    );
+
+    await client.query('COMMIT');
+
+    await recordAuditLog(
+      req.adminUser!.id,
+      req.adminUser!.fullName,
+      'voucher_renew',
+      'voucher',
+      voucher.id,
+      `Renewed voucher ${voucher.code} +${durationRaw} min for $${priceAmount.toFixed(2)} (${saleMethod})` +
+        `${requestedTier ? ` · package ${requestedTier}` : ''}` +
+        `${resetDataQuota ? ' · data quota reset' : ' · data quota carried over'}` +
+        ` · Ruijie ${ruijieSync.synced ? 'reset + synced' : `not synced (${ruijieSync.reason || 'unknown'})`}`
+    );
+
+    res.status(201).json({
+      ...rows[0],
+      sale: saleRows[0],
+      renewed: true,
+      package_swapped: requestedTier,
+      data_quota_reset: resetDataQuota,
+      ruijie_sync: ruijieSync,
+      message: `${voucher.code} renewed — expires ${rows[0].expires_at}` +
+        (ruijieSync.synced ? ' · Ruijie Cloud reset' : ' · Ruijie Cloud was not updated'),
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
+// Manual cloud recovery: clear the Ruijie usage/expiry counters without
+// touching local history or booking a sale. This is the emergency button for
+// a PIN the gateway still calls expired.
+adminRouter.post('/vouchers/:id/reset-ruijie', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
+  if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+  const remote = await findRuijieVoucherByCode(voucher.code);
+  if (!remote) {
+    res.status(404).json({ error: `Voucher ${voucher.code} was not found in Ruijie Cloud` });
+    return;
+  }
+  try {
+    await resetRuijieVoucherUsage(remote);
+  } catch (err: any) {
+    res.status(502).json({ error: `Ruijie Cloud reset failed — ${err?.message || 'unknown Ruijie error'}` });
+    return;
+  }
+  await recordAuditLog(
+    req.adminUser!.id,
+    req.adminUser!.fullName,
+    'voucher_reset_ruijie',
+    'voucher',
+    voucher.id,
+    `Reset Ruijie Cloud usage/expiry for voucher ${voucher.code}`
+  );
+  res.json({
+    message: `Ruijie Cloud voucher ${voucher.code} reset — usage and expiry cleared`,
+    ruijie_sync: { synced: true, skipped: false, updated: false, reset: true, disabled: false },
+  });
 });
 
 adminRouter.post('/vouchers/:id/reset-mac', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
@@ -717,19 +1103,53 @@ adminRouter.delete('/vouchers/:id', requirePermission(PERMISSIONS.COMPANY_ADMIN)
 
 // ── Staff Sales (any role — staff see own sales) ──
 
+// The ledger is the source of truth: one voucher can produce a `new` sale and
+// any number of `renewal` sales, each on its own date. Reading vouchers here
+// hid every renewal on a voucher created before the selected range, and showed
+// the voucher's creation date instead of the actual sale date. `sold_at` is the
+// sale date; `voucher_created_at` is kept separate and never substituted.
 adminRouter.get('/my-sales', async (req: Request, res: Response) => {
   const { rows } = await pool.query(
-    `SELECT v.*, a.full_name AS sold_by_name, s.payment_method, s.payment_reference
-     FROM vouchers v
-     LEFT JOIN admin_users a ON a.id = v.sold_by AND a.deleted_at IS NULL
-     LEFT JOIN sales s ON s.voucher_id = v.id
-     WHERE v.sold_by = $1
-     ORDER BY v.created_at DESC`,
+    `SELECT s.id,
+            s.voucher_id,
+            s.voucher_code AS code,
+            s.amount,
+            s.amount AS price_amount,
+            s.currency,
+            s.payment_method,
+            s.payment_reference,
+            s.sale_type,
+            s.sold_at,
+            s.sold_at AS created_at,
+            s.handover_status,
+            v.package_tier,
+            v.duration_min,
+            v.used_count,
+            v.max_uses,
+            v.holder_name,
+            v.holder_phone,
+            v.created_at AS voucher_created_at,
+            v.expires_at,
+            a.full_name AS sold_by_name
+       FROM sales s
+       LEFT JOIN vouchers v ON v.id = s.voucher_id
+       LEFT JOIN admin_users a ON a.id = s.sold_by AND a.deleted_at IS NULL
+      WHERE s.sold_by = $1
+      ORDER BY s.sold_at DESC`,
     [req.adminUser!.id]
   );
-  const totalAmount = rows.reduce((sum: number, r: any) => sum + (parseFloat(r.price_amount) || 0), 0);
+  const totalAmount = rows.reduce((sum: number, r: any) => sum + (Number(r.amount) || 0), 0);
   const totalSales = rows.length;
-  res.json({ sales: rows, totalAmount, totalSales });
+  const totalNewSales = rows.filter((r: any) => r.sale_type !== 'renewal').length;
+  const totalRenewals = rows.filter((r: any) => r.sale_type === 'renewal').length;
+  res.json({
+    sales: rows,
+    totalAmount,
+    totalSales,
+    totalNewSales,
+    totalRenewals,
+    currency: rows[0]?.currency || 'USD',
+  });
 });
 
 
@@ -938,29 +1358,49 @@ async function sendStyledSalesExcel(
 adminRouter.get('/my-sales/export', async (req: Request, res: Response) => {
   try {
     const { rows } = await pool.query(
-      `SELECT v.*, a.full_name AS sold_by_name
-       FROM vouchers v
-       LEFT JOIN admin_users a ON a.id = v.sold_by AND a.deleted_at IS NULL
-       WHERE v.sold_by = $1
-       ORDER BY v.created_at DESC`,
+      `SELECT s.id,
+              s.voucher_code AS code,
+              s.amount,
+              s.currency,
+              s.sale_type,
+              s.sold_at,
+              s.payment_method,
+              s.payment_reference,
+              s.handover_status,
+              v.package_tier,
+              v.used_count,
+              v.max_uses,
+              v.created_at AS voucher_created_at
+         FROM sales s
+         LEFT JOIN vouchers v ON v.id = s.voucher_id
+        WHERE s.sold_by = $1
+        ORDER BY s.sold_at DESC`,
       [req.adminUser!.id]
     );
     await sendStyledSalesExcel(res, rows, {
       sheetName: 'My Sales',
       columns: [
+        { header: 'Sold At', width: 22 },
+        { header: 'Type', width: 12 },
         { header: 'Code', width: 18 },
         { header: 'Package', width: 22 },
-        { header: 'Price (USD)', width: 16 },
+        { header: 'Amount (USD)', width: 16 },
+        { header: 'Paid Via', width: 14 },
+        { header: 'Reference', width: 22 },
+        { header: 'Handover', width: 14 },
         { header: 'Uses', width: 12 },
-        { header: 'Created', width: 22 },
       ],
       subtitle: `Staff: ${req.adminUser!.fullName}`,
       mapRow: (r: any) => [
+        r.sold_at ? new Date(r.sold_at).toLocaleString() : '',
+        r.sale_type === 'renewal' ? 'Renewal' : 'New',
         r.code || '',
         r.package_tier || '',
-        r.price_amount ? parseFloat(r.price_amount).toFixed(2) : '0.00',
+        Number(r.amount || 0).toFixed(2),
+        r.payment_method || 'Cash',
+        r.payment_reference || '',
+        r.handover_status || 'pending',
         `${r.used_count || 0}/${r.max_uses || 1}`,
-        r.created_at ? new Date(r.created_at).toLocaleString() : '',
       ],
       fileName: `Preyone_Sales_${req.adminUser!.fullName.replace(/\s+/g, '_')}.xlsx`,
     });
@@ -982,34 +1422,38 @@ const SELLING_ROLES = `('Staff', 'Manager', 'CEO', 'COMPANY_ADMIN', 'SUPER_ADMIN
 adminRouter.get('/staff-sales', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (_req: Request, res: Response) => {
   const { rows: staffSummary } = await pool.query(`
     SELECT a.id, a.full_name, a.role,
-           COUNT(v.id)::int AS total_sales,
-           COALESCE(SUM(v.price_amount), 0)::float AS total_amount,
+           COUNT(s.id)::int AS total_sales,
+           COALESCE(SUM(s.amount), 0)::float AS total_amount,
            COALESCE(sc.commission_pct, 0)::float AS commission_pct,
-           ROUND(COALESCE(SUM(v.price_amount), 0) * COALESCE(sc.commission_pct, 0) / 100.0, 2)::float AS commission_due
+           ROUND(COALESCE(SUM(s.amount), 0) * COALESCE(sc.commission_pct, 0) / 100.0, 2)::float AS commission_due
     FROM admin_users a
-    INNER JOIN vouchers v ON v.sold_by = a.id
+    INNER JOIN sales s ON s.sold_by = a.id
     LEFT JOIN staff_commissions sc ON sc.staff_id = a.id
     WHERE a.role IN ${SELLING_ROLES} AND a.deleted_at IS NULL
     GROUP BY a.id, a.full_name, a.role, sc.commission_pct
     ORDER BY total_amount DESC
   `);
   const { rows: allSales } = await pool.query(`
-    SELECT v.id, v.code, v.package_tier, v.price_amount, v.used_count, v.max_uses,
-           v.created_at, v.sold_by, a.full_name AS sold_by_name, a.role AS sold_by_role,
-           s.payment_method, s.payment_reference
-    FROM vouchers v
-    LEFT JOIN admin_users a ON a.id = v.sold_by AND a.deleted_at IS NULL
-    LEFT JOIN sales s ON s.voucher_id = v.id
-    WHERE v.sold_by IS NOT NULL
-    ORDER BY v.created_at DESC
+    SELECT s.id, s.voucher_id, s.voucher_code AS code, v.package_tier,
+           s.amount, s.amount AS price_amount, s.currency, s.sale_type,
+           s.sold_at, s.sold_at AS created_at, s.payment_method, s.payment_reference,
+           s.handover_status, v.used_count, v.max_uses, v.created_at AS voucher_created_at,
+           s.sold_by, a.full_name AS sold_by_name, a.role AS sold_by_role
+    FROM sales s
+    LEFT JOIN vouchers v ON v.id = s.voucher_id
+    LEFT JOIN admin_users a ON a.id = s.sold_by AND a.deleted_at IS NULL
+    WHERE s.sold_by IS NOT NULL
+    ORDER BY s.sold_at DESC
     LIMIT 500
   `);
   const { rows: dailyBreakdown } = await pool.query(`
-    SELECT DATE(v.created_at) AS sale_date, a.full_name, a.role, COUNT(v.id)::int AS sales_count, COALESCE(SUM(v.price_amount), 0)::float AS total_amount
-    FROM vouchers v
-    INNER JOIN admin_users a ON a.id = v.sold_by AND a.deleted_at IS NULL
+    SELECT DATE(s.sold_at) AS sale_date, a.full_name, a.role,
+           COUNT(s.id)::int AS sales_count,
+           COALESCE(SUM(s.amount), 0)::float AS total_amount
+    FROM sales s
+    INNER JOIN admin_users a ON a.id = s.sold_by AND a.deleted_at IS NULL
     WHERE a.role IN ${SELLING_ROLES}
-    GROUP BY DATE(v.created_at), a.full_name, a.role
+    GROUP BY DATE(s.sold_at), a.full_name, a.role
     ORDER BY sale_date DESC, a.full_name ASC
     LIMIT 365
   `);
@@ -1032,30 +1476,40 @@ adminRouter.get('/staff-sales', requirePermission(PERMISSIONS.COMPANY_ADMIN), as
 adminRouter.get('/staff-sales/export', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
   try {
     const { rows } = await pool.query(
-      `SELECT v.*, a.full_name AS sold_by_name
-       FROM vouchers v
-       LEFT JOIN admin_users a ON a.id = v.sold_by AND a.deleted_at IS NULL
-       WHERE v.sold_by IS NOT NULL
-       ORDER BY v.created_at DESC`
+      `SELECT s.id, s.voucher_code AS code, s.amount, s.currency, s.sale_type,
+              s.sold_at, s.payment_method, s.handover_status,
+              v.package_tier, v.used_count, v.max_uses,
+              s.sold_by, a.full_name AS sold_by_name
+         FROM sales s
+         LEFT JOIN vouchers v ON v.id = s.voucher_id
+         LEFT JOIN admin_users a ON a.id = s.sold_by AND a.deleted_at IS NULL
+        WHERE s.sold_by IS NOT NULL
+        ORDER BY s.sold_at DESC`
     );
     await sendStyledSalesExcel(res, rows, {
       sheetName: 'Staff Sales',
       columns: [
+        { header: 'Sold At', width: 22 },
+        { header: 'Type', width: 12 },
         { header: 'Code', width: 18 },
         { header: 'Package', width: 22 },
-        { header: 'Price (USD)', width: 16 },
+        { header: 'Amount (USD)', width: 16 },
+        { header: 'Paid Via', width: 14 },
+        { header: 'Handover', width: 14 },
         { header: 'Uses', width: 12 },
         { header: 'Sold By', width: 20 },
-        { header: 'Created', width: 22 },
       ],
       subtitle: 'All Staff Sales',
       mapRow: (r: any) => [
+        r.sold_at ? new Date(r.sold_at).toLocaleString() : '',
+        r.sale_type === 'renewal' ? 'Renewal' : 'New',
         r.code || '',
         r.package_tier || '',
-        r.price_amount ? parseFloat(r.price_amount).toFixed(2) : '0.00',
+        Number(r.amount || 0).toFixed(2),
+        r.payment_method || 'Cash',
+        r.handover_status || 'pending',
         `${r.used_count || 0}/${r.max_uses || 1}`,
         r.sold_by_name || '—',
-        r.created_at ? new Date(r.created_at).toLocaleString() : '',
       ],
       fileName: 'Preyone_All_Staff_Sales.xlsx',
     });
@@ -1079,29 +1533,39 @@ adminRouter.get('/staff-sales/export/:staffId', requirePermission(PERMISSIONS.CO
     }
     const staffName = staffRows[0].full_name;
     const { rows } = await pool.query(
-      `SELECT v.*, a.full_name AS sold_by_name
-       FROM vouchers v
-       LEFT JOIN admin_users a ON a.id = v.sold_by AND a.deleted_at IS NULL
-       WHERE v.sold_by = $1
-       ORDER BY v.created_at DESC`,
+      `SELECT s.id, s.voucher_code AS code, s.amount, s.currency, s.sale_type,
+              s.sold_at, s.payment_method, s.handover_status,
+              v.package_tier, v.used_count, v.max_uses,
+              s.sold_by, a.full_name AS sold_by_name
+         FROM sales s
+         LEFT JOIN vouchers v ON v.id = s.voucher_id
+         LEFT JOIN admin_users a ON a.id = s.sold_by AND a.deleted_at IS NULL
+        WHERE s.sold_by = $1
+        ORDER BY s.sold_at DESC`,
       [staffId]
     );
     await sendStyledSalesExcel(res, rows, {
       sheetName: staffName,
       columns: [
+        { header: 'Sold At', width: 22 },
+        { header: 'Type', width: 12 },
         { header: 'Code', width: 18 },
         { header: 'Package', width: 22 },
-        { header: 'Price (USD)', width: 16 },
+        { header: 'Amount (USD)', width: 16 },
+        { header: 'Paid Via', width: 14 },
+        { header: 'Handover', width: 14 },
         { header: 'Uses', width: 12 },
-        { header: 'Created', width: 22 },
       ],
       subtitle: `Staff: ${staffName}`,
       mapRow: (r: any) => [
+        r.sold_at ? new Date(r.sold_at).toLocaleString() : '',
+        r.sale_type === 'renewal' ? 'Renewal' : 'New',
         r.code || '',
         r.package_tier || '',
-        r.price_amount ? parseFloat(r.price_amount).toFixed(2) : '0.00',
+        Number(r.amount || 0).toFixed(2),
+        r.payment_method || 'Cash',
+        r.handover_status || 'pending',
         `${r.used_count || 0}/${r.max_uses || 1}`,
-        r.created_at ? new Date(r.created_at).toLocaleString() : '',
       ],
       fileName: `Preyone_Sales_${staffName.replace(/\s+/g, '_')}.xlsx`,
     });
@@ -1139,7 +1603,7 @@ adminRouter.get('/dashboard', requirePermission(PERMISSIONS.COMPANY_ADMIN), asyn
     const { rows: monthlyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= DATE_TRUNC('month', CURRENT_DATE)`);
     const { rows: dailySales } = await pool.query(`SELECT DATE(sold_at) AS day, COALESCE(SUM(amount),0)::float AS revenue, COUNT(*)::int AS count FROM sales WHERE sold_at >= NOW() - INTERVAL '14 days' GROUP BY DATE(sold_at) ORDER BY day`);
     const { rows: dailySignups } = await pool.query(`SELECT DATE(created_at) AS day, COUNT(*)::int AS count FROM users WHERE created_at >= NOW() - INTERVAL '14 days' GROUP BY DATE(created_at) ORDER BY day`);
-    const { rows: byTier } = await pool.query(`SELECT v.package_tier, COUNT(*)::int AS count, COALESCE(SUM(v.price_amount),0)::float AS total FROM vouchers v WHERE v.package_tier IS NOT NULL AND v.price_amount > 0 GROUP BY v.package_tier ORDER BY total DESC`);
+    const { rows: byTier } = await pool.query(`SELECT v.package_tier, COUNT(s.id)::int AS count, COALESCE(SUM(s.amount),0)::float AS total FROM sales s JOIN vouchers v ON v.id = s.voucher_id WHERE v.package_tier IS NOT NULL AND s.amount > 0 GROUP BY v.package_tier ORDER BY total DESC`);
     const { rows: recentSales } = await pool.query(`SELECT s.voucher_code, s.amount, s.currency, s.sold_by_name, s.sold_at FROM sales s ORDER BY s.sold_at DESC LIMIT 10`);
     const { rows: [activeVouchers] } = await pool.query(`SELECT COUNT(*)::int AS count FROM vouchers WHERE expires_at > NOW() AND used_count > 0`);
     const { rows: [dataToday] } = await pool.query(`SELECT COALESCE(SUM(data_used_bytes), 0)::bigint AS total_bytes FROM wispr_profiles WHERE session_start >= CURRENT_DATE`);
@@ -2876,9 +3340,11 @@ adminRouter.get('/customer-kpis', requirePermission(PERMISSIONS.COMPANY_ADMIN), 
 
   // Top packages sold
   const { rows: topPackages } = await pool.query(`
-    SELECT COALESCE(package_tier, 'Unknown') AS package_tier, COUNT(*)::int AS count
-    FROM vouchers WHERE package_tier IS NOT NULL
-    GROUP BY package_tier ORDER BY count DESC LIMIT 5
+    SELECT COALESCE(v.package_tier, 'Unknown') AS package_tier, COUNT(s.id)::int AS count
+    FROM sales s
+    JOIN vouchers v ON v.id = s.voucher_id
+    WHERE v.package_tier IS NOT NULL
+    GROUP BY v.package_tier ORDER BY count DESC LIMIT 5
   `);
 
   // Session success rate (ratio of completed sessions)

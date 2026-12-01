@@ -505,6 +505,19 @@ const SQL = `
   ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'Cash';
   ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_reference TEXT;
 
+  -- Renewals/resales: re-arming an expired voucher books a SECOND row here, so
+  -- the revenue never falls out of the numbers (every report reads FROM sales).
+  -- sale_type only labels the row for reporting — it changes no aggregation.
+  ALTER TABLE sales ADD COLUMN IF NOT EXISTS sale_type TEXT NOT NULL DEFAULT 'new';
+  CREATE INDEX IF NOT EXISTS idx_sales_sale_type ON sales (sale_type);
+  -- Renewal lookups and My Sales are ledger-first: one voucher can have many
+  -- sales rows (new + every renewal), so these indexes keep both the voucher
+  -- history lookup and the personal sales feed fast as the ledger grows.
+  CREATE INDEX IF NOT EXISTS idx_sales_voucher_sale_type_sold_at
+    ON sales (voucher_id, sale_type, sold_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_sales_sold_by_sold_at
+    ON sales (sold_by, sold_at DESC);
+
   -- â”€â”€ CEO-only features: Retention Policies â”€â”€
   CREATE TABLE IF NOT EXISTS retention_policies (
     id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -2078,6 +2091,14 @@ const SQL = `
     if (fs.existsSync(v8CashPath)) {
       await client.query(fs.readFileSync(v8CashPath, 'utf8'));
       console.log('Applied db/migrations/v8_pos_cash_tender.sql (cash tender audit).');
+    }
+
+    const v9KnowledgePath = path.resolve(__dirname, '../../db/migrations/v9_ai_knowledge.sql');
+    if (fs.existsSync(v9KnowledgePath)) {
+      await client.query(fs.readFileSync(v9KnowledgePath, 'utf8'));
+      console.log('Applied db/migrations/v9_ai_knowledge.sql (AI support knowledge records).');
+    } else {
+      console.warn(`Skipped AI knowledge schema: ${v9KnowledgePath} not found.`);
     }
 
     console.log('Migration complete. Packages + transit + RBAC seeded.');

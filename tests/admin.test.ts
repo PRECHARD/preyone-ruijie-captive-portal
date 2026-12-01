@@ -80,6 +80,61 @@ describe('Admin routes', () => {
     });
   });
 
+  describe('GET /api/admin/my-sales', () => {
+    it('reads the sales ledger so renewals appear on their own date', async () => {
+      (pool.query as any).mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'sale-renew',
+            voucher_code: '5xx85s',
+            code: '5xx85s',
+            amount: 14.99,
+            price_amount: 14.99,
+            currency: 'USD',
+            sale_type: 'renewal',
+            sold_at: '2026-12-01T12:40:26.000Z',
+            created_at: '2026-12-01T12:40:26.000Z',
+            voucher_created_at: '2026-10-31T19:10:39.000Z',
+            handover_status: 'pending',
+            package_tier: 'PreCore',
+          },
+          {
+            id: 'sale-new',
+            voucher_code: 'p6mehx',
+            code: 'p6mehx',
+            amount: 1,
+            price_amount: 1,
+            currency: 'USD',
+            sale_type: 'new',
+            sold_at: '2026-12-01T10:51:13.000Z',
+            created_at: '2026-12-01T10:51:13.000Z',
+            handover_status: 'pending',
+            package_tier: 'PreLite',
+          },
+        ],
+      });
+
+      const res = await request(createApp()).get('/api/admin/my-sales');
+
+      expect(res.status).toBe(200);
+      expect(res.body.totalSales).toBe(2);
+      expect(res.body.totalRenewals).toBe(1);
+      expect(res.body.totalNewSales).toBe(1);
+      expect(res.body.totalAmount).toBeCloseTo(15.99);
+      expect(res.body.sales[0]).toMatchObject({
+        code: '5xx85s',
+        sale_type: 'renewal',
+        sold_at: '2026-12-01T12:40:26.000Z',
+        voucher_created_at: '2026-10-31T19:10:39.000Z',
+      });
+
+      const sql = String((pool.query as any).mock.calls[0][0]);
+      expect(sql).toContain('FROM sales s');
+      expect(sql).toContain('ORDER BY s.sold_at DESC');
+      expect(sql).toContain('s.sold_at AS created_at');
+    });
+  });
+
   describe('GET /api/admin/staff-sales', () => {
     it('includes CEO sales and returns commission totals', async () => {
       (pool.query as any)

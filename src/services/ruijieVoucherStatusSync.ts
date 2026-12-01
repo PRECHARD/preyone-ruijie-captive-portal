@@ -171,14 +171,28 @@ export function planVoucherUpdate(
   // Admin renew/reset deliberately writes used_count=0 while keeping the first
   // activation timestamp. Never undo that reset from stale remote usage, or the
   // renewed PIN becomes unredeemable again (auth rejects used_count>=max_uses).
+  // But once Ruijie reports fresh activity after the reset, the voucher has
+  // actually been redeemed again and must read as Active instead of staying
+  // frozen at Unused forever.
   const renewedOrReset = currentUsed === 0 && currentActivated != null;
+  const baseTarget = remote.depleted
+    ? Math.max(currentUsed, maxUses)
+    : remote.hasActivity
+      ? Math.max(currentUsed, 1)
+      : currentUsed;
+  // A renewal re-arms the code (used_count=0) but keeps its activation
+  // timestamp. Only remote activity that is NOT stale relative to the local
+  // shelf life counts as a fresh redemption; an old Ruijie snapshot must not
+  // re-label the code as Active, nor may it wipe the reset by staying at 0
+  // once the customer has genuinely used the renewed PIN.
+  const localExpiry = toDate(local.expires_at);
+  const remoteIsStale =
+    remote.expiresAt != null &&
+    localExpiry != null &&
+    remote.expiresAt.getTime() < localExpiry.getTime();
   const targetUsed = renewedOrReset
-    ? currentUsed
-    : remote.depleted
-      ? Math.max(currentUsed, maxUses)
-      : remote.hasActivity
-        ? Math.max(currentUsed, 1)
-        : currentUsed;
+    ? (remoteIsStale ? currentUsed : baseTarget)
+    : baseTarget;
 
   const activatedAt = remote.hasActivity
     ? currentActivated ?? remote.firstUseAt ?? now

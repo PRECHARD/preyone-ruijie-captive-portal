@@ -95,7 +95,7 @@ describe('Vouchers holder capture (>= $4.99 gate + Edit Holder)', () => {
 
     // Gate: modal opens, nothing generated yet.
     expect(await screen.findByText('Customer Details Required')).toBeInTheDocument();
-    expect(api.post).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalledWith('/vouchers', expect.anything());
 
     fireEvent.change(screen.getByPlaceholderText('e.g. Tendai Moyo'), { target: { value: 'Tendai Moyo' } });
     fireEvent.change(screen.getByPlaceholderText('+263 77 123 4567'), { target: { value: '+263771234567' } });
@@ -117,9 +117,9 @@ describe('Vouchers holder capture (>= $4.99 gate + Edit Holder)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Create' }));
     expect(await screen.findByText('Customer Details Required')).toBeInTheDocument();
 
-    // Name still empty — Confirm stays disabled and no POST happens.
+    // Name still empty — Confirm stays disabled and no voucher POST happens.
     expect(screen.getByRole('button', { name: 'Confirm & Generate' })).toBeDisabled();
-    expect(api.post).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalledWith('/vouchers', expect.anything());
   });
 
   it('intercepts bulk generation for a $5.00 tier with the batch holder modal', async () => {
@@ -165,6 +165,56 @@ describe('Vouchers holder capture (>= $4.99 gate + Edit Holder)', () => {
   });
 });
 
+describe('Voucher search + paste-to-find', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.role = 'Manager';
+    authState.permissions = [];
+    listState.rows = [
+      { ...listState.defaultRow },
+      {
+        ...listState.defaultRow,
+        id: 'v-2',
+        code: '54ykg6',
+        holder_name: 'Tendai Moyo',
+        holder_phone: '+263772222222',
+        status: 'Active',
+      },
+    ];
+  });
+
+  it('filters by code, holder and phone without touching the status filter', async () => {
+    render(<Vouchers />);
+    const input = await screen.findByPlaceholderText('Search code, holder or phone');
+
+    fireEvent.change(input, { target: { value: '54YKG6' } });
+    await waitFor(() => expect(screen.queryByText('prec-oldcode')).not.toBeInTheDocument());
+    expect(screen.getByText('54ykg6')).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'tendai' } });
+    await waitFor(() => expect(screen.getByText('54ykg6')).toBeInTheDocument());
+    expect(screen.queryByText('prec-oldcode')).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: '772222' } });
+    await waitFor(() => expect(screen.getByText('54ykg6')).toBeInTheDocument());
+  });
+
+  it('normalises a pasted code and clears the filter', async () => {
+    render(<Vouchers />);
+    const input = await screen.findByPlaceholderText('Search code, holder or phone');
+
+    fireEvent.paste(input, { clipboardData: { getData: () => '  54ykg6 ' } });
+    await waitFor(() => expect(input).toHaveValue('54YKG6'));
+    expect(screen.getByText('54ykg6')).toBeInTheDocument();
+    expect(screen.queryByText('prec-oldcode')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear voucher search' }));
+    await waitFor(() => expect(input).toHaveValue(''));
+    expect(screen.getByText('prec-oldcode')).toBeInTheDocument();
+    expect(screen.getByText('54ykg6')).toBeInTheDocument();
+  });
+});
+
 describe('Vouchers Manage actions (company.admin gate)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -184,7 +234,7 @@ describe('Vouchers Manage actions (company.admin gate)', () => {
     expect(await d.findByRole('button', { name: 'Renew / Resell' })).toBeInTheDocument();
     expect(d.getByRole('button', { name: 'Disable' })).toBeInTheDocument();
     expect(d.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
-    expect(d.getByRole('button', { name: 'Release all bindings' })).toBeInTheDocument();
+    expect(d.getByRole('button', { name: 'Release Bindings' })).toBeInTheDocument();
   });
 
   it('hides every company.admin action from Staff so they cannot hit a 403', async () => {
@@ -196,11 +246,11 @@ describe('Vouchers Manage actions (company.admin gate)', () => {
     // actions disappear. permissions is [] so this also exercises the
     // role-list fallback rather than the permissions check. (The Redemption
     // section is conditional on redemption data, so assert on a static one.)
-    expect(d.getByText('Share & Notify')).toBeInTheDocument();
+    expect(d.getByText('Plan & Price')).toBeInTheDocument();
     expect(d.queryByRole('button', { name: 'Renew / Resell' })).toBeNull();
     expect(d.queryByRole('button', { name: 'Disable' })).toBeNull();
     expect(d.queryByRole('button', { name: 'Delete' })).toBeNull();
-    expect(d.queryByRole('button', { name: 'Release all bindings' })).toBeNull();
+    expect(d.queryByRole('button', { name: 'Release Bindings' })).toBeNull();
   });
 
   it('still shows them when the permissions array carries company.admin', async () => {
@@ -210,7 +260,7 @@ describe('Vouchers Manage actions (company.admin gate)', () => {
     const d = await openDetailDialog();
 
     expect(await d.findByRole('button', { name: 'Renew / Resell' })).toBeInTheDocument();
-    expect(d.getByRole('button', { name: 'Release all bindings' })).toBeInTheDocument();
+    expect(d.getByRole('button', { name: 'Release Bindings' })).toBeInTheDocument();
   });
 });
 

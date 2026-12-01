@@ -184,7 +184,7 @@ describe('GET /api/admin/vouchers', () => {
 
     expect(res.status).toBe(200);
     const dataSql = sqlOf(mockPoolQuery.mock.calls[1]);
-    expect(dataSql).toContain('ORDER BY v.created_at ASC');
+    expect(dataSql).toContain('ORDER BY COALESCE(ren.last_renewed_at, v.created_at) ASC');
     expect(dataSql).not.toContain('ORDER BY v.deleted_at');
   });
 
@@ -215,29 +215,40 @@ describe('GET /api/admin/vouchers', () => {
 describe('POST /api/admin/vouchers/:id/disable', () => {
   it('disables by default and flips the stored flag', async () => {
     mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
-    mockPoolQuery
-      .mockResolvedValueOnce({ rows: [VOUCHER_ROW] })
-      .mockResolvedValueOnce({ rows: [{ id: 'v-1', code: 'ABC123', is_disabled: true }] });
+    mockPoolQuery.mockResolvedValueOnce({ rows: [VOUCHER_ROW] });
+    mockClientQuery.mockImplementation(async (sql: string) => {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [], rowCount: 0 };
+      if (sql.includes('UPDATE vouchers')) {
+        return { rows: [{ id: 'v-1', code: 'ABC123', is_disabled: true }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
 
     const res = await request(createApp()).post('/api/admin/vouchers/v-1/disable').send({});
 
     expect(res.status).toBe(200);
     expect(res.body.is_disabled).toBe(true);
-    const updateSql = sqlOf(mockPoolQuery.mock.calls[1]);
-    expect(updateSql).toContain('SET is_disabled = $1');
-    expect(paramsOf(mockPoolQuery.mock.calls[1])[0]).toBe(true);
+    const updateCall = mockClientQuery.mock.calls.find(c => String(c[0]).includes('SET is_disabled = $1'))!;
+    expect(sqlOf(updateCall)).toContain('SET is_disabled = $1');
+    expect(paramsOf(updateCall)[0]).toBe(true);
   });
 
   it('re-enables when disabled is explicitly false', async () => {
     mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
-    mockPoolQuery
-      .mockResolvedValueOnce({ rows: [VOUCHER_ROW] })
-      .mockResolvedValueOnce({ rows: [{ id: 'v-1', code: 'ABC123', is_disabled: false }] });
+    mockPoolQuery.mockResolvedValueOnce({ rows: [VOUCHER_ROW] });
+    mockClientQuery.mockImplementation(async (sql: string) => {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [], rowCount: 0 };
+      if (sql.includes('UPDATE vouchers')) {
+        return { rows: [{ id: 'v-1', code: 'ABC123', is_disabled: false }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
 
     const res = await request(createApp()).post('/api/admin/vouchers/v-1/disable').send({ disabled: false });
 
     expect(res.body.is_disabled).toBe(false);
-    expect(paramsOf(mockPoolQuery.mock.calls[1])[0]).toBe(false);
+    const updateCall = mockClientQuery.mock.calls.find(c => String(c[0]).includes('SET is_disabled = $1'))!;
+    expect(paramsOf(updateCall)[0]).toBe(false);
   });
 
   it('404s for an unknown voucher', async () => {
@@ -423,6 +434,202 @@ describe('DELETE /api/admin/vouchers/:id', () => {
     const res = await request(createApp()).delete('/api/admin/vouchers/v-1');
 
     expect(res.status).toBe(404);
+  });
+});
+
+describe('POST /api/admin/vouchers/:id/renew', () => {
+  const RENEW_ROW = {
+    ...VOUCHER_ROW,
+    price_amount: '4.99',
+    duration_min: 720,
+    data_limit_gb: 5,
+    is_uncapped: false,
+    bandwidth_mbps_up: 5,
+    bandwidth_mbps_down: 5,
+    max_devices: 1,
+    activated_at: '2026-10-01T10:00:00Z',
+  };
+
+  /** Drives the renew transaction: BEGIN → lock → duplicate check → UPDATE → INSERT → COMMIT. */
+  function seedTransaction(options: { recent?: Array<{ id: string }>; pkg?: any } = {}) {
+    mockPoolQuery.mockResolvedValueOnce({ rows: [RENEW_ROW] });
+    if (options.pkg) mockPoolQuery.mockResolvedValueOnce({ rows: [options.pkg] });
+    mockClientQuery.mockImplementation((sql: string) => {
+      const s = String(sql);
+      if (s === 'BEGIN' || s === 'COMMIT' || s === 'ROLLBACK') return Promise.resolve({ rows: [], rowCount: 0 });
+      if (s.includes('pg_advisory_xact_lock')) return Promise.resolve({ rows: [{ locked: true }], rowCount: 1 });
+      if (s.includes("sale_type = 'renewal'")) {
+        return Promise.resolve({ rows: options.recent ?? [], rowCount: (options.recent ?? []).length });
+      }
+      if (s.includes('INSERT INTO sales')) {
+        return Promise.resolve({
+          rows: [{ id: 'sale-1', amount: 4.99, currency: 'USD', sale_type: 'renewal', sold_at: '2026-10-14T00:00:00Z' }],
+          rowCount: 1,
+        });
+      }
+      if (s.includes('UPDATE vouchers')) {
+        return Promise.resolve({
+          rows: [{ ...RENEW_ROW, expires_at: '2026-11-14T00:00:00Z', used_count: 0, is_disabled: false }],
+          rowCount: 1,
+        });
+      }
+      return Promise.resolve({ rows: [], rowCount: 0 });
+    });
+  }
+
+  const saleInsert = () =>
+    mockClientQuery.mock.calls.map(c => String(c[0])).find(s => s.includes('INSERT INTO sales')) ?? '';
+  const voucherUpdate = () =>
+    mockClientQuery.mock.calls.map(c => String(c[0])).find(s => s.includes('UPDATE vouchers')) ?? '';
+  const updateParams = () =>
+    paramsOf(mockClientQuery.mock.calls.find(c => String(c[0]).includes('UPDATE vouchers'))!);
+
+  it('re-arms the code AND books the resale so the revenue cannot slip', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    seedTransaction();
+
+    const res = await request(createApp())
+      .post('/api/admin/vouchers/v-1/renew')
+      .send({ durationMin: 720, priceAmount: 4.99, paymentMethod: 'EcoCash' });
+
+    expect(res.status).toBe(201);
+    expect(res.body.renewed).toBe(true);
+    expect(res.body.sale.sale_type).toBe('renewal');
+
+    expect(saleInsert()).toContain('INSERT INTO sales');
+    expect(saleInsert()).toContain("'renewal'");
+    const insert = mockClientQuery.mock.calls.find(c => String(c[0]).includes('INSERT INTO sales'))!;
+    expect(paramsOf(insert)[4]).toBe(4.99);
+  });
+
+  it('clears used_count and expiry so a spent/expired PIN is redeemable again', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    seedTransaction();
+
+    await request(createApp()).post('/api/admin/vouchers/v-1/renew').send({ priceAmount: 4.99 });
+
+    const sql = voucherUpdate();
+    expect(sql).toMatch(/used_count\s*=\s*0/);
+    expect(sql).toContain('is_disabled    = FALSE');
+    // Renewing early must add on top of the current expiry, never clobber it.
+    expect(sql).toContain('GREATEST(NOW(), COALESCE(expires_at, NOW()))');
+    expect(sql).toContain('$1::text');
+    // No durationMin in the body → falls back to the voucher's own duration_min.
+    expect(updateParams()[0]).toBe(720);
+  });
+
+  it('resets the data quota by default and leaves it alone when told not to', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    seedTransaction();
+    await request(createApp()).post('/api/admin/vouchers/v-1/renew').send({ priceAmount: 4.99 });
+    expect(updateParams()[1]).toBe(true);
+
+    vi.clearAllMocks();
+    mockPoolConnect.mockResolvedValue({ query: mockClientQuery, release: mockClientRelease });
+    seedTransaction();
+    await request(createApp())
+      .post('/api/admin/vouchers/v-1/renew')
+      .send({ priceAmount: 4.99, resetDataQuota: false });
+    expect(updateParams()[1]).toBe(false);
+  });
+
+  it('applies a package swap to the voucher alongside the renewal', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    seedTransaction({
+      pkg: {
+        tier_name: 'PreMax',
+        duration_min: 43200,
+        data_limit_gb: null,
+        is_uncapped: true,
+        bandwidth_mbps_up: 15,
+        bandwidth_mbps_down: 15,
+        max_devices: 2,
+        price_amount: '34.99',
+      },
+    });
+
+    const res = await request(createApp())
+      .post('/api/admin/vouchers/v-1/renew')
+      .send({ packageTier: 'PreMax' });
+
+    expect(res.status).toBe(201);
+    expect(res.body.package_swapped).toBe('PreMax');
+    const sql = voucherUpdate();
+    expect(sql).toContain('package_tier');
+    expect(sql).toContain('bandwidth_mbps_up');
+    expect(updateParams()[0]).toBe(43200);
+    expect(updateParams()[2]).toBe('PreMax');
+    expect(updateParams()[3]).toBeNull();
+    expect(updateParams()[4]).toBe(true);
+    expect(updateParams()[5]).toBe(15);
+    expect(updateParams()[6]).toBe(15);
+    expect(updateParams()[7]).toBe(2);
+  });
+
+  it('refuses a non-positive amount so a renewal can never book nothing', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+
+    for (const body of [{ priceAmount: 0 }, { priceAmount: -5 }, { priceAmount: 'abc' }]) {
+      mockPoolQuery.mockReset();
+      mockPoolQuery.mockResolvedValueOnce({ rows: [RENEW_ROW] });
+      const res = await request(createApp()).post('/api/admin/vouchers/v-1/renew').send(body);
+      expect(res.status).toBe(422);
+      expect(mockClientQuery).not.toHaveBeenCalled();
+    }
+  });
+
+  it('defaults the amount from the voucher so a renewal still books a sale', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    seedTransaction();
+
+    const res = await request(createApp()).post('/api/admin/vouchers/v-1/renew').send({});
+
+    expect(res.status).toBe(201);
+    expect(res.body.sale.sale_type).toBe('renewal');
+    const insert = mockClientQuery.mock.calls.find(c => String(c[0]).includes('INSERT INTO sales'))!;
+    expect(paramsOf(insert)[4]).toBe(4.99);
+  });
+
+  it('rejects a non-positive or absurd duration', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+
+    for (const body of [{ durationMin: 0 }, { durationMin: -5 }, { durationMin: 'abc' }, { durationMin: 9999999 }]) {
+      mockPoolQuery.mockReset();
+      mockPoolQuery.mockResolvedValueOnce({ rows: [RENEW_ROW] });
+      const res = await request(createApp())
+        .post('/api/admin/vouchers/v-1/renew')
+        .send({ ...body, priceAmount: 4.99 });
+      expect(res.status).toBe(422);
+      expect(mockClientQuery).not.toHaveBeenCalled();
+    }
+  });
+
+  it('serialises double-clicks and rejects a renewal recorded seconds ago', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    seedTransaction({ recent: [{ id: 'sale-recent' }] });
+
+    const res = await request(createApp())
+      .post('/api/admin/vouchers/v-1/renew')
+      .send({ priceAmount: 4.99 });
+
+    expect(res.status).toBe(409);
+    expect(voucherUpdate()).toBe('');
+    expect(saleInsert()).toBe('');
+    const lockCall = mockClientQuery.mock.calls.map(c => String(c[0])).find(s => s.includes('pg_advisory_xact_lock'));
+    expect(lockCall).toContain('pg_advisory_xact_lock');
+  });
+
+  it('404s for an unknown voucher and scopes Staff to their own sales', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    mockPoolQuery.mockResolvedValueOnce({ rows: [] });
+    expect((await request(createApp()).post('/api/admin/vouchers/nope/renew').send({ priceAmount: 1 })).status).toBe(404);
+
+    mockAuth({ id: 'staff-9', role: 'Staff', fullName: 'Staff Jane' });
+    mockPoolQuery.mockClear();
+    mockPoolQuery.mockResolvedValueOnce({ rows: [] });
+    const res = await request(createApp()).post('/api/admin/vouchers/v-1/renew').send({ priceAmount: 1 });
+    expect(res.status).toBe(404);
+    expect(sqlOf(mockPoolQuery.mock.calls[0])).toContain('v.sold_by = $2');
   });
 });
 

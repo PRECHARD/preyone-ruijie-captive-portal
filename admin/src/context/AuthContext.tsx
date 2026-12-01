@@ -350,8 +350,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       slideServerWindow();
     };
 
-    const events = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart', 'scroll'];
+    const events = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart', 'scroll', 'pointermove', 'click', 'input', 'change', 'focus', 'touchmove'];
     events.forEach((e) => window.addEventListener(e, onActivity, { passive: true }));
+
+    // Returning from a backgrounded tab must not look like 15 minutes of
+    // inactivity: browsers throttle timers while hidden, so the clock can run
+    // out even though the user was working elsewhere. Treat "visible again"
+    // as fresh activity and slide the server clock immediately.
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      lastRefreshRef.current = 0;
+      bus.touch();
+      slideServerWindow();
+    };
+    const onFocus = () => {
+      lastRefreshRef.current = 0;
+      bus.touch();
+      slideServerWindow();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
 
     const offBus = bus.onActivity(() => {
       // Sibling tab activity: re-arm locally without another network call.
@@ -434,6 +452,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       window.clearInterval(interval);
       events.forEach((e) => window.removeEventListener(e, onActivity));
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
       offBus();
       offLockBus();
       window.removeEventListener(SESSION_LOCKED_EVENT, onLockedEvent);

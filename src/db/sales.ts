@@ -1,5 +1,15 @@
 import { pool } from './pool';
 
+/**
+ * Sales analytics are ledger-first.
+ *
+ * A voucher is minted once, but it can be renewed/resold many times. Every
+ * renewal writes its own `sales` row with `sale_type='renewal'` and its own
+ * `sold_at`. Reading `vouchers.price_amount` / `vouchers.created_at` here made
+ * renewals disappear from "today" and showed the voucher's creation date as if
+ * it were the sale date. These helpers now read `sales` and join the voucher
+ * only for display metadata.
+ */
 export interface StaffSalesItem {
   package_name: string;
   quantity: number;
@@ -9,15 +19,16 @@ export interface StaffSalesItem {
 
 export async function getStaffDailySalesItemized(staffId: string): Promise<StaffSalesItem[]> {
   const { rows } = await pool.query(
-    `SELECT 
+    `SELECT
        COALESCE(v.package_tier, 'Standard') AS package_name,
-       COUNT(v.id) AS quantity,
-       v.price_amount AS price,
-       COALESCE(SUM(v.price_amount), 0) AS total_revenue
-     FROM vouchers v
-     WHERE v.sold_by = $1 
-       AND v.created_at >= CURRENT_DATE
-     GROUP BY COALESCE(v.package_tier, 'Standard'), v.price_amount
+       COUNT(s.id)::int AS quantity,
+       s.amount::float AS price,
+       COALESCE(SUM(s.amount), 0)::float AS total_revenue
+     FROM sales s
+     LEFT JOIN vouchers v ON v.id = s.voucher_id
+     WHERE s.sold_by = $1
+       AND s.sold_at >= CURRENT_DATE
+     GROUP BY COALESCE(v.package_tier, 'Standard'), s.amount
      ORDER BY quantity DESC`,
     [staffId]
   );
@@ -31,14 +42,15 @@ export async function getStaffDailySalesItemized(staffId: string): Promise<Staff
 
 export async function getPlatformDailySalesItemized(): Promise<StaffSalesItem[]> {
   const { rows } = await pool.query(
-    `SELECT 
+    `SELECT
        COALESCE(v.package_tier, 'Standard') AS package_name,
-       COUNT(v.id) AS quantity,
-       v.price_amount AS price,
-       COALESCE(SUM(v.price_amount), 0) AS total_revenue
-     FROM vouchers v
-     WHERE v.created_at >= CURRENT_DATE AND v.deleted_at IS NULL
-     GROUP BY COALESCE(v.package_tier, 'Standard'), v.price_amount
+       COUNT(s.id)::int AS quantity,
+       s.amount::float AS price,
+       COALESCE(SUM(s.amount), 0)::float AS total_revenue
+     FROM sales s
+     LEFT JOIN vouchers v ON v.id = s.voucher_id
+     WHERE s.sold_at >= CURRENT_DATE
+     GROUP BY COALESCE(v.package_tier, 'Standard'), s.amount
      ORDER BY quantity DESC`
   );
   return rows.map((r: any) => ({
@@ -51,9 +63,9 @@ export async function getPlatformDailySalesItemized(): Promise<StaffSalesItem[]>
 
 export async function getStaffDailyRevenue(staffId: string): Promise<number> {
   const { rows } = await pool.query(
-    `SELECT COALESCE(SUM(v.price_amount), 0) AS total
-     FROM vouchers v
-     WHERE v.sold_by = $1 AND v.created_at >= CURRENT_DATE`,
+    `SELECT COALESCE(SUM(s.amount), 0) AS total
+     FROM sales s
+     WHERE s.sold_by = $1 AND s.sold_at >= CURRENT_DATE`,
     [staffId]
   );
   return parseFloat(rows[0]?.total) || 0;
@@ -61,19 +73,19 @@ export async function getStaffDailyRevenue(staffId: string): Promise<number> {
 
 export async function getPlatformDailyRevenue(): Promise<number> {
   const { rows } = await pool.query(
-    `SELECT COALESCE(SUM(v.price_amount), 0) AS total
-     FROM vouchers v
-     WHERE v.created_at >= CURRENT_DATE`
+    `SELECT COALESCE(SUM(s.amount), 0) AS total
+     FROM sales s
+     WHERE s.sold_at >= CURRENT_DATE`
   );
   return parseFloat(rows[0]?.total) || 0;
 }
 
 export async function getPlatformYesterdayRevenue(): Promise<number> {
   const { rows } = await pool.query(
-    `SELECT COALESCE(SUM(v.price_amount), 0) AS total
-     FROM vouchers v
-     WHERE v.created_at >= CURRENT_DATE - INTERVAL '1 day'
-       AND v.created_at < CURRENT_DATE`
+    `SELECT COALESCE(SUM(s.amount), 0) AS total
+     FROM sales s
+     WHERE s.sold_at >= CURRENT_DATE - INTERVAL '1 day'
+       AND s.sold_at < CURRENT_DATE`
   );
   return parseFloat(rows[0]?.total) || 0;
 }
@@ -81,9 +93,9 @@ export async function getPlatformYesterdayRevenue(): Promise<number> {
 export async function getPlatformWeeklyRevenue(): Promise<{ day: string; revenue: number }[]> {
   const { rows } = await pool.query(
     `SELECT TO_CHAR(d, 'Dy') AS day,
-            COALESCE(SUM(v.price_amount), 0) AS revenue
+            COALESCE(SUM(s.amount), 0) AS revenue
      FROM generate_series(CURRENT_DATE - INTERVAL '6 days', CURRENT_DATE, INTERVAL '1 day') AS d
-     LEFT JOIN vouchers v ON v.created_at >= d AND v.created_at < d + INTERVAL '1 day'
+     LEFT JOIN sales s ON s.sold_at >= d AND s.sold_at < d + INTERVAL '1 day'
      GROUP BY d
      ORDER BY d`
   );
@@ -95,9 +107,9 @@ export async function getPlatformWeeklyRevenue(): Promise<{ day: string; revenue
 
 export async function getPlatformMonthlyRevenue(): Promise<number> {
   const { rows } = await pool.query(
-    `SELECT COALESCE(SUM(v.price_amount), 0) AS total
-     FROM vouchers v
-     WHERE DATE_TRUNC('month', v.created_at) = DATE_TRUNC('month', CURRENT_DATE)`
+    `SELECT COALESCE(SUM(s.amount), 0) AS total
+     FROM sales s
+     WHERE DATE_TRUNC('month', s.sold_at) = DATE_TRUNC('month', CURRENT_DATE)`
   );
   return parseFloat(rows[0]?.total) || 0;
 }
@@ -125,11 +137,11 @@ export async function getStaffSalesMatrix(): Promise<any[]> {
     `SELECT a.id,
             a.full_name,
             a.role,
-            COUNT(v.id) FILTER (WHERE v.created_at >= CURRENT_DATE) AS vouchers_sold_today,
-            COALESCE(SUM(v.price_amount) FILTER (WHERE v.created_at >= CURRENT_DATE), 0) AS revenue_today,
-            MAX(v.created_at) FILTER (WHERE v.sold_by = a.id) AS last_active
+            COUNT(s.id) FILTER (WHERE s.sold_at >= CURRENT_DATE)::int AS vouchers_sold_today,
+            COALESCE(SUM(s.amount) FILTER (WHERE s.sold_at >= CURRENT_DATE), 0)::float AS revenue_today,
+            MAX(s.sold_at) AS last_active
      FROM admin_users a
-     LEFT JOIN vouchers v ON v.sold_by = a.id
+     LEFT JOIN sales s ON s.sold_by = a.id
      WHERE a.deleted_at IS NULL
      GROUP BY a.id, a.full_name, a.role
      ORDER BY revenue_today DESC, vouchers_sold_today DESC`
@@ -139,16 +151,17 @@ export async function getStaffSalesMatrix(): Promise<any[]> {
 
 export async function getHourlySalesVelocity(days = 1): Promise<{ hour: number; volume: number; revenue: number }[]> {
   const { rows } = await pool.query(
-    `SELECT EXTRACT(HOUR FROM v.created_at)::int AS hour,
-            COUNT(v.id) AS volume,
-            COALESCE(SUM(v.price_amount), 0) AS revenue
-     FROM vouchers v
-     WHERE v.created_at >= CURRENT_TIMESTAMP - INTERVAL '${days} day'
+    `SELECT EXTRACT(HOUR FROM s.sold_at)::int AS hour,
+            COUNT(s.id)::int AS volume,
+            COALESCE(SUM(s.amount), 0)::float AS revenue
+     FROM sales s
+     WHERE s.sold_at >= CURRENT_TIMESTAMP - ($1::int * INTERVAL '1 day')
      GROUP BY hour
-     ORDER BY hour`
+     ORDER BY hour`,
+    [Math.max(1, Math.trunc(days))]
   );
   return rows.map((r: any) => ({
-    hour: r.hour,
+    hour: parseInt(r.hour, 10),
     volume: parseInt(r.volume, 10),
     revenue: parseFloat(r.revenue) || 0,
   }));
@@ -156,18 +169,20 @@ export async function getHourlySalesVelocity(days = 1): Promise<{ hour: number; 
 
 export async function getRecentActivity(limit = 20): Promise<any[]> {
   const { rows } = await pool.query(
-    `SELECT v.id,
-            v.code,
+    `SELECT s.id,
+            s.voucher_code AS code,
             COALESCE(v.package_tier, 'Standard') AS package_name,
-            v.price_amount,
-            v.created_at,
-            a.full_name AS sold_by_name
-     FROM vouchers v
-     LEFT JOIN admin_users a ON a.id = v.sold_by
-     WHERE v.created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
-     ORDER BY v.created_at DESC
+            s.amount::float AS price_amount,
+            s.sold_at AS created_at,
+            a.full_name AS sold_by_name,
+            s.sale_type
+     FROM sales s
+     LEFT JOIN vouchers v ON v.id = s.voucher_id
+     LEFT JOIN admin_users a ON a.id = s.sold_by
+     WHERE s.sold_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
+     ORDER BY s.sold_at DESC
      LIMIT $1`,
-    [limit]
+    [Math.max(1, Math.trunc(limit))]
   );
   return rows;
 }

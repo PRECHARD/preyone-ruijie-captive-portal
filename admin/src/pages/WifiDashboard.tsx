@@ -728,7 +728,7 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
                   {sales && sales.matrix.length ? (
                     <div className="table-scroll">
                       <table className="data-table un-table">
-                        <thead><tr><th>Staff</th><th>Role</th><th>Vouchers</th><th>Revenue</th><th>Last Active</th></tr></thead>
+                        <thead><tr><th>Staff</th><th>Role</th><th>Sales</th><th>Revenue</th><th>Last Active</th></tr></thead>
                         <tbody>
                           {sales.matrix.map((m, idx) => (
                             <tr key={idx}>

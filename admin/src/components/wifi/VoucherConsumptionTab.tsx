@@ -167,6 +167,11 @@ export function compareConsumptionRows(a: VoucherConsumptionRow, b: VoucherConsu
   const pctDiff = pctOf(b) - pctOf(a);
   if (pctDiff !== 0) return pctDiff;
 
+  // Renewed vouchers surface as recent within the same tier.
+  const aRenewed = a.renewedAt ? new Date(a.renewedAt).getTime() : 0;
+  const bRenewed = b.renewedAt ? new Date(b.renewedAt).getTime() : 0;
+  if (aRenewed !== bRenewed) return bRenewed - aRenewed;
+
   return String(a.code || '').localeCompare(String(b.code || ''));
 }
 

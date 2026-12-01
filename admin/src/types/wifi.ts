@@ -202,6 +202,8 @@ export interface VoucherConsumptionRow {
   pct: number | null;
   /** Ruijie expiry timestamp in epoch-ms; null when the roster has no expiry. */
   expiryTime?: number | null;
+  /** Latest renewal timestamp (ISO/epoch) used for recency sorting. */
+  renewedAt?: string | number | Date | null;
   status: ConsumptionStatus;
   onlineNow: boolean;
   activeDevices?: number;

@@ -54,6 +54,16 @@ function money(value: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/** The sale's own timestamp. Never the voucher's creation date. */
+function saleDate(sale: any): string | null {
+  return sale?.sold_at || sale?.created_at || null;
+}
+
+/** Renewal rows carry `amount`; the alias keeps older cached payloads working. */
+function saleAmount(sale: any): number {
+  return money(sale?.amount ?? sale?.price_amount);
+}
+
 export default function MySales() {
   const { user } = useAuth();
   const [tab, setTab] = useState<Tab>('sales');
@@ -160,17 +170,21 @@ export default function MySales() {
     let list = [...saleList];
     if (range === 'today') {
       const today = new Date(); today.setHours(0, 0, 0, 0);
-      list = list.filter((s: any) => s.created_at && new Date(s.created_at) >= today);
+      list = list.filter((s: any) => saleDate(s) && new Date(saleDate(s)!) >= today);
     } else if (range === 'week') {
       const weekAgo = new Date(); weekAgo.setDate(weekAgo.getDate() - 7);
-      list = list.filter((s: any) => s.created_at && new Date(s.created_at) >= weekAgo);
+      list = list.filter((s: any) => saleDate(s) && new Date(saleDate(s)!) >= weekAgo);
     } else if (range === 'month') {
       const monthAgo = new Date(); monthAgo.setMonth(monthAgo.getMonth() - 1);
-      list = list.filter((s: any) => s.created_at && new Date(s.created_at) >= monthAgo);
+      list = list.filter((s: any) => saleDate(s) && new Date(saleDate(s)!) >= monthAgo);
     }
     if (search) {
       const q = search.toLowerCase();
-      list = list.filter((s: any) => (s.code || '').toLowerCase().includes(q) || (s.package_tier || '').toLowerCase().includes(q));
+      list = list.filter((s: any) =>
+        (s.code || s.voucher_code || '').toLowerCase().includes(q) ||
+        (s.package_tier || '').toLowerCase().includes(q) ||
+        (s.sale_type || '').toLowerCase().includes(q)
+      );
     }
     return list;
   }, [saleList, range, search]);
@@ -181,7 +195,7 @@ export default function MySales() {
       const tier = s.package_tier || 'Bulk Sales';
       if (!map[tier]) map[tier] = { count: 0, total: 0 };
       map[tier].count++;
-      map[tier].total += money(s.price_amount);
+      map[tier].total += saleAmount(s);
     });
     return Object.entries(map).sort((a, b) => b[1].total - a[1].total);
   }, [filteredSales]);
@@ -189,8 +203,9 @@ export default function MySales() {
   const revenueTrend = useMemo(() => {
     const map = new Map<string, { day: string; label: string; revenue: number; sales: number }>();
     for (const sale of filteredSales) {
-      if (!sale.created_at) continue;
-      const at = new Date(sale.created_at);
+      const stamp = saleDate(sale);
+      if (!stamp) continue;
+      const at = new Date(stamp);
       if (Number.isNaN(at.getTime())) continue;
       const day = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
       const entry = map.get(day) ?? {
@@ -199,7 +214,7 @@ export default function MySales() {
         revenue: 0,
         sales: 0,
       };
-      entry.revenue += parseFloat(sale.price_amount || '0') || 0;
+      entry.revenue += saleAmount(sale);
       entry.sales += 1;
       map.set(day, entry);
     }
@@ -212,7 +227,7 @@ export default function MySales() {
       const name = sale.payment_method || 'Cash';
       const entry = map.get(name) ?? { name, value: 0, amount: 0 };
       entry.value += 1;
-      entry.amount += parseFloat(sale.price_amount || '0') || 0;
+      entry.amount += saleAmount(sale);
       map.set(name, entry);
     }
     return [...map.values()].sort((a, b) => b.amount - a.amount);
@@ -232,7 +247,12 @@ export default function MySales() {
       <div className="page-header">
         <div>
           <h2 className="page-title">My Sales</h2>
-          <p className="page-desc">{sales?.totalSales || 0} sale(s) · {sales?.totalAmount ? <span className="money">${money(sales.totalAmount).toFixed(2)} {sales.currency || 'USD'}</span> : '—'}</p>
+          <p className="page-desc">
+            {sales?.totalSales || 0} sale(s)
+            {sales?.totalRenewals ? ` · ${sales.totalRenewals} renewal(s)` : ''}
+            {' · '}
+            {sales?.totalAmount ? <span className="money">${money(sales.totalAmount).toFixed(2)} {sales.currency || 'USD'}</span> : '—'}
+          </p>
         </div>
         {tab === 'sales' && filteredSales.length > 0 && (
             <button className="btn-glass btn-glass--gold" onClick={exportExcel}>
@@ -245,7 +265,9 @@ export default function MySales() {
         <div className="glass-stat glass-stat--violet">
           <span className="glass-stat__label">Total Sales</span>
           <span className="glass-stat__value glass-stat__value--violet">{sales?.totalSales || 0}</span>
-          <span className="glass-stat__meta">Vouchers sold by you</span>
+          <span className="glass-stat__meta">
+            Sales recorded by you{sales?.totalRenewals ? ` · ${sales.totalRenewals} renewal(s)` : ''}
+          </span>
         </div>
         <div className="glass-stat glass-stat--gold">
           <span className="glass-stat__label">Total Revenue</span>
@@ -296,7 +318,7 @@ export default function MySales() {
                   <button key={r} className={'btn-sm' + (range === r ? ' btn-approve' : '')} onClick={() => setRange(r)} style={{ textTransform: 'capitalize' }}>{r}</button>
                 ))}
               </div>
-              <input type="text" placeholder="Search by code or package..." value={search} onChange={e => setSearch(e.target.value)}
+              <input type="text" placeholder="Search by code, package or type..." value={search} onChange={e => setSearch(e.target.value)}
                 style={{ flex: 1, minWidth: 180, padding: '7px 10px', background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text)', fontFamily: 'var(--font-body)', fontSize: 13 }} />
             </div>
           </div>
@@ -421,15 +443,20 @@ export default function MySales() {
           )}
 
           <div className="card">
-            <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', fontWeight: 600, fontSize: 13 }}>My Voucher Sales {filteredSales.length !== saleList.length ? <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>({filteredSales.length} of {saleList.length})</span> : ''}</div>
+            <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', fontWeight: 600, fontSize: 13 }}>My Sales Ledger {filteredSales.length !== saleList.length ? <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>({filteredSales.length} of {saleList.length})</span> : ''}</div>
             {filteredSales.length === 0 ? (
-              <EmptyState icon="💳" title="No Sales Yet" message="Vouchers you create will appear here." />
+              <EmptyState icon="💳" title="No Sales Yet" message="Every new sale and renewal you record will appear here." />
             ) : (
               <Table
                 columns={[
-                  { key: 'code', label: 'Code', width: '120px', render: (r: any) => <span className="code-cell">{r.code}</span> },
+                  { key: 'code', label: 'Code', width: '120px', render: (r: any) => <span className="code-cell">{r.code || r.voucher_code}</span> },
+                  { key: 'sale_type', label: 'Type', width: '90px', render: (r: any) =>
+                    r.sale_type === 'renewal'
+                      ? <Badge variant="pending">↻ Renewal</Badge>
+                      : <Badge variant="approved">New</Badge>
+                  },
                   { key: 'package_tier', label: 'Package', width: '100px', render: (r: any) => r.package_tier || '—' },
-                  { key: 'price_amount', label: 'Price', width: '110px', render: (r: any) => r.price_amount ? <span className="money money--sm">{'$' + Number(r.price_amount).toFixed(2) + ' USD'}</span> : '—' },
+                  { key: 'amount', label: 'Amount', width: '110px', render: (r: any) => <span className="money money--sm">{'$' + saleAmount(r).toFixed(2) + ' USD'}</span> },
                   { key: 'used_count', label: 'Used', width: '70px', render: (r: any) => `${r.used_count || 0}/${r.max_uses || 1}` },
                   { key: 'payment_method', label: 'Paid Via', width: '110px', render: (r: any) => {
                     const m = r.payment_method || 'Cash';
@@ -437,7 +464,7 @@ export default function MySales() {
                       ? <Badge variant="approved">Cash</Badge>
                       : <Badge variant="pending">📱 {m}</Badge>;
                   } },
-                  { key: 'created_at', label: 'Created', width: '160px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString() : '—' },
+                  { key: 'sold_at', label: 'Sold At', width: '160px', render: (r: any) => saleDate(r) ? new Date(saleDate(r)!).toLocaleString() : '—' },
                   { key: 'handover', label: 'Handover', width: '90px', render: (r: any) =>
                     r.handover_status === 'approved' ? <Badge variant="approved">Approved</Badge> :
                     r.handover_status === 'handed_over' ? <Badge variant="pending">Handed Over</Badge> :
