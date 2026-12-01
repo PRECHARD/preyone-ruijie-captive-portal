@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { FiDownload, FiSearch, FiX } from 'react-icons/fi';
 import { api, getToken } from '../api/client';
 import Spinner from '../components/Spinner';
@@ -405,8 +405,207 @@ function CustomersTab() {
   );
 }
 
+function ManualPaymentModal({
+  customerId,
+  customerEmail,
+  kits,
+  onClose,
+  onDone,
+}: {
+  customerId: string;
+  customerEmail: string;
+  kits: Kit[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const plans = useApi<PlanRow[]>('/starlink/plans');
+  const [amount, setAmount] = useState('65');
+  const [kind, setKind] = useState('wallet_topup');
+  const [description, setDescription] = useState('');
+  const [method, setMethod] = useState('cash');
+  const [reference, setReference] = useState('');
+  const [note, setNote] = useState('');
+  const [kitId, setKitId] = useState(kits[0]?.id ?? '');
+  const [gb, setGb] = useState('10');
+  const [planCode, setPlanCode] = useState('');
+  const [kitNumber, setKitNumber] = useState('');
+  const [nickname, setNickname] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<{ invoiceNumber: string; amount: number; currency: string; receiptQueued: boolean } | null>(null);
+
+  const choosePlan = (code: string) => {
+    setPlanCode(code);
+    const p = plans.data?.find((x) => x.code === code);
+    if (p) setAmount(String(p.priceUsd));
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const body: Record<string, unknown> = {
+        amount: Number(amount),
+        kind,
+        description: description.trim() || undefined,
+        paymentMethod: method,
+        reference: reference.trim() || undefined,
+        note: note.trim() || undefined,
+      };
+      if (kind === 'data_topup') {
+        body.kitId = kitId;
+        body.gb = Number(gb);
+        body.bundleName = `${gb}GB`;
+      } else if (kind === 'plan_change') {
+        body.planCode = planCode;
+      } else if (kind === 'kit_purchase') {
+        body.kitNumber = kitNumber.trim();
+        body.nickname = nickname.trim();
+      }
+      const res = await api.post<{
+        invoiceNumber: string;
+        amount: number;
+        currency: string;
+        receiptQueued: boolean;
+      }>(`/starlink/customers/${customerId}/manual-payment`, body);
+      setResult(res);
+      onDone();
+    } catch (err) {
+      setError(errMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="sla-drawer-backdrop" onClick={onClose} role="presentation">
+      <aside className="sla-drawer" role="dialog" aria-modal="true" aria-label="Record Starlink payment" onClick={(e) => e.stopPropagation()}>
+        <div className="sla-drawer-head">
+          <div>
+            <h3>Record payment</h3>
+            <p className="sla-muted">{customerEmail}</p>
+          </div>
+          <button type="button" className="sla-icon-btn" onClick={onClose} aria-label="Close">×</button>
+        </div>
+
+        {result ? (
+          <div className="sla-alert sla-alert--ok" role="status">
+            <div>
+              <strong>Payment recorded</strong>
+              <div>Invoice <b>{result.invoiceNumber}</b> marked PAID for {usd(result.amount)}.</div>
+              <div className="sla-muted sla-small">
+                {result.receiptQueued ? 'Receipt email queued for the customer.' : 'Receipt was already sent for this invoice.'}
+              </div>
+            </div>
+            <button type="button" className="sla-btn sla-btn--primary" onClick={onClose}>Done</button>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="sla-form">
+            {error && <Notice kind="err" text={error} />}
+
+            <label className="sla-field">
+              <span>Payment type</span>
+              <select className="sla-select" value={kind} onChange={(e) => setKind(e.target.value)}>
+                <option value="wallet_topup">Wallet top-up</option>
+                <option value="data_topup">Data top-up</option>
+                <option value="plan_change">Package change</option>
+                <option value="plan_renewal">Package renewal</option>
+                <option value="kit_purchase">Kit purchase</option>
+                <option value="service">Service fee</option>
+              </select>
+            </label>
+
+            <label className="sla-field">
+              <span>Amount (USD)</span>
+              <input className="sla-input" type="number" min="0.01" max="2000" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+            </label>
+
+            {kind === 'data_topup' && (
+              <>
+                <label className="sla-field">
+                  <span>Kit</span>
+                  <select className="sla-select" value={kitId} onChange={(e) => setKitId(e.target.value)} required>
+                    {kits.map((k) => (
+                      <option key={k.id} value={k.id}>{k.kitNumber} {k.nickname ? `(${k.nickname})` : ''}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="sla-field">
+                  <span>Data (GB)</span>
+                  <input className="sla-input" type="number" min="0.01" max="1000" step="0.01" value={gb} onChange={(e) => setGb(e.target.value)} required />
+                </label>
+              </>
+            )}
+
+            {kind === 'plan_change' && (
+              <label className="sla-field">
+                <span>Package</span>
+                <select className="sla-select" value={planCode} onChange={(e) => choosePlan(e.target.value)} required>
+                  <option value="">Choose a package</option>
+                  {(plans.data ?? []).map((p) => (
+                    <option key={p.code} value={p.code}>{p.name} · ${p.priceUsd}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {kind === 'kit_purchase' && (
+              <>
+                <label className="sla-field">
+                  <span>Kit number</span>
+                  <input className="sla-input" value={kitNumber} onChange={(e) => setKitNumber(e.target.value)} placeholder="Optional kit serial" />
+                </label>
+                <label className="sla-field">
+                  <span>Nickname</span>
+                  <input className="sla-input" value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="Optional" />
+                </label>
+              </>
+            )}
+
+            <label className="sla-field">
+              <span>Payment method</span>
+              <select className="sla-select" value={method} onChange={(e) => setMethod(e.target.value)}>
+                <option value="cash">Cash</option>
+                <option value="bank">Bank transfer</option>
+                <option value="ecocash">EcoCash</option>
+                <option value="innbucks">InnBucks</option>
+                <option value="omari">Omari</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+
+            <label className="sla-field">
+              <span>External reference</span>
+              <input className="sla-input" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Receipt or transaction number" />
+            </label>
+
+            <label className="sla-field">
+              <span>Description</span>
+              <input className="sla-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional invoice description" />
+            </label>
+
+            <label className="sla-field">
+              <span>Notes</span>
+              <textarea className="sla-textarea" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional internal note" />
+            </label>
+
+            <div className="sla-actions">
+              <button type="button" className="sla-btn" onClick={onClose} disabled={busy}>Cancel</button>
+              <button type="submit" className="sla-btn sla-btn--primary" disabled={busy || (kind === 'plan_change' && !planCode)}>
+                {busy ? 'Recording…' : 'Record payment'}
+              </button>
+            </div>
+          </form>
+        )}
+      </aside>
+    </div>
+  );
+}
+
 function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: () => void }) {
   const detail = useApi<CustomerDetail>(`/starlink/customers/${customerId}`);
+  const [paymentOpen, setPaymentOpen] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -426,6 +625,9 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
             <h3>{c?.fullName ?? 'Customer'}</h3>
             <p className="sla-muted">{c?.email}</p>
           </div>
+          <button type="button" className="sla-btn sla-btn--primary sla-btn--small" onClick={() => setPaymentOpen(true)}>
+            Record payment
+          </button>
           <button type="button" className="sla-icon-btn" onClick={onClose} aria-label="Close customer details">
             <FiX />
           </button>
@@ -433,6 +635,16 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
 
         {detail.loading && !c && <Spinner />}
         {detail.error && <Notice kind="err" text={detail.error} />}
+
+        {paymentOpen && c && (
+          <ManualPaymentModal
+            customerId={c.id}
+            customerEmail={c.email}
+            kits={c.kits}
+            onClose={() => setPaymentOpen(false)}
+            onDone={() => detail.reload()}
+          />
+        )}
 
         {c && (
           <>

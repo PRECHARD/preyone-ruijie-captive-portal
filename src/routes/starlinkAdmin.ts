@@ -1,7 +1,9 @@
 import { Router, Request, Response } from 'express';
 import { pool } from '../db/pool';
 import { requireAdminAuth, requireRole } from '../middleware/adminAuth';
-import { getPlanCapacity } from '../db/starlink';
+import { getPlanCapacity, createStarlinkInvoice, applyStarlinkPayment } from '../db/starlink';
+import { dispatchStarlinkPaymentReceipt } from '../services/starlinkPaymentNotices';
+import { recordAuditLog } from './adminAuth';
 import { STARLINK_PLANS, getStarlinkPlan } from '../plans/starlinkPlans';
 import {
   approvePlanApplication,
@@ -200,6 +202,149 @@ starlinkAdminRouter.get('/customers/:id', async (req: Request, res: Response) =>
     });
   } catch (err) {
     sendError(res, 'customer detail', err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Manual payment recording (cash / bank / offline). Creates a Starlink invoice,
+// settles it immediately, applies its effect and queues the receipt email.
+// ---------------------------------------------------------------------------
+starlinkAdminRouter.post('/customers/:id/manual-payment', async (req: Request, res: Response) => {
+  try {
+    const customerId = req.params.id;
+    if (!UUID_RE.test(customerId)) { res.status(404).json({ error: 'Customer not found' }); return; }
+
+    const { rows: customerRows } = await pool.query(
+      `SELECT id, full_name, email, plan_code FROM starlink_customers WHERE id = $1`,
+      [customerId]
+    );
+    const customer = customerRows[0];
+    if (!customer) { res.status(404).json({ error: 'Customer not found' }); return; }
+
+    const allowedKinds = ['wallet_topup', 'data_topup', 'kit_purchase', 'plan_change', 'plan_renewal', 'service'];
+    const kind = String(req.body?.kind ?? 'wallet_topup').trim();
+    if (!allowedKinds.includes(kind)) {
+      res.status(400).json({ error: 'Choose a valid payment type' });
+      return;
+    }
+
+    let amount = Number(req.body?.amount);
+    const paymentMethod = String(req.body?.paymentMethod ?? 'cash').trim().toLowerCase() || 'cash';
+    const externalReference = String(req.body?.reference ?? '').trim();
+    const note = String(req.body?.note ?? '').trim();
+    const descriptionInput = String(req.body?.description ?? '').trim();
+
+    const meta: Record<string, unknown> = {
+      manual: true,
+      recorded_by: actorName(req),
+      payment_method: paymentMethod,
+    };
+    if (note) meta.note = note;
+
+    let description = descriptionInput;
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      // Lock the customer row for the duration of the settlement.
+      await client.query(`SELECT 1 FROM starlink_customers WHERE id = $1 FOR UPDATE`, [customerId]);
+
+      if (kind === 'data_topup') {
+        const kitId = String(req.body?.kitId ?? req.body?.meta?.kitId ?? '').trim();
+        const gb = Number(req.body?.gb ?? req.body?.meta?.gb);
+        if (!UUID_RE.test(kitId)) { throw new Error('Choose a valid kit'); }
+        if (!Number.isFinite(gb) || gb <= 0 || gb > 1000) { throw new Error('Enter a data amount between 0.01 and 1000 GB'); }
+        const { rows: kitRows } = await client.query(
+          `SELECT id, kit_number, nickname FROM starlink_kits WHERE id = $1 AND customer_id = $2`,
+          [kitId, customerId]
+        );
+        const kit = kitRows[0];
+        if (!kit) { throw new Error('Kit not found on this customer'); }
+        meta.kit_id = kit.id;
+        meta.kit_number = kit.kit_number;
+        meta.gb = gb;
+        meta.bundle = String(req.body?.bundleName ?? req.body?.meta?.bundleName ?? `${gb}GB`);
+        if (!description) description = `Starlink data top-up ${gb} GB (${kit.kit_number})`;
+      } else if (kind === 'plan_change') {
+        const planCode = String(req.body?.planCode ?? req.body?.meta?.planCode ?? '').trim();
+        const plan = getStarlinkPlan(planCode);
+        if (!plan) { throw new Error('Choose a valid package'); }
+        meta.plan_code = plan.code;
+        meta.plan_name = plan.name;
+        if (!Number.isFinite(amount) || amount <= 0) amount = plan.priceUsd;
+        if (!description) description = `Starlink ${plan.name} package (manual payment)`;
+      } else if (kind === 'kit_purchase') {
+        const kitNumber = String(req.body?.kitNumber ?? req.body?.meta?.kitNumber ?? '').trim();
+        const nickname = String(req.body?.nickname ?? req.body?.meta?.nickname ?? '').trim();
+        if (kitNumber) {
+          meta.kit_number = kitNumber;
+          meta.nickname = nickname || 'Starlink Kit';
+        }
+        if (!description) description = kitNumber ? `Starlink kit purchase - ${kitNumber}` : 'Starlink kit purchase';
+      } else if (kind === 'plan_renewal') {
+        if (!description) description = 'Starlink plan renewal';
+      } else if (kind === 'wallet_topup') {
+        if (!description) description = 'Starlink wallet top-up';
+      } else {
+        if (!description) description = 'Starlink service payment';
+      }
+
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 2000) {
+        throw new Error('Enter a valid amount between 0.01 and 2000.00');
+      }
+      if (!description) description = 'Starlink service payment';
+
+      const invoice = await createStarlinkInvoice({
+        customerId,
+        amount,
+        description,
+        kind,
+        meta,
+        client,
+      });
+
+      const manualRef = externalReference || `MANUAL-${paymentMethod.toUpperCase()}-${Date.now()}`;
+      const settlement = await applyStarlinkPayment(
+        client,
+        { target_id: invoice.id, amount, provider_reference: manualRef },
+        manualRef
+      );
+
+      await client.query('COMMIT');
+
+      if (!settlement.alreadyPaid && settlement.receiptEventKey) {
+        void dispatchStarlinkPaymentReceipt(settlement.receiptEventKey);
+      }
+
+      await recordAuditLog(
+        req.adminUser!.id,
+        req.adminUser!.fullName,
+        'starlink_manual_payment',
+        'starlink_invoice',
+        invoice.id,
+        `Recorded ${amount.toFixed(2)} USD ${kind} for ${customer.email} via ${paymentMethod} (${manualRef})`
+      );
+
+      res.status(201).json({
+        ok: true,
+        invoiceNumber: settlement.invoiceNumber,
+        amount: settlement.amount,
+        currency: settlement.currency,
+        kind: settlement.kind,
+        alreadyPaid: settlement.alreadyPaid,
+        receiptQueued: !settlement.alreadyPaid && !!settlement.receiptEventKey,
+        paymentReference: manualRef,
+      });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      const message = err instanceof Error ? err.message : 'Could not record payment';
+      res.status(400).json({ error: message });
+    } finally {
+      client.release();
+    }
+  } catch (err) {
+    sendError(res, 'manual payment', err);
   }
 });
 
