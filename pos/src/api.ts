@@ -397,7 +397,7 @@ export const api = {
       `/auth/operator-roster${companyId ? `?company=${encodeURIComponent(companyId)}` : ''}`
     ),
 
-  company: () => req<CompanyProfile>('/company'),
+  company: () => req<CompanyProfile>(`/company?_=${Date.now()}`),
 
   loginPin: async (userId: string, pin: string, companyId?: string) =>
     req<{ token: string; user: StaffUser }>('/auth/pin', {
