@@ -59,9 +59,8 @@ async function logoDataUri(url: string): Promise<{ uri: string; w: number; h: nu
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
-      // Blob URLs are same-origin; forcing CORS here can make Chrome reject
-      // an otherwise valid image and leave the receipt without its logo.
-      if (!objectUrl.startsWith('blob:')) el.crossOrigin = 'anonymous';
+      // These logos are same-origin; requesting them in CORS mode can make the
+      // browser reject an otherwise valid image when CORS headers are absent.
       el.onload = () => resolve(el);
       el.onerror = () => reject(new Error('Logo could not be decoded'));
       el.src = objectUrl;
