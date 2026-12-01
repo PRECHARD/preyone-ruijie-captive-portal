@@ -333,6 +333,49 @@
 
 .sla-drawer .card-table { margin-bottom: 4px; }
 
+.sla-form {
+  display: grid;
+  gap: 12px;
+}
+
+.sla-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.sla-field span { color: var(--text-muted); }
+
+.sla-input,
+.sla-select,
+.sla-textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.sla-textarea {
+  resize: vertical;
+  min-height: 72px;
+  font-family: inherit;
+}
+
+.sla-input:focus,
+.sla-select:focus,
+.sla-textarea:focus {
+  outline: none;
+  border-color: var(--sla-cyan);
+  box-shadow: 0 0 0 2px rgba(0, 229, 255, 0.12);
+}
+
 @media (max-width: 720px) {
   .sla-tab { padding: 9px 10px; font-size: 12.5px; }
   .sla-toolbar__end { margin-left: 0; }

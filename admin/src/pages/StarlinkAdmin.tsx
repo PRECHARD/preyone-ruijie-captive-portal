@@ -479,15 +479,14 @@ function ManualPaymentModal({
   };
 
   return (
-    <div className="sla-drawer-backdrop" onClick={onClose} role="presentation">
-      <aside className="sla-drawer" role="dialog" aria-modal="true" aria-label="Record Starlink payment" onClick={(e) => e.stopPropagation()}>
-        <div className="sla-drawer-head">
-          <div>
-            <h3>Record payment</h3>
-            <p className="sla-muted">{customerEmail}</p>
-          </div>
-          <button type="button" className="sla-icon-btn" onClick={onClose} aria-label="Close">×</button>
+    <div className="modal-overlay" onClick={onClose} role="presentation">
+      <div className="modal-card modal-card--wide" role="dialog" aria-modal="true" aria-label="Record Starlink payment" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3 className="modal-title">Record payment</h3>
+          <button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button>
         </div>
+        <div className="modal-body">
+          <p className="sla-muted" style={{ marginTop: 0 }}>{customerEmail}</p>
 
         {result ? (
           <div className="sla-alert sla-alert--ok" role="status">
@@ -598,7 +597,8 @@ function ManualPaymentModal({
             </div>
           </form>
         )}
-      </aside>
+        </div>
+      </div>
     </div>
   );
 }
