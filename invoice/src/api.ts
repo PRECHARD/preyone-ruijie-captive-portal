@@ -320,6 +320,7 @@ export interface PosDocument {
   doc_number: string;
   doc_type: string;
   status: string;
+  channel?: 'till' | 'online' | 'office' | string;
   verify_code?: string | null;
   subtotal?: string | number;
   total: string | number;
@@ -334,6 +335,7 @@ export interface PosDocument {
   template_id?: number | null;
   doc_meta?: Record<string, unknown>;
   item_count?: number;
+  cashier_name?: string | null;
   created_at: string;
 }
 

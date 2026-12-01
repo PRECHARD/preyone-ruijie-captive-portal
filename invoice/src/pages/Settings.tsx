@@ -776,7 +776,8 @@ export default function SettingsPage({
                 <input
                   className="input"
                   value={legalName}
-                  onChange={(e) => setLegalName(e.target.value)}
+                  maxLength={160}
+                  onChange={(e) => setLegalName(e.target.value.slice(0, 160))}
                   disabled={role !== null && !isCeo}
                   placeholder="Preyone Technologies (Pvt) Ltd"
                 />
@@ -787,8 +788,8 @@ export default function SettingsPage({
                 <input
                   className="input"
                   value={tagline}
-                  maxLength={120}
-                  onChange={(e) => setTagline(e.target.value)}
+                  maxLength={240}
+                  onChange={(e) => setTagline(e.target.value.slice(0, 240))}
                   disabled={role !== null && !isManager}
                   placeholder="Connecting People. Powering Business."
                 />
@@ -803,7 +804,8 @@ export default function SettingsPage({
                   className="textarea"
                   rows={3}
                   value={address}
-                  onChange={(e) => setAddress(e.target.value)}
+                  maxLength={400}
+                  onChange={(e) => setAddress(e.target.value.slice(0, 400))}
                   disabled={role !== null && !isCeo}
                   placeholder={'14 Borrowdale Road\nHarare, Zimbabwe'}
                 />
@@ -814,7 +816,8 @@ export default function SettingsPage({
                 <input
                   className="input"
                   value={taxId}
-                  onChange={(e) => setTaxId(e.target.value)}
+                  maxLength={64}
+                  onChange={(e) => setTaxId(e.target.value.slice(0, 64))}
                   disabled={role !== null && !isCeo}
                   placeholder="VAT-123456789"
                 />
@@ -825,7 +828,8 @@ export default function SettingsPage({
                 <input
                   className="input"
                   value={registrationNumber}
-                  onChange={(e) => setRegistrationNumber(e.target.value)}
+                  maxLength={64}
+                  onChange={(e) => setRegistrationNumber(e.target.value.slice(0, 64))}
                   disabled={role !== null && !isCeo}
                   placeholder="CR-1234/2024"
                 />
@@ -837,7 +841,8 @@ export default function SettingsPage({
                   className="input"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  maxLength={240}
+                  onChange={(e) => setEmail(e.target.value.slice(0, 240))}
                   disabled={role !== null && !isCeo}
                   placeholder="accounts@company.com"
                 />
@@ -848,7 +853,8 @@ export default function SettingsPage({
                 <input
                   className="input"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  maxLength={60}
+                  onChange={(e) => setPhone(e.target.value.slice(0, 60))}
                   disabled={role !== null && !isCeo}
                   placeholder="+263 77 000 0000"
                 />
@@ -859,7 +865,8 @@ export default function SettingsPage({
                 <input
                   className="input"
                   value={website}
-                  onChange={(e) => setWebsite(e.target.value)}
+                  maxLength={240}
+                  onChange={(e) => setWebsite(e.target.value.slice(0, 240))}
                   disabled={role !== null && !isCeo}
                   placeholder="https://preyone.com"
                 />

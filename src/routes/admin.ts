@@ -3364,8 +3364,8 @@ adminRouter.post('/company/logo', requireRole('CEO', 'Manager'), async (req: Req
     res.status(422).json({ error: 'Logo image is empty' });
     return;
   }
-  if (bytes.length > 2 * 1024 * 1024) {
-    res.status(413).json({ error: 'Logo too large — keep it under 2 MB' });
+  if (bytes.length > 512 * 1024) {
+    res.status(413).json({ error: 'Logo too large — keep it under 512 KB' });
     return;
   }
   const magicOk =
@@ -3487,21 +3487,25 @@ adminRouter.put('/company', requireRole('CEO'), async (req: Request, res: Respon
       return;
     }
   }
+  const clean = (v: unknown, max: number): string | null => {
+    if (v === undefined || v === null) return null;
+    return String(v).replace(/\u0000/g, '').trim().slice(0, max);
+  };
   const { rows } = await pool.query(
     `UPDATE companies SET
-       name                = COALESCE($1,  name),
-       tagline             = COALESCE($2,  tagline),
-       address             = COALESCE($3,  address),
-       email               = COALESCE($4,  email),
-       support_phone       = COALESCE($5,  support_phone),
-       website             = COALESCE($6,  website),
+       name                = COALESCE(NULLIF($1, ''), name),
+       tagline             = CASE WHEN $2 IS NULL THEN tagline ELSE NULLIF($2, '') END,
+       address             = CASE WHEN $3 IS NULL THEN address ELSE NULLIF($3, '') END,
+       email               = CASE WHEN $4 IS NULL THEN email ELSE NULLIF($4, '') END,
+       support_phone       = CASE WHEN $5 IS NULL THEN support_phone ELSE NULLIF($5, '') END,
+       website             = CASE WHEN $6 IS NULL THEN website ELSE NULLIF($6, '') END,
        logo_path           = COALESCE($7,  logo_path),
-       currency            = COALESCE($8,  currency),
+       currency            = COALESCE(NULLIF($8, ''), currency),
        tax_pct             = COALESCE($9,  tax_pct),
-       invoice_prefix      = COALESCE($10, invoice_prefix),
-       quote_prefix        = COALESCE($11, quote_prefix),
-       receipt_footer      = COALESCE($12, receipt_footer),
-       terms_text          = COALESCE($13, terms_text),
+       invoice_prefix      = CASE WHEN $10 IS NULL THEN invoice_prefix ELSE NULLIF($10, '') END,
+       quote_prefix        = CASE WHEN $11 IS NULL THEN quote_prefix ELSE NULLIF($11, '') END,
+       receipt_footer      = CASE WHEN $12 IS NULL THEN receipt_footer ELSE NULLIF($12, '') END,
+       terms_text          = CASE WHEN $13 IS NULL THEN terms_text ELSE NULLIF($13, '') END,
        logo_url            = COALESCE($14, logo_url),
        business_profile    = COALESCE($15, business_profile),
        invoice_template_id = COALESCE($16, invoice_template_id),
@@ -3511,9 +3515,11 @@ adminRouter.put('/company', requireRole('CEO'), async (req: Request, res: Respon
        updated_by          = $20, updated_at = NOW()
      WHERE id = $21
      RETURNING *`,
-    [name ?? null, tagline ?? null, address ?? null, email ?? null, supportPhone ?? null,
-     website ?? null, logoPath ?? null, currency ?? null, taxPct ?? null, invoicePrefix ?? null,
-     quotePrefix ?? null, receiptFooter ?? null, termsText ?? null, logoUrl ?? null,
+    [clean(name, 160), clean(tagline, 240), clean(address, 400), clean(email, 240), clean(supportPhone, 60),
+     clean(website, 240), logoPath ?? null, clean(currency, 8)?.toUpperCase() ?? null,
+     taxPct == null ? null : Math.min(100, Math.max(0, Number(taxPct) || 0)),
+     clean(invoicePrefix, 12)?.toUpperCase() ?? null,
+     clean(quotePrefix, 12)?.toUpperCase() ?? null, clean(receiptFooter, 500), clean(termsText, 4000), logoUrl ?? null,
      businessProfile ?? null, invoiceTemplateId ?? null, posThemeId ?? null,
      posHardware != null ? JSON.stringify(posHardware) : null,
      invoiceSettings != null ? JSON.stringify(invoiceSettings) : null,

@@ -39,9 +39,11 @@ describe('invoice preview / print / PDF / email parity', () => {
   it('keeps the exact A4 sheet geometry and paid stamp in every output', () => {
     expect(sheet).toContain('className="a4-sheet"');
     expect(sheet).toContain('src="/brand/PAID.svg"');
-    expect(sheet).toContain('a4-band-verify-code');
-    expect(css).toMatch(/\.a4-print \.a4-sheet \{[^}]*width: 210mm[^}]*height: 296\.6mm/s);
+    expect(sheet).toContain('a4-band-doc-id-code');
+    expect(sheet).not.toContain('preyone.com/verify');
+    expect(css).toMatch(/\.a4-print \.a4-sheet \{[^}]*width: 194mm[^}]*height: 280\.6mm/s);
     expect(css).toContain('zoom: 1 !important');
+    expect(css).toContain('@page { size: A4 portrait; margin: 8mm; }');
     expect(css).toContain('.a4-totals .a4-row .a4-val');
     expect(css).toContain('font-variant-numeric: tabular-nums');
   });

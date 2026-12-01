@@ -512,6 +512,7 @@ export function ReceiptSheet({
   const currency = doc.currency || 'USD';
   const logo =
     configured.logoUrl ||
+    (branded?.receipt as Record<string, unknown> | undefined)?.logoUrl?.toString() ||
     branded?.logoUrl ||
     company?.logo_url ||
     (company?.logo_path ? `/images/${company.logo_path}` : null);

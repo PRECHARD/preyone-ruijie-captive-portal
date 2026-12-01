@@ -20,6 +20,23 @@ Ruijie captive portal system for Preyone UltraNet Wi-Fi. Voucher-based internet 
 > update `docs/frozen-data-pwa.lock.json` with the new SHA-256 hashes in the same
 > change. Do not silently bypass this lock.
 
+## SCOPE LOCK — Invoice A4 document layout FROZEN (2026-12-01)
+
+> **DO NOT MODIFY** the files listed in `docs/frozen-invoice-a4.lock.json` without
+> **explicit user approval**. The user locked the invoice A4 single-page print/PDF
+> footer layout on 2026-12-01 after the footer clipping, `/verify` removal, and
+> document-ID placement work was deployed.
+
+Frozen scope:
+- `invoice/src/DocumentSheet.tsx`
+- `invoice/src/document.css`
+- `invoice/src/pageGeometry.ts`
+- `invoice/src/pdf.ts`
+- `tests/rcp0125DocumentLayout.test.ts`
+- `tests/documentPreviewParity.test.ts`
+
+Verify the freeze at any time with `npm run verify:invoice-lock`.
+
 ## SCOPE LOCK — POS receipt powered-by footer FROZEN (2026-11-27)
 
 > **DO NOT MODIFY** the files listed in `docs/frozen-pos-receipt-footer.lock.json`

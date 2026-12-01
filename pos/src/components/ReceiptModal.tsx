@@ -176,7 +176,12 @@ export default function ReceiptModal({
     .filter(Boolean)
     .join(' · ');
   const brandFooter = branded?.footerText || liveCompany?.receipt_footer || '';
+  const receiptLogo =
+    typeof branded?.receipt?.logoUrl === 'string' && branded.receipt.logoUrl.trim()
+      ? branded.receipt.logoUrl.trim()
+      : '';
   const logoUrl =
+    receiptLogo ||
     branded?.logoUrl ||
     liveCompany?.logo_url ||
     (liveCompany?.logo_path ? `/images/${liveCompany.logo_path}` : FALLBACK_LOGO);
@@ -436,7 +441,7 @@ export default function ReceiptModal({
                 src={logo.uri}
                 alt={`${brandName} logo`}
                 className="receipt-logo"
-                style={{ filter: 'grayscale(100%) brightness(0)', height: 24, margin: '0 auto 3px' }}
+                style={{ height: 24, maxWidth: 140, width: 'auto', objectFit: 'contain', margin: '0 auto 3px', display: 'block' }}
               />
             )}
             <div className="receipt-brand">{brandName.toUpperCase()}</div>

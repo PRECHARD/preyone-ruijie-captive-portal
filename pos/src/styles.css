@@ -896,6 +896,7 @@ select option,
 }
 .receipt-center { text-align: center; }
 .receipt-brand { font-weight: 700; font-size: 14px; letter-spacing: 0.08em; }
+.receipt-logo { display: block; max-width: 140px; max-height: 34px; width: auto; height: auto; object-fit: contain; margin: 0 auto 3px; }
 .receipt-muted { color: #444; }
 .r-table { width: 100%; border-collapse: collapse; margin: 6px 0; }
 .r-table td { padding: 1.5px 0; vertical-align: top; }
@@ -2668,6 +2669,16 @@ textarea.settings-input { resize: vertical; min-height: 64px; }
   color: #047857;
 }
 .settings-receipt-name { font-size: 0.95rem; font-weight: 800; margin-top: 3px; }
+.settings-logo-row { display: flex; gap: 12px; align-items: flex-start; }
+.settings-logo-preview {
+  width: 88px; height: 56px; border: 1px dashed rgba(148,163,184,.35); border-radius: 10px;
+  display: flex; align-items: center; justify-content: center; background: rgba(15,23,42,.35); overflow: hidden;
+}
+.settings-logo-preview img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.settings-logo-preview span { font-size: 11px; color: #94a3b8; }
+.settings-logo-actions { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.settings-logo-actions .hint { margin: 0; font-size: 12px; color: #94a3b8; }
+.settings-receipt-logo { display: block; max-width: 140px; max-height: 34px; width: auto; height: auto; object-fit: contain; margin: 0 auto 8px; }
 .settings-receipt-tagline { font-size: 0.68rem; color: #475569; margin-top: 2px; }
 .settings-receipt-line { font-size: 0.66rem; color: #475569; margin-top: 2px; }
 .settings-receipt-rule { height: 1px; background: #cbd5e1; margin: 10px 0; }

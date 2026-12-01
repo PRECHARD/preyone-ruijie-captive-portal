@@ -566,7 +566,7 @@ router.patch('/company', requireRole(...MANAGER_ROLES), async (req, res) => {
   const text = (key: string, max = 500): string | null | undefined => {
     if (!(key in b)) return undefined;
     if (b[key] === null) return null;
-    return str(b[key]).slice(0, max);
+    return str(b[key]).replace(/\u0000/g, '').trim().slice(0, max);
   };
 
   const name = text('name', 160);
@@ -1140,7 +1140,7 @@ router.patch('/invoice-settings', requireRole(...MANAGER_ROLES), async (req, res
   // Motto / tagline is branding copy: managers may edit it even though the
   // legal identity fields stay CEO-only. `undefined` means "leave unchanged";
   // an empty string clears it.
-  const tagline = b.tagline === undefined ? null : str(b.tagline).slice(0, 120);
+  const tagline = b.tagline === undefined ? null : str(b.tagline).replace(/\u0000/g, '').trim().slice(0, 240);
   // Receipt branding lives beside the other invoice settings, under the
   // `receipt` key, so the existing admin configuration is preserved.
   const receiptSettings =
@@ -2833,6 +2833,11 @@ router.get('/documents', async (req, res) => {
   if (status) {
     params.push(status);
     where.push(`d.status = $${params.length}`);
+  }
+  const channel = str(req.query.channel);
+  if (channel) {
+    params.push(channel);
+    where.push(`d.channel = $${params.length}`);
   }
   if (q) {
     params.push(`%${q.toLowerCase()}%`);

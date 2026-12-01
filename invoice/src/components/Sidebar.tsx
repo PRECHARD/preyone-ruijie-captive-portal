@@ -224,11 +224,13 @@ export interface SidebarProps {
   view: View;
   typeFilter: string;
   statusFilter: string;
+  channelFilter?: string;
   types: DocType[];
   onView?: (view: View) => void;
   onAllDocuments?: () => void;
   onType?: (type: string) => void;
   onStatus?: (status: string) => void;
+  onPosReceipts?: () => void;
   onNewDocument?: () => void;
 }
 
@@ -237,11 +239,13 @@ export default function Sidebar({
   view,
   typeFilter,
   statusFilter,
+  channelFilter = 'all',
   types,
   onView = noop,
   onAllDocuments = noop,
   onType = noop,
   onStatus = noop,
+  onPosReceipts = noop,
   onNewDocument = noop,
 }: SidebarProps) {
   const [typesOpen, setTypesOpen] = useState(false);
@@ -362,9 +366,10 @@ export default function Sidebar({
 
   const dashboardActive = view === 'dashboard';
   const onDocuments = view === 'documents';
-  const allDocumentsActive = onDocuments && typeFilter === 'all' && statusFilter === 'all';
-  const outstandingActive = onDocuments && statusFilter === 'unpaid';
-  const paidActive = onDocuments && statusFilter === 'paid';
+  const allDocumentsActive = onDocuments && typeFilter === 'all' && statusFilter === 'all' && channelFilter === 'all';
+  const posReceiptsActive = onDocuments && channelFilter === 'till' && typeFilter === 'all' && statusFilter === 'all';
+  const outstandingActive = onDocuments && statusFilter === 'unpaid' && channelFilter === 'all';
+  const paidActive = onDocuments && statusFilter === 'paid' && channelFilter === 'all';
   const agingActive = view === 'aging';
   const accountingActive = view === 'accounting';
   const zarActive = view === 'zar';
@@ -397,6 +402,15 @@ export default function Sidebar({
           >
             <span className="nav-icon"><Icon name="docs" /></span>
             <span className="nav-text">All documents</span>
+          </button>
+          <button
+            type="button"
+            className={`nav-item${posReceiptsActive ? ' active' : ''}`}
+            aria-current={posReceiptsActive ? 'page' : undefined}
+            onClick={onPosReceipts}
+          >
+            <span className="nav-icon"><Icon name="docs" /></span>
+            <span className="nav-text">POS receipts</span>
           </button>
           <button type="button" className="nav-item nav-cta" onClick={onNewDocument}>
             <span className="nav-icon"><Icon name="plus" /></span>

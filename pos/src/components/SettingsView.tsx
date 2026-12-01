@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   type CashierRow,
@@ -48,19 +48,91 @@ interface CompanyDraft {
   terms_text: string;
 }
 
+const COMPANY_LIMITS = {
+  name: 160,
+  tagline: 240,
+  address: 400,
+  email: 240,
+  support_phone: 60,
+  website: 240,
+  currency: 3,
+  invoice_prefix: 12,
+  quote_prefix: 12,
+  receipt_footer: 500,
+  terms_text: 4000,
+} as const;
+
+const LOGO_MAX_BYTES = 512 * 1024;
+const LOGO_MAX_DIM = 900;
+const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+
+function clampText(value: string, max: number): string {
+  return value.replace(/\u0000/g, '').slice(0, max);
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Could not read logo file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not decode logo image'));
+    img.src = src;
+  });
+}
+
+async function normalizeLogoFile(file: File): Promise<string> {
+  if (!LOGO_TYPES.includes(file.type as (typeof LOGO_TYPES)[number])) {
+    throw new Error('Logo must be a PNG, JPEG, or WebP image.');
+  }
+  if (file.size > LOGO_MAX_BYTES) {
+    throw new Error('Logo is too large. Use an image under 512 KB.');
+  }
+  const dataUrl = await readFileAsDataUrl(file);
+  const img = await loadImage(dataUrl);
+  const nw = img.naturalWidth || img.width;
+  const nh = img.naturalHeight || img.height;
+  if (!nw || !nh) throw new Error('Logo image has invalid dimensions.');
+  if (nw > LOGO_MAX_DIM || nh > LOGO_MAX_DIM) {
+    throw new Error(`Logo dimensions are too large. Max ${LOGO_MAX_DIM}x${LOGO_MAX_DIM}px.`);
+  }
+
+  const scale = Math.min(1, 420 / Math.max(nw, nh));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(nw * scale));
+  canvas.height = Math.max(1, Math.round(nh * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not process logo image.');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const out = canvas.toDataURL(file.type === 'image/webp' ? 'image/webp' : file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.92);
+  const approxBytes = Math.ceil((out.split(',')[1]?.length || 0) * 3 / 4);
+  if (approxBytes > LOGO_MAX_BYTES) {
+    throw new Error('Logo is still too large after processing. Use a smaller image.');
+  }
+  return out;
+}
+
 const draftFromCompany = (c: CompanyProfile): CompanyDraft => ({
-  name: c.name || '',
-  tagline: c.tagline || '',
-  address: c.address || '',
-  email: c.email || '',
-  support_phone: c.support_phone || '',
-  website: c.website || '',
-  currency: c.currency || 'USD',
+  name: clampText(c.name || '', COMPANY_LIMITS.name),
+  tagline: clampText(c.tagline || '', COMPANY_LIMITS.tagline),
+  address: clampText(c.address || '', COMPANY_LIMITS.address),
+  email: clampText(c.email || '', COMPANY_LIMITS.email),
+  support_phone: clampText(c.support_phone || '', COMPANY_LIMITS.support_phone),
+  website: clampText(c.website || '', COMPANY_LIMITS.website),
+  currency: clampText((c.currency || 'USD').toUpperCase(), COMPANY_LIMITS.currency),
   tax_pct: String(Number(c.tax_pct) || 0),
-  invoice_prefix: c.invoice_prefix || '',
-  quote_prefix: c.quote_prefix || '',
-  receipt_footer: c.receipt_footer || '',
-  terms_text: c.terms_text || '',
+  invoice_prefix: clampText(c.invoice_prefix || '', COMPANY_LIMITS.invoice_prefix),
+  quote_prefix: clampText(c.quote_prefix || '', COMPANY_LIMITS.quote_prefix),
+  receipt_footer: clampText(c.receipt_footer || '', COMPANY_LIMITS.receipt_footer),
+  terms_text: clampText(c.terms_text || '', COMPANY_LIMITS.terms_text),
 });
 
 export default function SettingsView({
@@ -82,6 +154,8 @@ export default function SettingsView({
   const [company, setCompany] = useState<CompanyProfile | null>(null);
   const [draft, setDraft] = useState<CompanyDraft | null>(null);
   const [savingCompany, setSavingCompany] = useState(false);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
   const [rates, setRates] = useState<CurrencyRate[]>([]);
   const [rateFallback, setRateFallback] = useState(false);
@@ -170,38 +244,83 @@ export default function SettingsView({
   const saveCompany = async () => {
     if (!draft) return;
     if (!draft.name.trim()) {
-      notify('Company name is required', 'error');
+      notify('Company name is required.', 'error');
       return;
     }
     const tax = Number(draft.tax_pct);
     if (!Number.isFinite(tax) || tax < 0 || tax > 100) {
-      notify('VAT % must be between 0 and 100', 'error');
+      notify('VAT % must be between 0 and 100.', 'error');
       return;
     }
     setSavingCompany(true);
     try {
       const saved = await api.updateCompany({
-        name: draft.name.trim(),
-        tagline: draft.tagline.trim() || null,
-        address: draft.address.trim() || null,
-        email: draft.email.trim() || null,
-        support_phone: draft.support_phone.trim() || null,
-        website: draft.website.trim() || null,
-        currency: draft.currency.trim().toUpperCase() || 'USD',
+        name: clampText(draft.name.trim(), COMPANY_LIMITS.name),
+        tagline: clampText(draft.tagline.trim(), COMPANY_LIMITS.tagline) || null,
+        address: clampText(draft.address.trim(), COMPANY_LIMITS.address) || null,
+        email: clampText(draft.email.trim(), COMPANY_LIMITS.email) || null,
+        support_phone: clampText(draft.support_phone.trim(), COMPANY_LIMITS.support_phone) || null,
+        website: clampText(draft.website.trim(), COMPANY_LIMITS.website) || null,
+        currency: clampText(draft.currency.trim().toUpperCase(), COMPANY_LIMITS.currency) || 'USD',
         tax_pct: tax,
-        invoice_prefix: draft.invoice_prefix.trim() || null,
-        quote_prefix: draft.quote_prefix.trim() || null,
-        receipt_footer: draft.receipt_footer.trim() || null,
-        terms_text: draft.terms_text.trim() || null,
+        invoice_prefix: clampText(draft.invoice_prefix.trim().toUpperCase(), COMPANY_LIMITS.invoice_prefix) || null,
+        quote_prefix: clampText(draft.quote_prefix.trim().toUpperCase(), COMPANY_LIMITS.quote_prefix) || null,
+        receipt_footer: clampText(draft.receipt_footer.trim(), COMPANY_LIMITS.receipt_footer) || null,
+        terms_text: clampText(draft.terms_text.trim(), COMPANY_LIMITS.terms_text) || null,
       });
       setCompany(saved);
       setDraft(draftFromCompany(saved));
       onCompanyUpdated?.(saved);
-      notify('Company settings saved');
+      notify('Company settings saved.', 'ok');
     } catch (e) {
       if (!onApiError(e)) notify(e instanceof Error ? e.message : 'Could not save settings', 'error');
     } finally {
       setSavingCompany(false);
+    }
+  };
+
+  const uploadLogo = async (file: File) => {
+    setLogoBusy(true);
+    try {
+      const dataUrl = await normalizeLogoFile(file);
+      const res = await api.uploadCompanyLogo(dataUrl, 'receipt');
+      setCompany((prev) => {
+        if (!prev) return prev;
+        const next: CompanyProfile = {
+          ...prev,
+          branding: {
+            ...(prev.branding || {
+              name: prev.name || '',
+              tagline: prev.tagline || '',
+              address: prev.address || '',
+              phone: prev.support_phone || '',
+              email: prev.email || '',
+              website: prev.website || '',
+              logoUrl: prev.logo_url || null,
+              logoPath: prev.logo_path || null,
+              taxId: '',
+              registrationNumber: '',
+              termsText: prev.terms_text || '',
+              footerText: prev.receipt_footer || '',
+              receipt: {},
+            }),
+            logoUrl: res.logoUrl,
+            logoPath: res.filename,
+            receipt: {
+              ...((prev.branding?.receipt as Record<string, unknown> | undefined) || {}),
+              logoUrl: res.logoUrl,
+            },
+          },
+        };
+        onCompanyUpdated?.(next);
+        return next;
+      });
+      notify('Receipt logo uploaded.', 'ok');
+    } catch (e) {
+      if (!onApiError(e)) notify(e instanceof Error ? e.message : 'Logo upload failed', 'error');
+    } finally {
+      setLogoBusy(false);
+      if (logoInputRef.current) logoInputRef.current.value = '';
     }
   };
 
@@ -362,8 +481,9 @@ export default function SettingsView({
                   <input
                     className="settings-input"
                     value={draft.name}
+                    maxLength={COMPANY_LIMITS.name}
                     disabled={!manager}
-                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                    onChange={(e) => setDraft({ ...draft, name: clampText(e.target.value, COMPANY_LIMITS.name) })}
                   />
                 </label>
                 <label className="settings-field settings-field--wide">
@@ -371,19 +491,54 @@ export default function SettingsView({
                   <input
                     className="settings-input"
                     value={draft.tagline}
+                    maxLength={COMPANY_LIMITS.tagline}
                     disabled={!manager}
                     placeholder="Short line shown under the name"
-                    onChange={(e) => setDraft({ ...draft, tagline: e.target.value })}
+                    onChange={(e) => setDraft({ ...draft, tagline: clampText(e.target.value, COMPANY_LIMITS.tagline) })}
                   />
                 </label>
+                <div className="settings-field settings-field--wide">
+                  <span>Receipt logo</span>
+                  <div className="settings-logo-row">
+                    <div className="settings-logo-preview" aria-hidden="true">
+                      {company?.branding?.logoUrl || company?.logo_url ? (
+                        <img src={company?.branding?.logoUrl || company?.logo_url || ''} alt="" />
+                      ) : (
+                        <span>No logo</span>
+                      )}
+                    </div>
+                    <div className="settings-logo-actions">
+                      <input
+                        ref={logoInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        hidden
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void uploadLogo(file);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        disabled={!manager || logoBusy}
+                        onClick={() => logoInputRef.current?.click()}
+                      >
+                        {logoBusy ? 'Uploading…' : (company?.branding?.logoUrl || company?.logo_url) ? 'Replace logo' : 'Upload logo'}
+                      </button>
+                      <p className="hint">PNG/JPEG/WebP, max 512 KB, max {LOGO_MAX_DIM}px. Shown on POS receipts and live preview.</p>
+                    </div>
+                  </div>
+                </div>
                 <label className="settings-field settings-field--wide">
                   <span>Address</span>
                   <textarea
                     className="settings-input"
                     rows={2}
                     value={draft.address}
+                    maxLength={COMPANY_LIMITS.address}
                     disabled={!manager}
-                    onChange={(e) => setDraft({ ...draft, address: e.target.value })}
+                    onChange={(e) => setDraft({ ...draft, address: clampText(e.target.value, COMPANY_LIMITS.address) })}
                   />
                 </label>
                 <label className="settings-field">
@@ -392,8 +547,9 @@ export default function SettingsView({
                     className="settings-input"
                     type="email"
                     value={draft.email}
+                    maxLength={COMPANY_LIMITS.email}
                     disabled={!manager}
-                    onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                    onChange={(e) => setDraft({ ...draft, email: clampText(e.target.value, COMPANY_LIMITS.email) })}
                   />
                 </label>
                 <label className="settings-field">
@@ -401,8 +557,9 @@ export default function SettingsView({
                   <input
                     className="settings-input"
                     value={draft.support_phone}
+                    maxLength={COMPANY_LIMITS.support_phone}
                     disabled={!manager}
-                    onChange={(e) => setDraft({ ...draft, support_phone: e.target.value })}
+                    onChange={(e) => setDraft({ ...draft, support_phone: clampText(e.target.value, COMPANY_LIMITS.support_phone) })}
                   />
                 </label>
                 <label className="settings-field">
@@ -410,8 +567,9 @@ export default function SettingsView({
                   <input
                     className="settings-input"
                     value={draft.website}
+                    maxLength={COMPANY_LIMITS.website}
                     disabled={!manager}
-                    onChange={(e) => setDraft({ ...draft, website: e.target.value })}
+                    onChange={(e) => setDraft({ ...draft, website: clampText(e.target.value, COMPANY_LIMITS.website) })}
                   />
                 </label>
                 <label className="settings-field">
@@ -419,9 +577,9 @@ export default function SettingsView({
                   <input
                     className="settings-input"
                     value={draft.currency}
-                    maxLength={3}
+                    maxLength={COMPANY_LIMITS.currency}
                     disabled={!manager}
-                    onChange={(e) => setDraft({ ...draft, currency: e.target.value.toUpperCase() })}
+                    onChange={(e) => setDraft({ ...draft, currency: clampText(e.target.value.toUpperCase(), COMPANY_LIMITS.currency) })}
                   />
                 </label>
                 <label className="settings-field">
@@ -442,9 +600,10 @@ export default function SettingsView({
                   <input
                     className="settings-input"
                     value={draft.invoice_prefix}
+                    maxLength={COMPANY_LIMITS.invoice_prefix}
                     disabled={!manager}
                     placeholder="INV"
-                    onChange={(e) => setDraft({ ...draft, invoice_prefix: e.target.value })}
+                    onChange={(e) => setDraft({ ...draft, invoice_prefix: clampText(e.target.value.toUpperCase(), COMPANY_LIMITS.invoice_prefix) })}
                   />
                 </label>
                 <label className="settings-field">
@@ -452,9 +611,10 @@ export default function SettingsView({
                   <input
                     className="settings-input"
                     value={draft.quote_prefix}
+                    maxLength={COMPANY_LIMITS.quote_prefix}
                     disabled={!manager}
                     placeholder="QUO"
-                    onChange={(e) => setDraft({ ...draft, quote_prefix: e.target.value })}
+                    onChange={(e) => setDraft({ ...draft, quote_prefix: clampText(e.target.value.toUpperCase(), COMPANY_LIMITS.quote_prefix) })}
                   />
                 </label>
                 <label className="settings-field settings-field--wide">
@@ -462,9 +622,10 @@ export default function SettingsView({
                   <input
                     className="settings-input"
                     value={draft.receipt_footer}
+                    maxLength={COMPANY_LIMITS.receipt_footer}
                     disabled={!manager}
                     placeholder="Thank you for your business"
-                    onChange={(e) => setDraft({ ...draft, receipt_footer: e.target.value })}
+                    onChange={(e) => setDraft({ ...draft, receipt_footer: clampText(e.target.value, COMPANY_LIMITS.receipt_footer) })}
                   />
                 </label>
                 <label className="settings-field settings-field--wide">
@@ -473,8 +634,9 @@ export default function SettingsView({
                     className="settings-input"
                     rows={3}
                     value={draft.terms_text}
+                    maxLength={COMPANY_LIMITS.terms_text}
                     disabled={!manager}
-                    onChange={(e) => setDraft({ ...draft, terms_text: e.target.value })}
+                    onChange={(e) => setDraft({ ...draft, terms_text: clampText(e.target.value, COMPANY_LIMITS.terms_text) })}
                   />
                 </label>
               </div>
@@ -482,7 +644,15 @@ export default function SettingsView({
               <aside className="settings-preview">
                 <span className="settings-eyebrow">Receipt preview</span>
                 <div className="settings-receipt">
-                  <div className="settings-receipt-brand">Preyone</div>
+                  {(company?.branding?.logoUrl || company?.logo_url) ? (
+                    <img
+                      src={company?.branding?.logoUrl || company?.logo_url || ''}
+                      alt=""
+                      className="settings-receipt-logo"
+                    />
+                  ) : (
+                    <div className="settings-receipt-brand">Preyone</div>
+                  )}
                   <div className="settings-receipt-name">{draft.name || 'Company name'}</div>
                   {draft.tagline && <div className="settings-receipt-tagline">{draft.tagline}</div>}
                   {draft.address && <div className="settings-receipt-line">{draft.address}</div>}

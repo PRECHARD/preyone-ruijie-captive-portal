@@ -573,6 +573,12 @@ export const api = {
     terms_text: string | null;
   }>) => req<CompanyProfile>('/company', { method: 'PATCH', body: JSON.stringify(patch) }),
 
+  uploadCompanyLogo: (dataUrl: string, slot: 'company' | 'receipt' = 'receipt') =>
+    root<{ logoUrl: string; filename: string; bytes: number; slot: string }>('/admin/company/logo', {
+      method: 'POST',
+      body: JSON.stringify({ dataUrl, slot }),
+    }),
+
   // Quotation/sale → invoice conversion (one click from document history)
   convertToInvoice: (id: string, docType?: string) =>
     req<PosDocument>(

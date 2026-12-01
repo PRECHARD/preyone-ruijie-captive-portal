@@ -62,15 +62,17 @@
 
 .a4-sheet {
   position: relative;
-  width: 210mm;
-  min-height: 297mm;
+  /* 194 × 281mm is the A4 content box after the 8mm printer-safe @page margin. */
+  width: 194mm;
+  min-height: 281mm;
   margin: 0 auto;
   background: #fff;
   color: var(--doc-ink);
   font-family: 'Poppins', 'Segoe UI', sans-serif;
   font-size: 9.5pt;
   line-height: 1.45;
-  padding: 13mm 16mm 12mm;
+  /* 8 + 8mm sides / 8 + 7mm top and bottom: generous edge breathing room. */
+  padding: 8mm 8mm 7mm;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -381,10 +383,7 @@
 }
 .a4-sheet-footer {
   margin-top: auto;
-  margin-left: -16mm;
-  margin-right: -16mm;
-  margin-bottom: -12mm;
-  padding-top: 4.5mm;
+  padding-top: 3mm;
 }
 .a4-thanks {
   text-align: center;
@@ -421,7 +420,7 @@
   opacity: .53;
 }
 .a4-page-marker {
-  margin: 0 4mm .8mm;
+  margin: 0 1mm .8mm;
   text-align: right;
   font-size: 6.2pt;
   font-weight: 600;
@@ -433,72 +432,87 @@
 .a4-footer-band {
   position: relative;
   margin-top: 2mm;
-  height: 25mm;
+  min-height: 20mm;
+  height: auto;
+  padding: 3mm 5mm;
+  border-radius: 2.2mm;
+  box-sizing: border-box;
+  overflow: hidden;
   background-image: var(--doc-grad);
   background-size: 100% 100%;
   background-repeat: no-repeat;
   color: var(--doc-band-text);
 }
 .a4-footer-band.a4-legacy-band { background-image: url('/brand/footer.svg'); }
+.a4-band-grid {
+  /* Shift the vertical divider right so the company/address block gets the
+     extra breathing room and the contact/ID block stays compact. */
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) .3mm minmax(0, .5fr);
+  gap: 0 4mm;
+  align-items: stretch;
+  min-height: 14mm;
+  box-sizing: border-box;
+}
 .a4-band-col {
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
   text-align: center;
-  font-size: 10pt;
-  line-height: 1.25;
-  white-space: nowrap;
+  font-size: 8.5pt;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
-.a4-band-verify {
-  position: absolute;
-  right: 5mm;
-  bottom: 2.4mm;
+.a4-band-doc-id {
+  /* Keep the label and code on one horizontal line; size the divider to that
+     line instead of wrapping the long PVN code. */
+  width: auto;
+  max-width: 100%;
+  margin-left: auto;
+  margin-top: 1.2mm;
+  padding-top: 1.2mm;
+  border-top: .2mm solid rgba(255, 255, 255, .18);
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: .55mm;
-  max-width: 82mm;
-  text-align: right;
-  color: rgba(255, 255, 255, .9);
-  white-space: nowrap;
-}
-.a4-band-verify-line {
-  display: flex;
+  flex-direction: row;
   align-items: baseline;
   justify-content: flex-end;
-  gap: 1.5mm;
+  gap: .8mm 1mm;
+  white-space: nowrap;
 }
-.a4-band-verify-label {
-  font-size: 4.7pt;
+.a4-band-doc-id-label {
+  font-size: 4pt;
   font-weight: 600;
-  letter-spacing: .18em;
+  letter-spacing: .08em;
   text-transform: uppercase;
   opacity: .62;
+  white-space: nowrap;
 }
-.a4-band-verify-code {
+.a4-band-doc-id-code {
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
-  font-size: 6.1pt;
-  font-weight: 700;
-  letter-spacing: .04em;
-  color: #fff;
-}
-.a4-band-verify-url {
   font-size: 4.8pt;
-  letter-spacing: .035em;
-  opacity: .56;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: #fff;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
 }
-.a4-band-col span { display: block; }
-.a4-band-address { left: 55.6%; top: 40%; }
-.a4-band-contact { left: 84%; top: 34%; }
+.a4-band-col span { display: block; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+.a4-band-address {
+  /* Keep the company name and address clear of the left circuit artwork. */
+  text-align: right;
+  padding-left: 6mm;
+}
+.a4-band-contact { text-align: right; }
 .a4-band-contact .a4-email { font-style: italic; }
 .a4-band-divider {
-  position: absolute;
-  top: 38%;
-  left: 69.5%;
-  transform: translate(-50%, -50%);
+  align-self: stretch;
   width: .3mm;
-  height: 8mm;
-  background: #fff;
+  min-height: 8mm;
+  background: rgba(255, 255, 255, .88);
 }
 
 .a4-stamp {
@@ -808,25 +822,23 @@ html[data-preyone-plan='blocked'] .a4-plan-watermark { display: grid; }
   position: fixed;
   left: -10000px;
   top: 0;
-  width: 210mm;
+  width: 194mm;
   z-index: -1;
   pointer-events: none;
   background: #fff;
 }
 
 /* ── print: only the tagged A4 sheet reaches the printer ──────────────── */
-/* The sheet supplies a 10mm+ internal safe area (13mm top, 12mm bottom,
-   16mm sides). Keeping @page margin at 0 preserves the full-bleed footer
-   band; a 10mm page margin would shrink the 210mm content box and reintroduce
-   the overflow this template is designed to avoid. */
-@page { size: A4; margin: 0; }
+/* Physical A4 margins give the document breathing room from paper edges and
+   printer non-printable areas. The sheet itself is the content box. */
+@page { size: A4 portrait; margin: 8mm; }
 
 @media print {
   html, body {
     background: #fff !important;
     margin: 0 !important;
     padding: 0 !important;
-    width: 210mm;
+    width: 194mm;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -859,10 +871,9 @@ html[data-preyone-plan='blocked'] .a4-plan-watermark { display: grid; }
   .a4-print .a4-sheet {
     box-shadow: none;
     margin: 0 auto;
-    /* Each sheet is exactly one printed page. Pagination already moved the
-       totals and footer into the right sheet, so nothing may reflow here. */
-    width: 210mm;
-    height: 296.6mm;
+    /* Each sheet is exactly one printed content page inside the 8mm @page margin. */
+    width: 194mm;
+    height: 280.6mm;
     min-height: 0;
     overflow: hidden;
     zoom: 1 !important;
@@ -893,14 +904,13 @@ html[data-preyone-plan='blocked'] .a4-plan-watermark { display: grid; }
 .a4-totals-wrap,
 .a4-totals .a4-row,
 .a4-totals .a4-row > *,
-.a4-band-verify,
-.a4-band-verify-line,
+.a4-band-doc-id,
 .a4-band-col { max-width: 100%; }
 
 .a4-doc-head > *,
 .a4-doc-meta > *,
 .a4-totals .a4-row > *,
-.a4-band-verify-line > * { min-width: 0; }
+.a4-band-doc-id > * { min-width: 0; }
 
 .a4-doc-head,
 .a4-doc-meta,
@@ -931,22 +941,21 @@ html[data-preyone-plan='blocked'] .a4-plan-watermark { display: grid; }
 .a4-items-table thead th,
 .a4-items-table tbody td { min-width: 0; }
 
-/* Long footer contact/address lines must stay inside the gradient band. */
-.a4-band-col {
+/* Long footer contact/address/document-id lines must stay inside the band. */
+.a4-band-grid,
+.a4-band-col,
+.a4-band-doc-id,
+.a4-band-doc-id-code {
+  min-width: 0;
+  max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
-  max-width: 38mm;
+  word-break: break-word;
 }
+.a4-band-address,
 .a4-band-contact {
-  left: auto;
-  right: 4mm;
-  max-width: 32mm;
-  transform: translateY(-50%);
-  text-align: right;
-}
-.a4-band-verify {
-  white-space: normal;
-  overflow-wrap: anywhere;
+  font-size: 8.5pt;
+  line-height: 1.2;
 }
 
 /* The invoice keeps its single angled PAID image; cap it to the safe area. */
@@ -955,32 +964,5 @@ html[data-preyone-plan='blocked'] .a4-plan-watermark { display: grid; }
   transform-origin: center;
 }
 
-/* Keep the footer columns on opposite sides of the divider. The original
-   lockup centred both blocks but let long tenant addresses grow until they
-   touched the contact text; fixed, wrapped boxes preserve the look while
-   guaranteeing a gap at every document width. */
-.a4-band-address,
-.a4-band-contact {
-  font-size: 8.5pt;
-  line-height: 1.2;
-}
-.a4-band-address {
-  left: 55.6%;
-  right: auto;
-  top: 38%;
-  width: 34mm;
-  transform: translate(-50%, -50%);
-  text-align: center;
-}
-.a4-band-contact {
-  left: auto;
-  right: 4mm;
-  top: 30%;
-  width: 28mm;
-  transform: translateY(-50%);
-  text-align: right;
-}
-
-/* Re-state the zero page margin: the 16mm sheet padding is the printer-safe
-   area, and a non-zero page margin would shrink the 210mm content box. */
-@page { size: A4; margin: 0; }
+/* Physical A4 margin gives border breathing room in print and PDF. */
+@page { size: A4 portrait; margin: 8mm; }

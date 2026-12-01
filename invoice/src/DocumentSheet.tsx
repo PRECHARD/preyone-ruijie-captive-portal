@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { InvoiceTemplate } from './api';
+import { A4_SHEET_HEIGHT_MM, A4_SHEET_WIDTH_MM } from './pageGeometry';
 
 /**
  * A4 document sheet.
@@ -13,7 +14,7 @@ import type { InvoiceTemplate } from './api';
  *   gradient item table with zebra rows (no empty filler rows)
  *   gradient grand total, paid/balance rows
  *   payment notes
- *   THANKS + terms + full-bleed footer band
+ *   THANKS + terms + padded footer band with the document ID under the website
  *
  * Every one of the 20 catalogue templates renders this same A4 structure.
  * The template only changes the gradient stops, the wordmark treatment and
@@ -52,7 +53,7 @@ export interface SheetDoc {
   docType: string;
   number: string;
   status: string;
-  /** Globally unique PVN-… identifier printed in the bottom-left band. */
+  /** Globally unique PVN-… identifier printed beneath the website in the footer. */
   verifyCode?: string | null;
   issueDate?: string | null;
   dueDate?: string | null;
@@ -387,8 +388,8 @@ export function DocumentSheet({
     const sheetRect = sheet.getBoundingClientRect();
     if (sheetRect.width < 1 || sheetRect.height < 1) return;
 
-    const mm = sheetRect.width / 210;
-    const pageHeight = 297 * mm;
+    const mm = sheetRect.width / A4_SHEET_WIDTH_MM;
+    const pageHeight = A4_SHEET_HEIGHT_MM * mm;
     const header = sheet.querySelector<HTMLElement>('.a4-doc-head');
     const thead = sheet.querySelector<HTMLElement>('.a4-items-table thead');
     const footer = sheet.querySelector<HTMLElement>('.a4-sheet-footer');
@@ -644,30 +645,33 @@ export function DocumentSheet({
       {company.terms_text && <p className="a4-terms-text">{company.terms_text}</p>}
       {company.tagline && <div className="a4-tagline">{company.tagline}</div>}
       <div className={`a4-footer-band ${legacy ? 'a4-legacy-band' : ''}`}>
-        {doc.verifyCode && (
-          <div className="a4-band-verify">
-            <span className="a4-band-verify-line">
-              <span className="a4-band-verify-label">Document ID</span>
-              <span className="a4-band-verify-code">{doc.verifyCode}</span>
-            </span>
-            <span className="a4-band-verify-url">preyone.com/verify</span>
-          </div>
-        )}
-        {bandAddress.length > 0 && (
-          <div className="a4-band-col a4-band-address">
-            {bandAddress.map((line, lineIndex) => (
-              <span key={lineIndex}>{line}</span>
-            ))}
-          </div>
-        )}
-        {(bandAddress.length > 0 || hasContact) && <div className="a4-band-divider" />}
-        {hasContact && (
-          <div className="a4-band-col a4-band-contact">
-            {contactLine && <span>{contactLine}</span>}
-            {company.email && <span className="a4-email">{company.email}</span>}
-            {company.website && <span>{company.website}</span>}
-          </div>
-        )}
+        <div className="a4-band-grid">
+          {bandAddress.length > 0 ? (
+            <div className="a4-band-col a4-band-address">
+              {bandAddress.map((line, lineIndex) => (
+                <span key={lineIndex}>{line}</span>
+              ))}
+            </div>
+          ) : (
+            <div className="a4-band-col a4-band-address" aria-hidden="true" />
+          )}
+          {(bandAddress.length > 0 || hasContact || doc.verifyCode) ? <div className="a4-band-divider" /> : <span aria-hidden="true" />}
+          {(hasContact || doc.verifyCode) ? (
+            <div className="a4-band-col a4-band-contact">
+              {contactLine && <span>{contactLine}</span>}
+              {company.email && <span className="a4-email">{company.email}</span>}
+              {company.website && <span>{company.website}</span>}
+              {doc.verifyCode && (
+                <span className="a4-band-doc-id">
+                  <span className="a4-band-doc-id-label">Document ID</span>
+                  <span className="a4-band-doc-id-code">{doc.verifyCode}</span>
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="a4-band-col a4-band-contact" aria-hidden="true" />
+          )}
+        </div>
       </div>
     </footer>
   );

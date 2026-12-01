@@ -5,12 +5,14 @@
  * same invoice to a real PDF file so staff can download and e-mail it without
  * going through the browser print dialog. Layout mirrors `DocumentSheet`:
  * brand header, bill-to / details, ruled item table, totals, payment notes and
- * the footer band.
+ * the footer band. The document ID is shown beneath the website in the footer;
+ * the public /verify URL is intentionally not printed on the A4 sheet.
  */
 import { getFontEmbedCSS, toCanvas } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import type { InvoiceTemplate } from './api';
 import type { SheetCompany, SheetDoc } from './DocumentSheet';
+import { A4_PAGE_HEIGHT_MM, A4_PAGE_MARGIN_MM, A4_SHEET_WIDTH_MM } from './pageGeometry';
 
 const PAGE_W = 210;
 const M = 15;
@@ -553,23 +555,45 @@ export async function buildInvoicePdf({ doc, company, template, title }: Invoice
     }
 
     setFill(accent);
-    pdf.rect(0, 278, PAGE_W, 10, 'F');
+    pdf.roundedRect(M, 275, CONTENT_W, 12.5, 1.6, 1.6, 'F');
     pdf.setTextColor(255, 255, 255);
-    font('bold', 6.4);
-    pdf.text(companyName, M, 283.2);
+    const bandDividerX = M + CONTENT_W * 0.75;
+    font('bold', 6.2);
+    pdf.text(companyName, bandDividerX - 3, 279.6, { align: 'right' });
     if (addressLines.length || bandTaxText) {
-      font('normal', 5.9);
+      font('normal', 5.6);
       pdf.text(
         [addressLines.slice(0, 2).join('  |  '), bandTaxText].filter(Boolean).join('  |  '),
-        M,
-        286.4
+        bandDividerX - 3,
+        282.8,
+        { align: 'right' }
       );
     }
-    font('normal', 6);
-    const bandContact = [company.support_phone, company.email, company.website].map(plain).filter(Boolean).join('  |  ');
-    if (bandContact) pdf.text(bandContact, RIGHT, 283.2, { align: 'right' });
-    font('bold', 6.2);
-    pdf.text(`Page ${p} of ${totalPages}`, RIGHT, 286.4, { align: 'right' });
+    font('normal', 5.8);
+    const bandContact = [company.support_phone, company.email].map(plain).filter(Boolean).join('  |  ');
+    let contactY = 279.6;
+    if (bandContact) {
+      pdf.text(bandContact, RIGHT - 3, contactY, { align: 'right' });
+      contactY += 3.1;
+    }
+    if (company.website) {
+      pdf.text(plain(company.website), RIGHT - 3, contactY, { align: 'right' });
+      contactY += 3.1;
+    }
+    if (doc.verifyCode) {
+      const label = 'DOCUMENT ID';
+      const code = plain(doc.verifyCode);
+      font('bold', 4.0);
+      const labelWidth = pdf.getTextWidth(label);
+      font('bold', 4.8);
+      const codeWidth = pdf.getTextWidth(code);
+      pdf.text(label, RIGHT - 3 - codeWidth - 1.2, contactY, { align: 'right' });
+      pdf.text(code, RIGHT - 3, contactY, { align: 'right' });
+      contactY += 0.1;
+      void labelWidth;
+    }
+    font('bold', 5.8);
+    pdf.text(`Page ${p} of ${totalPages}`, RIGHT - 3, 285.8, { align: 'right' });
   }
 
   return pdf;
@@ -639,7 +663,7 @@ export async function sheetToPdf(
     host.style.position = 'fixed';
     host.style.left = '-10000px';
     host.style.top = '0';
-    host.style.width = '210mm';
+    host.style.width = `${A4_SHEET_WIDTH_MM}mm`;
     host.style.zIndex = '-1';
     host.style.pointerEvents = 'none';
     host.style.background = '#fff';
@@ -672,9 +696,10 @@ export async function sheetToPdf(
       const cssWidth = rect.width || sheet.scrollWidth || 794;
       const cssHeight = rect.height || sheet.scrollHeight || 1123;
 
-      // ~300 DPI at A4 width (210mm ≈ 794 CSS px) for a crisp page, then back
-      // off for very long invoices so the canvas cannot exhaust memory.
-      let pixelRatio = Math.min(3, Math.max(2, 2380 / Math.max(cssWidth, 1)));
+      // ~300 DPI at the A4 content width for a crisp page, then back off for
+      // very long invoices so the canvas cannot exhaust memory.
+      const targetWidthPx = (A4_SHEET_WIDTH_MM / 25.4) * 300;
+      let pixelRatio = Math.min(3, Math.max(2, targetWidthPx / Math.max(cssWidth, 1)));
       pixelRatio = Math.min(pixelRatio, Math.sqrt(28_000_000 / Math.max(cssWidth * cssHeight, 1)));
       pixelRatio = Math.max(1.5, pixelRatio);
       if (options.pixelRatio) pixelRatio = Math.max(1, Math.min(4, options.pixelRatio));
@@ -692,35 +717,35 @@ export async function sheetToPdf(
         'PDF capture timed out. Try again or use Print / PDF.'
       );
 
-      const mmPerPx = PAGE_W / canvas.width;
+      const contentWidthMm = A4_SHEET_WIDTH_MM;
+      const contentHeightMm = A4_PAGE_HEIGHT_MM - A4_PAGE_MARGIN_MM * 2;
+      const mmPerPx = contentWidthMm / canvas.width;
       const naturalHeightMm = canvas.height * mmPerPx;
 
       // One rendered `.a4-sheet` is exactly one PDF page. If a sheet is a few
-      // pixels taller than A4 (browser rounding or a dense spec block), scale
-      // the whole sheet down instead of slicing it. That guarantees the footer
-      // and totals can never be split onto a phantom second page.
+      // pixels taller than the content box, scale it down instead of slicing it.
       if (outputPages > 0) pdf.addPage();
-      if (naturalHeightMm <= 297.5) {
+      if (naturalHeightMm <= contentHeightMm + 0.5) {
         pdf.addImage(
           canvas.toDataURL('image/png'),
           'PNG',
-          0,
-          0,
-          PAGE_W,
+          A4_PAGE_MARGIN_MM,
+          A4_PAGE_MARGIN_MM,
+          contentWidthMm,
           naturalHeightMm,
           undefined,
           'FAST'
         );
       } else {
-        const scale = 297 / naturalHeightMm;
-        const widthMm = PAGE_W * scale;
+        const scale = contentHeightMm / naturalHeightMm;
+        const widthMm = contentWidthMm * scale;
         pdf.addImage(
           canvas.toDataURL('image/png'),
           'PNG',
-          (PAGE_W - widthMm) / 2,
-          0,
+          A4_PAGE_MARGIN_MM + (contentWidthMm - widthMm) / 2,
+          A4_PAGE_MARGIN_MM,
           widthMm,
-          297,
+          contentHeightMm,
           undefined,
           'FAST'
         );

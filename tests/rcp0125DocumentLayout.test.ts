@@ -52,13 +52,20 @@ describe('RCP-0125 document edge containment', () => {
     expect(documentCss).toMatch(/\.a4-tagline,[\s\S]*?overflow-wrap: anywhere/s);
     expect(documentCss).toContain('.a4-stamp {');
     expect(documentCss).toContain('max-width: calc(100% - 32mm);');
-    expect(documentCss).toContain('@page { size: A4; margin: 0; }');
+    expect(documentCss).toContain('@page { size: A4 portrait; margin: 8mm; }');
   });
 
   it('keeps footer address and contact columns from colliding', () => {
-    expect(documentCss).toMatch(/\.a4-band-address \{[^}]*width: 34mm/s);
-    expect(documentCss).toMatch(/\.a4-band-contact \{[^}]*right: 4mm[^}]*width: 28mm/s);
-    expect(documentCss).toMatch(/\.a4-band-col \{[^}]*white-space: normal/s);
+    expect(documentCss).toContain('.a4-band-grid {');
+    expect(documentCss).toContain('grid-template-columns: minmax(0, 1.5fr) .3mm minmax(0, .5fr);');
+    expect(documentCss).toMatch(/\.a4-band-col \{[^}]*overflow-wrap: anywhere/s);
+    expect(documentCss).toMatch(/\.a4-band-doc-id[\s\S]*?overflow-wrap: anywhere/s);
+    expect(documentCss).toMatch(/\.a4-band-address \{[\s\S]*?text-align: right/s);
+    expect(documentCss).toMatch(/\.a4-band-doc-id \{[\s\S]*?width: auto/s);
+    expect(documentCss).toMatch(/\.a4-band-doc-id \{[\s\S]*?white-space: nowrap/s);
+    expect(documentCss).toMatch(/\.a4-band-doc-id-code \{[\s\S]*?white-space: nowrap/s);
+    expect(documentSheet).toContain('className="a4-band-doc-id-code"');
+    expect(documentSheet).not.toContain('preyone.com/verify');
   });
 
   it('wraps the invoice tagline in the explicit vector fallback', () => {

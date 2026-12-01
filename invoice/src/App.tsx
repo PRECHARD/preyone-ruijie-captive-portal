@@ -106,6 +106,7 @@ function dateOnlyLocal(d: Date): string {
 }
 
 function typeLabel(types: DocType[], type: string): string {
+  if (type === 'sale') return 'POS Receipt';
   return types.find((t) => t.type === type)?.label ?? type.replace(/_/g, ' ');
 }
 
@@ -150,6 +151,11 @@ function errorText(err: unknown): string {
 function StatusBadge({ status }: { status: string }) {
   const key = ['paid', 'unpaid', 'partial', 'draft', 'sent', 'void'].includes(status) ? status : 'sent';
   return <span className={`badge ${key}`}>{status}</span>;
+}
+
+function ChannelBadge({ channel, docType }: { channel?: string | null; docType: string }) {
+  if (channel !== 'till' && docType !== 'sale') return null;
+  return <span className="badge sent pos-origin-badge">POS Receipt</span>;
 }
 
 /* ────────────────────────────── auth ────────────────────────────────── */
@@ -2254,6 +2260,7 @@ function DocumentDrawer({
                 'Loading…'
               )}{' '}
               {doc && <StatusBadge status={doc.status} />}
+              {doc && <ChannelBadge channel={doc.channel} docType={doc.doc_type} />}
             </h2>
             <p className="sheet-sub">
               {doc ? `${typeLabel(types, doc.doc_type)} · ${dateLabel(doc.issue_date)}` : ''}
@@ -3339,7 +3346,8 @@ function SettingsPanel({
                 <input
                   className="input"
                   value={receipt.brandName || ''}
-                  onChange={(e) => setReceipt({ ...receipt, brandName: e.target.value })}
+                  maxLength={160}
+                  onChange={(e) => setReceipt({ ...receipt, brandName: e.target.value.slice(0, 160) })}
                   placeholder={catalog.company.name}
                 />
               </label>
@@ -3348,7 +3356,8 @@ function SettingsPanel({
                 <input
                   className="input"
                   value={receipt.tagline || ''}
-                  onChange={(e) => setReceipt({ ...receipt, tagline: e.target.value })}
+                  maxLength={240}
+                  onChange={(e) => setReceipt({ ...receipt, tagline: e.target.value.slice(0, 240) })}
                   placeholder={catalog.company.tagline || 'Connecting People. Powering Business.'}
                 />
               </label>
@@ -3637,6 +3646,7 @@ export default function App() {
   const [aging, setAging] = useState<ArAging | null>(null);
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [channelFilter, setChannelFilter] = useState<'all' | 'till' | 'office' | 'online'>('all');
   const [query, setQuery] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerType, setComposerType] = useState<string | undefined>(undefined);
@@ -3745,6 +3755,7 @@ export default function App() {
       const params = new URLSearchParams();
       if (typeFilter !== 'all') params.set('type', typeFilter);
       if (statusFilter !== 'all') params.set('status', statusFilter);
+      if (channelFilter !== 'all') params.set('channel', channelFilter);
       if (query.trim()) params.set('q', query.trim());
       params.set('limit', '200');
       setDocs(await api.get<PosDocument[]>(`/api/pos/documents?${params.toString()}`));
@@ -3753,7 +3764,7 @@ export default function App() {
     } finally {
       setDocsLoading(false);
     }
-  }, [typeFilter, statusFilter, query]);
+  }, [channelFilter, query, statusFilter, typeFilter]);
 
   const loadAging = useCallback(async () => {
     try {
@@ -3953,20 +3964,30 @@ export default function App() {
         view={view}
         typeFilter={typeFilter}
         statusFilter={statusFilter}
+        channelFilter={channelFilter}
         types={types}
         onView={navigate}
         onAllDocuments={() => {
           navigate('documents');
           setTypeFilter('all');
           setStatusFilter('all');
+          setChannelFilter('all');
         }}
         onType={(type) => {
           navigate('documents');
           setTypeFilter((prev) => (prev === type ? 'all' : type));
+          setChannelFilter('all');
         }}
         onStatus={(status) => {
           navigate('documents');
           setStatusFilter((prev) => (prev === status ? 'all' : status));
+          setChannelFilter('all');
+        }}
+        onPosReceipts={() => {
+          navigate('documents');
+          setTypeFilter('all');
+          setStatusFilter('all');
+          setChannelFilter('till');
         }}
         onNewDocument={() => openComposer()}
       />
@@ -4070,13 +4091,15 @@ export default function App() {
           <div className="card panel">
             <div className="panel-head">
               <div className="panel-title">
-                {typeFilter !== 'all'
-                  ? typeLabel(types, typeFilter)
-                  : statusFilter === 'unpaid'
-                    ? 'Outstanding documents'
-                    : statusFilter === 'paid'
-                      ? 'Paid documents'
-                      : 'All documents'}
+                {channelFilter === 'till'
+                  ? 'POS receipts'
+                  : typeFilter !== 'all'
+                    ? typeLabel(types, typeFilter)
+                    : statusFilter === 'unpaid'
+                      ? 'Outstanding documents'
+                      : statusFilter === 'paid'
+                        ? 'Paid documents'
+                        : 'All documents'}
               </div>
               <div className="panel-tools">
                 <input
@@ -4099,6 +4122,16 @@ export default function App() {
                       {t.label}
                     </option>
                   ))}
+                </select>
+                <select
+                  className="select"
+                  value={channelFilter}
+                  onChange={(e) => setChannelFilter(e.target.value as 'all' | 'till' | 'office' | 'online')}
+                >
+                  <option value="all">All sources</option>
+                  <option value="till">POS receipts</option>
+                  <option value="office">Office documents</option>
+                  <option value="online">Online</option>
                 </select>
               </div>
             </div>
@@ -4140,7 +4173,12 @@ export default function App() {
                         }}
                       >
                         <td className="mono">{d.doc_number}</td>
-                        <td>{typeLabel(types, d.doc_type)}</td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <span>{typeLabel(types, d.doc_type)}</span>
+                            <ChannelBadge channel={d.channel} docType={d.doc_type} />
+                          </div>
+                        </td>
                         <td>{d.customer_name || 'Walk-in'}</td>
                         <td>{dateLabel(d.issue_date)}</td>
                         <td>{dateLabel(d.due_date)}</td>
