@@ -1545,8 +1545,12 @@ export async function sendPortalSignupConfirmation(
 }
 
 // Starlink portal: any branded template (customer or admin recipient)
-export async function sendStarlinkEmail(to: string, tpl: { subject: string; html: string; text: string }): Promise<boolean> {
-  return sendMail(to, tpl.subject, tpl.html, 'Preyone Starlink', undefined, undefined, undefined, tpl.text);
+export async function sendStarlinkEmail(
+  to: string,
+  tpl: { subject: string; html: string; text: string },
+  attachments?: Array<{ filename: string; content: Buffer; cid?: string }>
+): Promise<boolean> {
+  return sendMail(to, tpl.subject, tpl.html, 'Preyone Starlink', undefined, attachments, undefined, tpl.text);
 }
 
 // Starlink portal: welcome + email verification (branded template in starlinkEmailTemplates.ts)

@@ -14,6 +14,7 @@ import {
   markStarlinkNotificationEmailSent,
 } from '../db/starlink';
 import { buildPaymentReceiptEmail } from './starlinkEmailTemplates';
+import { buildStarlinkInvoicePdf } from './starlinkInvoicePdf';
 import { sendStarlinkEmail } from './notificationService';
 
 const ACTION_LABELS: Record<string, string> = {
@@ -23,6 +24,7 @@ const ACTION_LABELS: Record<string, string> = {
   plan_change: 'Plan change',
   plan_renewal: 'Plan renewal',
   auto_topup: 'Automatic data top-up',
+  service: 'Service payment',
 };
 
 function numberOrNull(value: unknown): number | null {
@@ -41,22 +43,51 @@ export async function dispatchStarlinkPaymentReceipt(eventKey: string): Promise<
 
     const meta = (claimed.meta ?? {}) as Record<string, unknown>;
     const kind = String(meta.kind ?? '');
+    const kitSerial = meta.kitSerial ? String(meta.kitSerial) : null;
+    const kitNickname = meta.kitNickname ? String(meta.kitNickname) : null;
+    const invoiceNumber = String(meta.invoiceNumber ?? '');
+    const amount = Number(meta.amount ?? 0);
+    const currency = String(meta.currency ?? 'USD');
+    const providerReference = String(meta.providerReference ?? '');
+    const issuedAt = meta.issuedAt ? String(meta.issuedAt) : claimed.created_at;
+    const paidAt = meta.paidAt ? String(meta.paidAt) : claimed.created_at;
+    const kitLabel = [kitNickname, kitSerial].map((v) => String(v || '').trim()).filter(Boolean).join(' · ') || null;
+
     const template = buildPaymentReceiptEmail({
       fullName: claimed.customer_full_name,
       email: claimed.customer_email,
-      invoiceNumber: String(meta.invoiceNumber ?? ''),
-      providerReference: String(meta.providerReference ?? ''),
+      invoiceNumber,
+      providerReference,
       action: ACTION_LABELS[kind] ?? 'Starlink payment',
-      amount: Number(meta.amount ?? 0),
-      currency: String(meta.currency ?? 'USD'),
-      kitSerial: meta.kitSerial ? String(meta.kitSerial) : null,
-      kitNickname: meta.kitNickname ? String(meta.kitNickname) : null,
+      amount,
+      currency,
+      kitSerial,
+      kitNickname,
       walletBalance: numberOrNull(meta.walletBalance),
       dataBalance: numberOrNull(meta.dataBalance),
       invoiceUrl: claimed.link_url ?? undefined,
     });
 
-    const sent = await sendStarlinkEmail(claimed.customer_email, template);
+    const pdf = buildStarlinkInvoicePdf({
+      invoiceNumber,
+      issuedAt,
+      paidAt,
+      status: 'PAID',
+      customerName: claimed.customer_full_name,
+      customerEmail: claimed.customer_email,
+      customerPhone: claimed.customer_phone,
+      description: String(meta.description ?? ACTION_LABELS[kind] ?? 'Starlink payment'),
+      kind,
+      amount,
+      currency,
+      paymentMethod: String(meta.paymentMethod ?? 'Preyone Payment'),
+      reference: providerReference,
+      kitLabel,
+    });
+
+    const sent = await sendStarlinkEmail(claimed.customer_email, template, [
+      { filename: `${invoiceNumber || 'starlink-invoice'}.pdf`, content: pdf },
+    ]);
     if (sent) {
       await markStarlinkNotificationEmailSent(eventKey);
     } else {

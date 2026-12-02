@@ -123,6 +123,9 @@ const KIND_LABELS: Record<string, string> = {
   wallet_topup: 'Wallet top-up',
   data_topup: 'Data top-up',
   kit_purchase: 'Kit purchase',
+  plan_change: 'Package change',
+  plan_renewal: 'Package renewal',
+  auto_topup: 'Auto top-up',
   service: 'Service',
 };
 
@@ -225,6 +228,47 @@ function Notice({ kind, text }: { kind: 'ok' | 'err'; text: string }) {
   return (
     <div className={`sla-alert sla-alert--${kind}`} role={kind === 'err' ? 'alert' : 'status'}>
       {text}
+    </div>
+  );
+}
+
+/**
+ * Re-send the receipt (with the invoice PDF attached) for an already-paid
+ * invoice. Used to recover payments recorded before receipt PDFs existed.
+ */
+function ResendReceiptButton({ invoice }: { invoice: Invoice }) {
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState('');
+
+  if (invoice.status !== 'PAID') return <span className="sla-muted">—</span>;
+
+  const send = async () => {
+    setBusy(true);
+    setError('');
+    setSent(false);
+    try {
+      await api.post(`/starlink/invoices/${invoice.id}/resend-receipt`);
+      setSent(true);
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <button
+        type="button"
+        className="sla-btn sla-btn--ghost sla-btn--small"
+        onClick={send}
+        disabled={busy}
+        title="Email the paid invoice with its PDF to the customer"
+      >
+        {busy ? 'Sending…' : sent ? 'Sent' : 'Email PDF'}
+      </button>
+      {error && <div className="sla-muted sla-small" style={{ color: '#e5484d' }}>{error}</div>}
     </div>
   );
 }
@@ -677,6 +721,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string; onClose: 
                 { key: 'amount', label: 'Amount', render: (r) => usd(r.amount) },
                 { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
                 { key: 'createdAt', label: 'Date', render: (r) => fmtDay(r.createdAt) },
+                { key: 'receipt', label: 'Receipt', render: (r) => <ResendReceiptButton invoice={r} /> },
               ]}
               data={c.invoices}
               emptyMessage="No invoices yet."
@@ -941,6 +986,7 @@ function TransactionsTab() {
               { key: 'amount', label: 'Amount', width: '110px', render: (r) => usd(r.amount) },
               { key: 'status', label: 'Status', width: '100px', render: (r) => <StatusBadge status={r.status} /> },
               { key: 'paymentReference', label: 'Payment ref', width: '160px', render: (r) => <span className="sla-mono sla-small">{r.paymentReference || '—'}</span> },
+              { key: 'receipt', label: 'Receipt', width: '120px', render: (r) => <ResendReceiptButton invoice={r} /> },
             ]}
             data={rows}
             emptyMessage="No Starlink transactions match these filters."

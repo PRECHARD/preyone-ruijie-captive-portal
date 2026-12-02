@@ -1456,7 +1456,7 @@ export async function applyStarlinkPayment(
     throw new Error('Starlink payment intent has no invoice attached');
   }
   const { rows } = await client.query(
-    `SELECT id, customer_id, invoice_number, amount, currency, kind, status, meta
+    `SELECT id, customer_id, invoice_number, amount, currency, description, kind, status, meta, issued_date
        FROM starlink_invoices WHERE id = $1 FOR UPDATE`,
     [intent.target_id]
   );
@@ -1552,7 +1552,11 @@ export async function applyStarlinkPayment(
     kind: inv.kind,
     amount: Number(inv.amount),
     currency: String(inv.currency || 'USD'),
+    description: String(inv.description || ''),
+    paymentMethod: String(meta.payment_method || (meta.manual ? 'Manual payment' : 'Preyone Payment')),
     providerReference: intent.provider_reference || reference,
+    issuedAt: inv.issued_date ? String(inv.issued_date) : new Date().toISOString(),
+    paidAt: new Date().toISOString(),
     walletBalance: Number(customer.wallet_balance ?? 0),
     dataBalance: kitRow ? Number(kitRow.data_credit_gb ?? 0) : null,
     kitSerial: kitRow?.kit_number ?? kitNumber ?? null,
@@ -1575,7 +1579,7 @@ export async function applyStarlinkPayment(
       receiptEventKey,
       `Payment received · ${inv.invoice_number}`,
       `Your payment of $${Number(inv.amount).toFixed(2)} for ${starlinkActionLabel(inv.kind)} was confirmed.`,
-      `${portalBase}/starlink/portal`,
+      `${portalBase}/starlink/portal?tab=billing`,
       JSON.stringify(noticeMeta),
     ]
   );
@@ -1601,13 +1605,14 @@ export async function applyStarlinkPayment(
 export interface StarlinkReceiptNotification extends StarlinkNotification {
   customer_email: string;
   customer_full_name: string;
+  customer_phone: string;
 }
 
 const RECEIPT_NOTIFICATION_SELECT = `
   SELECT n.id, n.customer_id, n.category, n.event_key, n.title, n.body,
          n.link_url, n.meta, n.is_read, n.visible_in_portal,
          n.email_status, n.email_sent_at, n.created_at,
-         c.email AS customer_email, c.full_name AS customer_full_name
+         c.email AS customer_email, c.full_name AS customer_full_name, c.phone AS customer_phone
     FROM starlink_notifications n
     JOIN starlink_customers c ON c.id = n.customer_id`;
 

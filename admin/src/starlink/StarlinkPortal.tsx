@@ -49,11 +49,23 @@ const FAQS = [
   { q: 'Which payment methods are supported?', a: 'EcoCash, InnBucks and Omari through Preyone Payment. All portal prices and balances are shown in USD.' },
 ];
 
+const initialTab = (): SlTab => {
+  try {
+    const requested =
+      new URLSearchParams(window.location.search).get('tab') ??
+      window.location.hash.replace(/^#/, '');
+    const match = SL_TABS.find((t) => t.toLowerCase() === String(requested || '').toLowerCase());
+    return match ?? 'Home';
+  } catch {
+    return 'Home';
+  }
+};
+
 export default function StarlinkPortal({ onSignOut }: { onSignOut: () => void }) {
   const [data, setData] = useState<SlDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [tab, setTab] = useState<SlTab>('Home');
+  const [tab, setTab] = useState<SlTab>(initialTab);
   const [plans, setPlans] = useState<SlPlan[]>([]);
 
   useEffect(() => {
@@ -285,12 +297,16 @@ export default function StarlinkPortal({ onSignOut }: { onSignOut: () => void })
   useEffect(() => {
     if (customerId) loadApplications();
   }, [customerId, loadApplications]);
-  const visibleTabs = useMemo(
+  const visibleTabs = useMemo<readonly SlTab[]>(
     () => role === 'viewer'
       ? SL_TABS.filter((t) => t === 'Home' || t === 'Support' || t === 'FAQs')
       : SL_TABS,
     [role]
   );
+  // A receipt link can deep-link ?tab=billing. Viewers still cannot open it.
+  useEffect(() => {
+    if (!visibleTabs.includes(tab)) setTab('Home');
+  }, [visibleTabs, tab]);
   const kits: SlKit[] = useMemo(() => data?.kits ?? [], [data]);
   const invoices: SlInvoice[] = useMemo(() => data?.invoices ?? [], [data]);
   const pendingIntents = data?.pendingIntents ?? [];

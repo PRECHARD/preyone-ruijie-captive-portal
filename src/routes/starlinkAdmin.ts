@@ -3,6 +3,9 @@ import { pool } from '../db/pool';
 import { requireAdminAuth, requireRole } from '../middleware/adminAuth';
 import { getPlanCapacity, createStarlinkInvoice, applyStarlinkPayment } from '../db/starlink';
 import { dispatchStarlinkPaymentReceipt } from '../services/starlinkPaymentNotices';
+import { buildPaymentReceiptEmail, starlinkBaseUrl } from '../services/starlinkEmailTemplates';
+import { buildStarlinkInvoicePdf } from '../services/starlinkInvoicePdf';
+import { sendStarlinkEmail } from '../services/notificationService';
 import { recordAuditLog } from './adminAuth';
 import { STARLINK_PLANS, getStarlinkPlan } from '../plans/starlinkPlans';
 import {
@@ -29,10 +32,20 @@ starlinkAdminRouter.use(requireRole('Manager', 'CEO'));
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const INVOICE_KINDS = ['wallet_topup', 'data_topup', 'kit_purchase', 'service', 'auto_topup'];
+const INVOICE_KINDS = ['wallet_topup', 'data_topup', 'kit_purchase', 'service', 'auto_topup', 'plan_change', 'plan_renewal'];
 const INVOICE_STATUSES = ['PENDING', 'PAID', 'FAILED'];
 const KIT_STATUSES = ['active', 'paused'];
 const MAX_CAPACITY = 100000;
+
+const ACTION_LABELS: Record<string, string> = {
+  wallet_topup: 'Wallet top-up',
+  data_topup: 'Data top-up',
+  kit_purchase: 'Starlink kit purchase',
+  plan_change: 'Plan change',
+  plan_renewal: 'Plan renewal',
+  auto_topup: 'Automatic data top-up',
+  service: 'Service payment',
+};
 
 function actorName(req: Request): string {
   const actor = req.adminUser;
@@ -244,6 +257,7 @@ starlinkAdminRouter.post('/customers/:id/manual-payment', async (req: Request, r
     let description = descriptionInput;
 
     const client = await pool.connect();
+    let committed = false;
     try {
       await client.query('BEGIN');
 
@@ -312,19 +326,26 @@ starlinkAdminRouter.post('/customers/:id/manual-payment', async (req: Request, r
       );
 
       await client.query('COMMIT');
+      committed = true;
 
       if (!settlement.alreadyPaid && settlement.receiptEventKey) {
         void dispatchStarlinkPaymentReceipt(settlement.receiptEventKey);
       }
 
-      await recordAuditLog(
-        req.adminUser!.id,
-        req.adminUser!.fullName,
-        'starlink_manual_payment',
-        'starlink_invoice',
-        invoice.id,
-        `Recorded ${amount.toFixed(2)} USD ${kind} for ${customer.email} via ${paymentMethod} (${manualRef})`
-      );
+      // The payment is already committed; an audit-log hiccup must never make
+      // the console report a failure and tempt a duplicate recording.
+      try {
+        await recordAuditLog(
+          req.adminUser!.id,
+          req.adminUser!.fullName,
+          'starlink_manual_payment',
+          'starlink_invoice',
+          invoice.id,
+          `Recorded ${amount.toFixed(2)} USD ${kind} for ${customer.email} via ${paymentMethod} (${manualRef})`
+        );
+      } catch (auditErr) {
+        console.error('[starlink] manual payment audit log failed:', auditErr);
+      }
 
       res.status(201).json({
         ok: true,
@@ -337,7 +358,9 @@ starlinkAdminRouter.post('/customers/:id/manual-payment', async (req: Request, r
         paymentReference: manualRef,
       });
     } catch (err) {
-      await client.query('ROLLBACK');
+      if (!committed) {
+        await client.query('ROLLBACK').catch(() => undefined);
+      }
       const message = err instanceof Error ? err.message : 'Could not record payment';
       res.status(400).json({ error: message });
     } finally {
@@ -345,6 +368,102 @@ starlinkAdminRouter.post('/customers/:id/manual-payment', async (req: Request, r
     }
   } catch (err) {
     sendError(res, 'manual payment', err);
+  }
+});
+
+starlinkAdminRouter.post('/invoices/:id/resend-receipt', async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id;
+    if (!UUID_RE.test(id)) { res.status(404).json({ error: 'Invoice not found' }); return; }
+
+    const { rows } = await pool.query(
+      `SELECT i.id, i.invoice_number, i.amount, i.currency, i.description, i.kind, i.status,
+              i.pese_reference, i.meta, i.issued_date, i.paid_at, i.created_at,
+              c.full_name, c.email, c.phone, c.wallet_balance
+         FROM starlink_invoices i
+         JOIN starlink_customers c ON c.id = i.customer_id
+        WHERE i.id = $1`,
+      [id]
+    );
+    const inv = rows[0];
+    if (!inv) { res.status(404).json({ error: 'Invoice not found' }); return; }
+    if (String(inv.status) !== 'PAID') {
+      res.status(400).json({ error: 'Only a paid invoice can be emailed as a receipt' });
+      return;
+    }
+
+    const meta = (inv.meta ?? {}) as Record<string, unknown>;
+    const kind = String(inv.kind || 'service');
+    const amount = Number(inv.amount ?? 0);
+    const currency = String(inv.currency || 'USD');
+    const base = starlinkBaseUrl();
+    const kitLabel = [meta.kitNickname, meta.kit_number].map((v) => String(v || '').trim()).filter(Boolean).join(' · ') || null;
+
+    const template = buildPaymentReceiptEmail({
+      fullName: String(inv.full_name),
+      email: String(inv.email),
+      invoiceNumber: String(inv.invoice_number),
+      providerReference: String(inv.pese_reference || ''),
+      action: ACTION_LABELS[kind] ?? 'Starlink payment',
+      amount,
+      currency,
+      kitSerial: meta.kit_number ? String(meta.kit_number) : null,
+      kitNickname: meta.kitNickname ? String(meta.kitNickname) : null,
+      walletBalance: Number(inv.wallet_balance ?? 0),
+      dataBalance: null,
+      invoiceUrl: `${base}/starlink/portal?tab=billing`,
+    });
+
+    const pdf = buildStarlinkInvoicePdf({
+      invoiceNumber: String(inv.invoice_number),
+      issuedAt: String(inv.issued_date || inv.created_at),
+      paidAt: inv.paid_at ? String(inv.paid_at) : String(inv.created_at),
+      status: 'PAID',
+      customerName: String(inv.full_name),
+      customerEmail: String(inv.email),
+      customerPhone: inv.phone ? String(inv.phone) : null,
+      description: String(inv.description || ACTION_LABELS[kind] || 'Starlink payment'),
+      kind,
+      amount,
+      currency,
+      paymentMethod: String(meta.payment_method || 'Preyone Payment'),
+      reference: String(inv.pese_reference || ''),
+      kitLabel,
+    });
+
+    const sent = await sendStarlinkEmail(inv.email, template, [
+      { filename: `${inv.invoice_number}.pdf`, content: pdf },
+    ]);
+    if (!sent) {
+      res.status(502).json({ error: 'The email service did not accept the receipt. Please try again.' });
+      return;
+    }
+
+    // A historical manual payment may predate the notification row. When one
+    // exists, mark it SENT so the customer feed and audit trail agree.
+    await pool.query(
+      `UPDATE starlink_notifications
+          SET email_status = 'SENT', email_sent_at = NOW(), email_error = NULL
+        WHERE event_key = $1`,
+      [`starlink-payment:${inv.id}`]
+    );
+
+    try {
+      await recordAuditLog(
+        req.adminUser!.id,
+        req.adminUser!.fullName,
+        'starlink_receipt_resend',
+        'starlink_invoice',
+        String(inv.id),
+        `Emailed receipt with PDF for ${inv.invoice_number} to ${inv.email}`
+      );
+    } catch (auditErr) {
+      console.error('[starlink] receipt resend audit log failed:', auditErr);
+    }
+
+    res.json({ ok: true, invoiceNumber: inv.invoice_number, email: inv.email });
+  } catch (err) {
+    sendError(res, 'resend receipt', err);
   }
 });
 

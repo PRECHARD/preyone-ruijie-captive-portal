@@ -14,6 +14,7 @@ import {
   markStarlinkNotificationEmailSent,
 } from '../db/starlink';
 import { buildAutoTopupEmail, buildUsageAlertEmail } from './starlinkEmailTemplates';
+import { buildStarlinkInvoicePdf } from './starlinkInvoicePdf';
 import { sendStarlinkEmail } from './notificationService';
 
 function str(value: unknown, fallback = ''): string {
@@ -64,7 +65,32 @@ export async function dispatchStarlinkQueuedNotice(eventKey: string): Promise<vo
           invoiceUrl: claimed.link_url ?? undefined,
         });
 
-    const sent = await sendStarlinkEmail(email, template);
+    const sent = await sendStarlinkEmail(
+      email,
+      template,
+      queued.category === 'AUTO_TOPUP'
+        ? [{
+            filename: `${str(meta.invoiceNumber) || 'starlink-invoice'}.pdf`,
+            content: buildStarlinkInvoicePdf({
+              invoiceNumber: str(meta.invoiceNumber),
+              issuedAt: claimed.created_at,
+              paidAt: claimed.created_at,
+              status: 'PAID',
+              customerName: name,
+              customerEmail: email,
+              customerPhone: claimed.customer_phone,
+              description: `Automatic Starlink ${num(meta.gb).toFixed(2)}GB Top-Up`,
+              kind: 'auto_topup',
+              amount: num(meta.amount),
+              currency: 'USD',
+              paymentMethod: 'Starlink wallet',
+              reference: 'wallet-auto-topup',
+              kitLabel: [meta.kitNickname ? str(meta.kitNickname) : '', meta.kitSerial ? str(meta.kitSerial) : '']
+                .filter(Boolean).join(' · ') || null,
+            }),
+          }]
+        : undefined
+    );
     if (sent) {
       await markStarlinkNotificationEmailSent(eventKey);
     } else {
