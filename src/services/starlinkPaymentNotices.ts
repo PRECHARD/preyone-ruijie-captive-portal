@@ -51,7 +51,7 @@ export async function dispatchStarlinkPaymentReceipt(eventKey: string): Promise<
     const providerReference = String(meta.providerReference ?? '');
     const issuedAt = meta.issuedAt ? String(meta.issuedAt) : claimed.created_at;
     const paidAt = meta.paidAt ? String(meta.paidAt) : claimed.created_at;
-    const kitLabel = [kitNickname, kitSerial].map((v) => String(v || '').trim()).filter(Boolean).join(' · ') || null;
+    const kitLabel = [kitNickname, kitSerial].map((v) => String(v || '').trim()).filter(Boolean).join(' - ') || null;
 
     const template = buildPaymentReceiptEmail({
       fullName: claimed.customer_full_name,

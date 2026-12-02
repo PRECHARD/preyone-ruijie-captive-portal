@@ -397,7 +397,7 @@ starlinkAdminRouter.post('/invoices/:id/resend-receipt', async (req: Request, re
     const amount = Number(inv.amount ?? 0);
     const currency = String(inv.currency || 'USD');
     const base = starlinkBaseUrl();
-    const kitLabel = [meta.kitNickname, meta.kit_number].map((v) => String(v || '').trim()).filter(Boolean).join(' · ') || null;
+    const kitLabel = [meta.kitNickname, meta.kit_number].map((v) => String(v || '').trim()).filter(Boolean).join(' - ') || null;
 
     const template = buildPaymentReceiptEmail({
       fullName: String(inv.full_name),

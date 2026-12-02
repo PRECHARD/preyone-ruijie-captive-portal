@@ -86,7 +86,7 @@ export async function dispatchStarlinkQueuedNotice(eventKey: string): Promise<vo
               paymentMethod: 'Starlink wallet',
               reference: 'wallet-auto-topup',
               kitLabel: [meta.kitNickname ? str(meta.kitNickname) : '', meta.kitSerial ? str(meta.kitSerial) : '']
-                .filter(Boolean).join(' · ') || null,
+                .filter(Boolean).join(' - ') || null,
             }),
           }]
         : undefined
