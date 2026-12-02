@@ -2,17 +2,23 @@
  * Server-side PDF for a Starlink customer invoice.
  *
  * The customer portal renders invoices with jsPDF in the browser, but payment
- * receipt emails must carry the document itself. This module mirrors that
- * layout using only the PDF base-14 fonts and one embedded JPEG, so the VPS
- * needs no headless browser or extra package.
+ * receipt emails must carry the document itself. This module reproduces that
+ * A4 document using only the PDF base-14 fonts and the portal's own transparent
+ * logo, so the VPS needs no headless browser or extra package.
+ *
+ * jsPDF coordinates start at the top-left, while a raw PDF content stream uses
+ * a bottom-left origin. Every drawing helper below therefore performs the Y
+ * flip, keeping the email attachment identical to the portal download.
  */
 
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 
 export interface StarlinkInvoicePdfInput {
   invoiceNumber: string;
   issuedAt: Date | string;
+  dueAt?: Date | string | null;
   paidAt?: Date | string | null;
   status: string;
   customerName: string;
@@ -29,26 +35,40 @@ export interface StarlinkInvoicePdfInput {
   notes?: string | null;
 }
 
+// Mirrors KIND_LABEL in admin/src/starlink/InvoicesView.tsx.
 const KIND_LABELS: Record<string, string> = {
-  wallet_topup: 'Wallet top-up',
-  data_topup: 'Data top-up',
-  kit_purchase: 'Starlink kit purchase',
-  plan_change: 'Plan change',
-  plan_renewal: 'Plan renewal',
-  auto_topup: 'Automatic data top-up',
-  service: 'Service payment',
+  wallet_topup: 'Wallet Top-Up',
+  data_topup: 'Data Top-Up',
+  kit_purchase: 'Kit Purchase',
+  plan_change: 'Package Change',
+  plan_renewal: 'Package Renewal',
+  auto_topup: 'Auto Top-Up',
+  service: 'Service',
 };
 
-function ascii(value: unknown): string {
+function kindLabel(kind: string): string {
+  return KIND_LABELS[kind] || String(kind || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+const PAGE_WIDTH = 595.28;
+const PAGE_HEIGHT = 841.89;
+
+/**
+ * Map Unicode punctuation to its WinAnsi byte (the base-14 fonts are encoded
+ * with /WinAnsiEncoding) and replace anything unrepresentable. This keeps the
+ * portal's "·" separators and curly quotes intact instead of showing "?".
+ */
+function toWinAnsi(value: unknown): string {
   return String(value ?? '')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201c\u201d]/g, '"')
     .replace(/[\u2013\u2014]/g, '-')
-    .replace(/[^\x20-\x7E]/g, '?');
+    .replace(/\u2026/g, '...')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
 }
 
 function esc(value: unknown): string {
-  return ascii(value).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  return toWinAnsi(value).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 }
 
 // Adobe core-14 Helvetica advance widths for ASCII 32..126.
@@ -73,73 +93,203 @@ const BOLD_WIDTHS = [
 function measure(value: unknown, size: number, font: 'F1' | 'F2'): number {
   const widths = font === 'F2' ? BOLD_WIDTHS : REGULAR_WIDTHS;
   let units = 0;
-  for (const char of ascii(value)) {
+  for (const char of toWinAnsi(value)) {
     const index = char.charCodeAt(0) - 32;
     units += index >= 0 && index < widths.length ? widths[index] : 556;
   }
   return (units * size) / 1000;
 }
 
-function wrap(value: unknown, maxWidth: number, size: number, font: 'F1' | 'F2'): string[] {
-  const words = ascii(value).trim().split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let line = '';
-
-  for (const word of words) {
-    const candidate = line ? `${line} ${word}` : word;
-    if (measure(candidate, size, font) <= maxWidth) {
-      line = candidate;
-      continue;
-    }
-    if (line) lines.push(line);
-    if (measure(word, size, font) <= maxWidth) {
-      line = word;
-      continue;
-    }
-    let chunk = '';
-    for (const char of word) {
-      if (chunk && measure(chunk + char, size, font) > maxWidth) {
-        lines.push(chunk);
-        chunk = '';
-      }
-      chunk += char;
-    }
-    line = chunk;
-  }
-  if (line) lines.push(line);
-  return lines.length ? lines : [''];
-}
-
 function date(value: Date | string | null | undefined): string {
   if (!value) return '-';
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return ascii(value);
-  return ascii(d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }));
+  if (Number.isNaN(d.getTime())) return toWinAnsi(value);
+  return toWinAnsi(d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }));
 }
 
 function money(amount: number, currency: string): string {
-  return ascii(`${currency || 'USD'} ${Number(amount || 0).toFixed(2)}`);
+  const value = Number.isFinite(Number(amount)) ? Number(amount) : 0;
+  const formatted = value.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const code = String(currency || 'USD').toUpperCase();
+  return toWinAnsi(code === 'USD' || !code ? `$${formatted}` : `${code} ${formatted}`);
 }
 
-function loadLogo(): Buffer | null {
+function rgb(r: number, g: number, b: number): string {
+  return `${(r / 255).toFixed(4)} ${(g / 255).toFixed(4)} ${(b / 255).toFixed(4)}`;
+}
+
+const COLOR = {
+  navy: rgb(13, 15, 24),
+  cyanStrip: rgb(0, 189, 211),
+  purple: rgb(168, 85, 247),
+  cyanText: rgb(0, 229, 255),
+  teal: rgb(0, 150, 173),
+  ink: rgb(15, 23, 42),
+  slate: rgb(100, 116, 139),
+  tableHead: rgb(71, 85, 105),
+  panel: rgb(241, 245, 249),
+  line: rgb(226, 232, 240),
+  strongLine: rgb(148, 163, 184),
+  headerSub: rgb(148, 163, 184),
+  white: rgb(255, 255, 255),
+};
+
+interface DecodedLogo {
+  width: number;
+  height: number;
+  rgb: Buffer;
+  alpha: Buffer;
+}
+
+let logoCache: DecodedLogo | null | undefined;
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/**
+ * Minimal PNG decoder for the portal's 8-bit RGBA invoice logo. It inflates
+ * the IDAT stream and reverses the per-row filters, yielding raw RGB plus an
+ * alpha plane that is embedded as a PDF soft mask. Results are cached because
+ * decoding a 1000×1380 image on every receipt would be wasteful.
+ */
+function decodePng(buffer: Buffer): { width: number; height: number; rgb: Buffer; alpha: Buffer } | null {
+  if (buffer.length < 33 || !buffer.subarray(0, 8).equals(PNG_SIGNATURE)) return null;
+
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  let interlace = 0;
+  const idat: Buffer[] = [];
+
+  while (offset + 12 <= buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString('ascii', offset + 4, offset + 8);
+    const data = buffer.subarray(offset + 8, offset + 8 + length);
+    if (type === 'IHDR' && data.length >= 13) {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colorType = data[9];
+      interlace = data[12];
+    } else if (type === 'IDAT') {
+      idat.push(data);
+    } else if (type === 'IEND') {
+      break;
+    }
+    offset += 12 + length;
+  }
+
+  if (!width || !height || bitDepth !== 8 || interlace !== 0 || (colorType !== 6 && colorType !== 2)) {
+    return null;
+  }
+
+  let raw: Buffer;
   try {
-    const file = path.join(__dirname, '..', '..', 'public', 'images', 'preyone-techy-voucher-invoice.jpg');
-    return fs.existsSync(file) ? fs.readFileSync(file) : null;
+    raw = zlib.inflateSync(Buffer.concat(idat));
   } catch {
     return null;
   }
+
+  const channels = colorType === 6 ? 4 : 3;
+  const stride = width * channels;
+  if (raw.length < height * (stride + 1)) return null;
+
+  const pixels = Buffer.alloc(stride * height);
+  let previous = Buffer.alloc(stride);
+
+  for (let row = 0; row < height; row++) {
+    const start = row * (stride + 1);
+    const filter = raw[start];
+    const line = raw.subarray(start + 1, start + 1 + stride);
+    const current = pixels.subarray(row * stride, (row + 1) * stride);
+
+    for (let i = 0; i < stride; i++) {
+      const left = i >= channels ? current[i - channels] : 0;
+      const up = previous[i];
+      const upLeft = i >= channels ? previous[i - channels] : 0;
+      let value = line[i];
+
+      switch (filter) {
+        case 0:
+          break;
+        case 1:
+          value = (value + left) & 0xff;
+          break;
+        case 2:
+          value = (value + up) & 0xff;
+          break;
+        case 3:
+          value = (value + ((left + up) >> 1)) & 0xff;
+          break;
+        case 4: {
+          const p = left + up - upLeft;
+          const pa = Math.abs(p - left);
+          const pb = Math.abs(p - up);
+          const pc = Math.abs(p - upLeft);
+          value = (value + (pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft)) & 0xff;
+          break;
+        }
+        default:
+          return null;
+      }
+      current[i] = value;
+    }
+
+    previous = current;
+  }
+
+  const rgbOut = Buffer.alloc(width * height * 3);
+  const alphaOut = colorType === 6 ? Buffer.alloc(width * height) : null;
+
+  for (let pixel = 0; pixel < width * height; pixel++) {
+    const source = pixel * channels;
+    rgbOut[pixel * 3] = pixels[source];
+    rgbOut[pixel * 3 + 1] = pixels[source + 1];
+    rgbOut[pixel * 3 + 2] = pixels[source + 2];
+    if (alphaOut) alphaOut[pixel] = pixels[source + 3];
+  }
+
+  return {
+    width,
+    height,
+    rgb: rgbOut,
+    alpha: alphaOut || Buffer.alloc(width * height, 0xff),
+  };
+}
+
+function loadLogo(): DecodedLogo | null {
+  if (logoCache !== undefined) return logoCache;
+  try {
+    // Same asset the portal's jsPDF invoice uses.
+    const candidates = [
+      path.join(__dirname, '..', '..', 'public', 'images', 'Invoicelogo-trim.png'),
+      path.join(process.cwd(), 'admin', 'public', 'images', 'Invoicelogo-trim.png'),
+      path.join(__dirname, '..', '..', 'admin', 'public', 'images', 'Invoicelogo-trim.png'),
+    ];
+    for (const file of candidates) {
+      if (!fs.existsSync(file)) continue;
+      const decoded = decodePng(fs.readFileSync(file));
+      if (decoded) {
+        logoCache = decoded;
+        return decoded;
+      }
+    }
+  } catch {
+    // A missing or malformed logo simply leaves the text-only header.
+  }
+  logoCache = null;
+  return null;
 }
 
 export function buildStarlinkInvoicePdf(input: StarlinkInvoicePdfInput): Buffer {
   const commands: string[] = [];
 
-  const NAVY = '0.0508 0.0588 0.0941';
-  const INK = '0.0588 0.0902 0.1647';
-  const MUTED = '0.3922 0.4549 0.5451';
-  const CYAN = '0 0.7412 0.8235';
-  const PURPLE = '0.6588 0.3333 0.9686';
-  const LINE = '0.8863 0.9098 0.9412';
-  const PANEL = '0.9451 0.9608 0.9765';
+  // Drawing helpers work in jsPDF's top-left space and flip Y into PDF space.
+  const flip = (y: number) => PAGE_HEIGHT - y;
 
   const text = (
     x: number,
@@ -147,8 +297,8 @@ export function buildStarlinkInvoicePdf(input: StarlinkInvoicePdfInput): Buffer 
     size: number,
     font: 'F1' | 'F2',
     value: unknown,
-    rgb = INK
-  ) => commands.push(`BT ${rgb} rg /${font} ${size} Tf 1 0 0 1 ${x} ${y} Tm (${esc(value)}) Tj ET`);
+    color = COLOR.ink
+  ) => commands.push(`BT ${color} rg /${font} ${size} Tf 1 0 0 1 ${x} ${flip(y)} Tm (${esc(value)}) Tj ET`);
 
   const rightText = (
     rightX: number,
@@ -156,146 +306,156 @@ export function buildStarlinkInvoicePdf(input: StarlinkInvoicePdfInput): Buffer 
     size: number,
     font: 'F1' | 'F2',
     value: unknown,
-    rgb = INK
-  ) => text(rightX - measure(value, size, font), y, size, font, value, rgb);
+    color = COLOR.ink
+  ) => text(rightX - measure(value, size, font), y, size, font, value, color);
 
-  const rect = (x: number, y: number, w: number, h: number, rgb: string) =>
-    commands.push(`${rgb} rg ${x} ${y} ${w} ${h} re f`);
+  // rect(x, y, w, h) uses the top-left corner and extends downwards, exactly
+  // like jsPDF's doc.rect.
+  const rect = (x: number, y: number, w: number, h: number, color: string) =>
+    commands.push(`${color} rg ${x} ${flip(y + h)} ${w} ${h} re f`);
 
-  const rule = (x1: number, y: number, x2: number, rgb = LINE, width = 0.7) =>
-    commands.push(`${rgb} RG ${width} w ${x1} ${y} m ${x2} ${y} l S`);
+  const rule = (x1: number, y: number, x2: number, color = COLOR.line, width = 0.7) =>
+    commands.push(`${color} RG ${width} w ${x1} ${flip(y)} m ${x2} ${flip(y)} l S`);
 
-  const lines = (
-    entries: string[],
-    x: number,
-    startY: number,
-    size: number,
-    font: 'F1' | 'F2',
-    rgb = INK,
-    gap = 13
-  ) => {
-    entries.forEach((entry, index) => text(x, startY - index * gap, size, font, entry, rgb));
-    return startY - entries.length * gap;
-  };
+  const width = PAGE_WIDTH;
+  const height = PAGE_HEIGHT;
 
-  const width = 595;
-
-  // ── Header ──────────────────────────────────────────────────────────
-  rect(0, 0, width, 86, NAVY);
-  rect(0, 86, width * 0.55, 3, CYAN);
-  rect(width * 0.55, 86, width * 0.45, 3, PURPLE);
+  // ── Header (mirrors pdfHeader in InvoicesView.tsx) ───────────────────
+  rect(0, 0, width, 86, COLOR.navy);
+  rect(0, 86, width, 3, COLOR.cyanStrip);
+  rect(width * 0.55, 86, width * 0.45, 3, COLOR.purple);
 
   const logo = loadLogo();
   let headerX = 40;
   if (logo) {
-    const logoH = 46;
-    const logoW = 82;
-    commands.push(`q ${logoW} 0 0 ${logoH} 40 20 cm /Im1 Do Q`);
-    headerX = 134;
+    const logoH = 52;
+    const logoW = (logoH * logo.width) / logo.height;
+    commands.push(`q ${logoW} 0 0 ${logoH} 40 ${flip(17 + logoH)} cm /Im1 Do Q`);
+    headerX = 40 + logoW + 14;
   }
 
-  text(headerX, 52, 19, 'F2', 'PREYONE ENTERPRISES', '1 1 1');
-  text(headerX, 37, 8.5, 'F1', 'STARLINK CUSTOMER PORTAL  -  starlink.preyone.com', CYAN);
-  text(headerX, 24, 8, 'F1', 'USD billing  -  Harare, Zimbabwe', '0.58 0.65 0.72');
+  text(headerX, 40, 21, 'F2', 'PREYONE ENTERPRISES', COLOR.white);
+  text(headerX, 56, 9, 'F1', 'STARLINK CUSTOMER PORTAL  \u00b7  starlink.preyone.com', COLOR.cyanText);
+  text(headerX, 70, 9, 'F1', 'USD billing \u00b7 Preyone Payment payment gateway', COLOR.headerSub);
 
-  rightText(width - 40, 52, 15, 'F2', 'INVOICE', '1 1 1');
-  rightText(width - 40, 38, 9, 'F1', input.invoiceNumber, '1 1 1');
-  rightText(width - 40, 25, 8, 'F1', date(input.issuedAt), '0.58 0.65 0.72');
+  rightText(width - 40, 40, 14, 'F2', 'INVOICE', COLOR.white);
+  rightText(width - 40, 56, 9, 'F1', input.invoiceNumber, COLOR.headerSub);
+  rightText(width - 40, 70, 9, 'F1', date(input.issuedAt), COLOR.headerSub);
 
   // ── Billed-to / metadata ────────────────────────────────────────────
-  let y = 120;
+  let y = 118;
 
-  text(40, y, 8.5, 'F2', 'BILLED TO', MUTED);
-  let billY = lines(wrap(input.customerName, 280, 12, 'F2'), 40, y - 18, 12, 'F2', INK, 14);
-  billY = lines(wrap(input.customerEmail, 280, 9, 'F1'), 40, billY - 4, 9, 'F1', MUTED, 12);
+  text(40, y + 6, 10, 'F1', 'Billed to', COLOR.ink);
+  text(40, y + 24, 12, 'F2', input.customerName, COLOR.ink);
+  text(40, y + 38, 9, 'F1', input.customerEmail, COLOR.slate);
   if (input.customerPhone) {
-    billY = lines(wrap(input.customerPhone, 280, 9, 'F1'), 40, billY - 2, 9, 'F1', MUTED, 12);
+    text(40, y + 50, 9, 'F1', input.customerPhone, COLOR.slate);
   }
 
-  const metaX = 390;
-  text(metaX, y, 8.5, 'F2', 'INVOICE DETAILS', MUTED);
-  text(metaX, y - 18, 9, 'F1', 'Status', MUTED);
-  rightText(width - 40, y - 18, 9.5, 'F2', input.status, input.status === 'PAID' ? CYAN : INK);
-  text(metaX, y - 34, 9, 'F1', 'Issued', MUTED);
-  rightText(width - 40, y - 34, 9, 'F1', date(input.issuedAt));
-  text(metaX, y - 50, 9, 'F1', 'Paid', MUTED);
-  rightText(width - 40, y - 50, 9, 'F1', input.paidAt ? date(input.paidAt) : 'On receipt');
-
-  y = Math.min(billY, y - 60) - 16;
+  const labelX = width - 190;
+  const valueX = width - 140;
+  text(labelX, y + 6, 10, 'F2', 'Status', COLOR.ink);
+  text(labelX, y + 30, 10, 'F2', 'Issued', COLOR.ink);
+  text(labelX, y + 54, 10, 'F2', 'Due', COLOR.ink);
+  text(valueX, y + 6, 10, 'F1', input.status, COLOR.ink);
+  text(valueX, y + 30, 10, 'F1', date(input.issuedAt), COLOR.ink);
+  text(valueX, y + 54, 10, 'F1', input.dueAt ? date(input.dueAt) : 'On receipt', COLOR.ink);
 
   // ── Line-item table ─────────────────────────────────────────────────
-  rect(40, y - 24, width - 80, 24, PANEL);
-  text(52, y - 15, 8.5, 'F2', 'DESCRIPTION', MUTED);
-  text(430, y - 15, 8.5, 'F2', 'QTY', MUTED);
-  rightText(width - 52, y - 15, 8.5, 'F2', 'AMOUNT', MUTED);
-  y -= 24;
+  y += 78;
+  rect(40, y, width - 80, 24, COLOR.panel);
+  text(52, y + 16, 9, 'F2', 'DESCRIPTION', COLOR.tableHead);
+  text(width - 210, y + 16, 9, 'F2', 'QTY', COLOR.tableHead);
+  rightText(width - 52, y + 16, 9, 'F2', 'AMOUNT', COLOR.tableHead);
 
-  const description = `${input.description || KIND_LABELS[input.kind] || 'Starlink payment'} (${KIND_LABELS[input.kind] || input.kind})`;
-  const descLines = wrap(description, 330, 10, 'F1');
-  const rowHeight = Math.max(28, 14 + descLines.length * 13);
-  lines(descLines, 52, y - 17, 10, 'F1', INK, 13);
-  text(430, y - 17, 10, 'F1', '1');
-  rightText(width - 52, y - 17, 10, 'F1', money(input.amount, input.currency));
-  y -= rowHeight;
-  rule(40, y, width - 40);
+  y += 24;
+  const description = `${input.description || kindLabel(input.kind)} (${kindLabel(input.kind)})`;
+  text(52, y + 18, 10, 'F1', description, COLOR.ink);
+  text(width - 210, y + 18, 10, 'F1', '1', COLOR.ink);
+  rightText(width - 52, y + 18, 10, 'F1', money(input.amount, input.currency), COLOR.ink);
+  rule(40, y + 30, width - 40);
 
   // ── Totals ──────────────────────────────────────────────────────────
-  y -= 20;
-  const totalsX = width - 220;
-  text(totalsX, y, 9.5, 'F1', 'Subtotal', MUTED);
-  rightText(width - 52, y, 9.5, 'F1', money(input.amount, input.currency));
-  y -= 16;
-  text(totalsX, y, 9.5, 'F1', 'Tax (0%)', MUTED);
-  rightText(width - 52, y, 9.5, 'F1', money(0, input.currency));
-  y -= 12;
-  rule(totalsX, y, width - 40, '0.58 0.65 0.72');
-  y -= 20;
-  text(totalsX, y, 12, 'F2', 'TOTAL', INK);
-  rightText(width - 52, y, 13, 'F2', money(input.amount, input.currency), CYAN);
+  y += 54;
+  const totalsX = width - 200;
+  text(totalsX, y, 10, 'F1', 'Subtotal', COLOR.slate);
+  rightText(width - 52, y, 10, 'F1', money(input.amount, input.currency), COLOR.slate);
+  text(totalsX, y + 18, 10, 'F1', 'Tax (0%)', COLOR.slate);
+  rightText(width - 52, y + 18, 10, 'F1', money(0, input.currency), COLOR.slate);
+  rule(totalsX, y + 28, width - 40, COLOR.strongLine);
+  text(totalsX, y + 48, 13, 'F2', 'TOTAL', COLOR.ink);
+  rightText(width - 52, y + 48, 13, 'F2', money(input.amount, input.currency), COLOR.teal);
 
   // ── Payment details ─────────────────────────────────────────────────
-  y -= 34;
-  rect(40, y - 54, width - 80, 62, PANEL);
-  text(52, y - 6, 8.5, 'F2', 'PAYMENT DETAILS', MUTED);
-  text(52, y - 23, 8.5, 'F1', 'Reference', MUTED);
-  rightText(width - 52, y - 23, 8.5, 'F2', input.reference || '-');
-  text(52, y - 40, 8.5, 'F1', 'Method', MUTED);
-  rightText(width - 52, y - 40, 8.5, 'F1', input.paymentMethod || 'Preyone Payment');
-  if (input.kitLabel) {
-    y -= 74;
-    text(52, y, 8.5, 'F1', 'Kit', MUTED);
-    rightText(width - 52, y, 8.5, 'F2', input.kitLabel);
+  y += 76;
+  if (input.reference) {
+    text(40, y, 9, 'F1', `Preyone Payment reference: ${input.reference}`, COLOR.slate);
+    y += 14;
   }
-
-  // PAID stamp, drawn before the footer text so it never covers a figure.
-  if (input.status === 'PAID') {
-    commands.push('q 0.9618 0.2758 -0.2758 0.9618 420 280 cm');
-    commands.push('0.98 0.86 0.86 rg -105 -14 210 28 re f');
-    commands.push('0.86 0.35 0.35 RG 1.1 w -105 -14 210 28 re S');
-    text(0, -13, 30, 'F2', 'PAID', '0.72 0.14 0.14');
-    commands.push('Q');
+  if (input.paidAt) {
+    text(40, y, 9, 'F1', `Paid on ${date(input.paidAt)}`, COLOR.slate);
+    y += 14;
   }
+  text(40, y, 9, 'F1', 'Settled through Preyone Payment (EcoCash \u00b7 InnBucks \u00b7 Omari) in USD.', COLOR.slate);
 
-  // ── Footer ──────────────────────────────────────────────────────────
-  rule(40, 76, width - 40);
-  text(40, 60, 8, 'F1', 'Preyone Enterprises (Pvt) Ltd  -  Harare, Zimbabwe  -  support@preyone.com  -  +263 771 327 202');
-  text(40, 46, 7.5, 'F1', 'Computer-generated Starlink invoice and proof of payment.', MUTED);
-  rightText(width - 40, 46, 7.5, 'F1', `Invoice ${input.invoiceNumber}`, MUTED);
+  // ── Footer (mirrors pdfFooter in InvoicesView.tsx) ──────────────────
+  rule(40, height - 46, width - 40);
+  text(40, height - 32, 8, 'F1', `Invoice ${input.invoiceNumber} \u00b7 Preyone Enterprises (Pvt) Ltd \u00b7 Generated by Starlink Portal`, COLOR.slate);
+  rightText(width - 40, height - 32, 8, 'F1', `Generated ${new Date().toLocaleString('en-GB')}`, COLOR.slate);
 
-  const stream = commands.join('\n');
-  const xobjects = logo ? ' /XObject << /Im1 7 0 R >>' : '';
-  const objects = [
+  // ── Assemble the PDF ────────────────────────────────────────────────
+  const stream = Buffer.from(commands.join('\n'), 'latin1');
+  const objects: Array<string | Buffer> = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /ProcSet [/PDF /Text /ImageC] /Resources << /Font << /F1 5 0 R /F2 6 0 R >>${xobjects} >> /Contents 4 0 R >>`,
-    `<< /Length ${Buffer.byteLength(stream, 'latin1')} >>\nstream\n${stream}\nendstream`,
+    '',
+    Buffer.concat([
+      Buffer.from(
+        `<< /Length ${stream.length} >>\nstream\n`,
+        'latin1'
+      ),
+      stream,
+      Buffer.from('\nendstream', 'latin1'),
+    ]),
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
   ];
+
   if (logo) {
+    const rgbData = zlib.deflateSync(logo.rgb);
+    const alphaData = zlib.deflateSync(logo.alpha);
+    objects[2] =
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH.toFixed(2)} ${PAGE_HEIGHT.toFixed(2)}] ` +
+      '/ProcSet [/PDF /Text /ImageC] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> ' +
+      '/XObject << /Im1 7 0 R >> >> /Contents 4 0 R >>';
     objects.push(
-      `<< /Type /XObject /Subtype /Image /Width 300 /Height 169 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${logo.length} >>\nstream\n`
+      Buffer.concat([
+        Buffer.from(
+          `<< /Type /XObject /Subtype /Image /Width ${logo.width} /Height ${logo.height} ` +
+            `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode ` +
+            `/SMask 8 0 R /Length ${rgbData.length} >>\nstream\n`,
+          'latin1'
+        ),
+        rgbData,
+        Buffer.from('\nendstream', 'latin1'),
+      ])
     );
+    objects.push(
+      Buffer.concat([
+        Buffer.from(
+          `<< /Type /XObject /Subtype /Image /Width ${logo.width} /Height ${logo.height} ` +
+            `/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode ` +
+            `/Length ${alphaData.length} >>\nstream\n`,
+          'latin1'
+        ),
+        alphaData,
+        Buffer.from('\nendstream', 'latin1'),
+      ])
+    );
+  } else {
+    objects[2] =
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH.toFixed(2)} ${PAGE_HEIGHT.toFixed(2)}] ` +
+      '/ProcSet [/PDF /Text] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>';
   }
 
   const chunks: Buffer[] = [];
@@ -310,19 +470,15 @@ export function buildStarlinkInvoicePdf(input: StarlinkInvoicePdfInput): Buffer 
 
   append('%PDF-1.4\n', false);
   objects.forEach((body, index) => {
-    if (index === 6 && logo) {
-      append('7 0 obj\n', true);
-      append(body, false);
-      append(logo, false);
-      append('\nendstream\nendobj\n', false);
-      return;
-    }
-    append(`${index + 1} 0 obj\n${body}\nendobj\n`, true);
+    append(`${index + 1} 0 obj\n`, true);
+    append(body, false);
+    append('\nendobj\n', false);
   });
 
   const xrefStart = length;
   append(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`, false);
   for (const offset of offsets) append(`${String(offset).padStart(10, '0')} 00000 n \n`, false);
   append(`trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`, false);
+
   return Buffer.concat(chunks);
 }
