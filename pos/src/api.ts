@@ -268,7 +268,7 @@ export function installSessionHeartbeat(): void {
     void fetch('/api/admin/auth/refresh', {
       method: 'POST',
       credentials: 'include',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     }).catch(() => undefined);
   };
 
