@@ -10,7 +10,7 @@ export interface ReceiptPdfOptions {
   date: string;
   customerName?: string;
   cashierName: string;
-  items: Array<{ description: string; details?: string[]; qty: number; price: number; lineTotal: number }>;
+  items: Array<{ description: string; details?: string[]; qty: number; price: number; lineTotal: number; trade_in_figure?: number }>;
   subtotal: number;
   discountPct: number;
   taxPct: number;
@@ -247,6 +247,15 @@ function drawReceipt(doc: jsPDF, opts: ReceiptPdfOptions, pw: number, m: number)
     setText(doc, C.muted);
     doc.text(`${Number(item.qty)} x ${money(item.price)}`, right, y + 2, { align: 'right' });
     y += 3.4;
+    const tradeIn = Math.abs(Number(item.trade_in_figure) || 0);
+    if (tradeIn > 0) {
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(6);
+      setText(doc, C.muted);
+      doc.text('Trade-in allowance', m + 1.5, y + 2);
+      doc.text(`-${money(tradeIn)}`, right, y + 2, { align: 'right' });
+      y += 3;
+    }
   });
 
   // Totals.

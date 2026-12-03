@@ -772,6 +772,7 @@ interface DraftLine {
   details: string;
   qty: string;
   price: string;
+  trade_in_figure?: string;
   productId?: string | null;
 }
 
@@ -854,10 +855,11 @@ function Composer({
   const subtotal = useMemo(
     () =>
       Math.round(
-        lines.reduce(
-          (sum, l) => sum + Math.round((Number(l.qty) || 0) * (Number(l.price) || 0) * 100) / 100,
-          0
-        ) * 100
+        lines.reduce((sum, l) => {
+          const gross = (Number(l.qty) || 0) * (Number(l.price) || 0);
+          const tradeIn = Math.abs(Number(l.trade_in_figure) || 0);
+          return sum + Math.round((gross - tradeIn) * 100) / 100;
+        }, 0) * 100
       ) / 100,
     [lines]
   );
@@ -891,12 +893,18 @@ function Composer({
     customerName: customerName.trim() || 'Customer name',
     customerAddress: customerAddress.trim() || undefined,
     customerEmail: customerEmail.trim() || undefined,
-    items: lines.map((l) => ({
-      description: l.description.trim() || 'Line item description',
-      details: parseDetails(l.details),
-      qty: Number(l.qty) || 0,
-      price: Number(l.price) || 0,
-    })),
+    items: lines.map((l) => {
+      const tradeIn = Math.abs(Number(l.trade_in_figure) || 0);
+      return {
+        description: l.description.trim() || 'Line item description',
+        details: parseDetails(l.details),
+        qty: Number(l.qty) || 0,
+        price: Number(l.price) || 0,
+        trade_in_figure: tradeIn,
+        line_total:
+          Math.round(((Number(l.qty) || 0) * (Number(l.price) || 0) - tradeIn) * 100) / 100,
+      };
+    }),
     notes: notes.trim() || undefined,
     poNumber: poNumber.trim() || undefined,
     reference: reference.trim() || undefined,
@@ -1022,6 +1030,7 @@ function Composer({
           details: parseDetails(l.details),
           qty: Number(l.qty) || 1,
           price: Number(l.price) || 0,
+          trade_in_figure: Number(l.trade_in_figure) || 0,
           productId: l.productId || undefined,
         })),
       });
@@ -1307,7 +1316,11 @@ function Composer({
                     <span>Price</span>
                     <input className="input" type="number" min={0} step="0.01" value={line.price} onChange={(e) => setLine(line.key, { price: e.target.value })} />
                   </label>
-                  <div className="line-total">{money((Number(line.qty) || 0) * (Number(line.price) || 0), currency)}</div>
+                  <label className="field">
+                    <span>Trade-in</span>
+                    <input className="input" type="number" step="0.01" value={line.trade_in_figure || ''} onChange={(e) => setLine(line.key, { trade_in_figure: e.target.value })} />
+                  </label>
+                  <div className="line-total">{money((Number(line.qty) || 0) * (Number(line.price) || 0) - (Number(line.trade_in_figure) || 0), currency)}</div>
                   <button
                     type="button"
                     className="icon-btn"
@@ -1340,7 +1353,7 @@ function Composer({
             className="btn ghost"
             onClick={() => {
               const key = nextKey.current++;
-              setLines((prev) => [...prev, { key, description: '', details: '', qty: '1', price: '0' }]);
+              setLines((prev) => [...prev, { key, description: '', details: '', qty: '1', price: '0', trade_in_figure: '' }]);
             }}
           >
             + Add line
@@ -1711,6 +1724,7 @@ interface EditDocLine {
   details: string;
   qty: string;
   price: string;
+  trade_in_figure?: string;
   productId?: string | null;
 }
 
@@ -1831,6 +1845,7 @@ function DocumentDrawer({
         details: (item.details || []).join('\n'),
         qty: String(item.qty),
         price: String(item.price),
+        trade_in_figure: Number(item.trade_in_figure) ? String(item.trade_in_figure) : '',
         productId: item.product_id || null,
       })),
     });
@@ -1854,6 +1869,7 @@ function DocumentDrawer({
         details: parseDetails(line.details),
         qty: Number(line.qty) || 1,
         price: Number(line.price) || 0,
+        trade_in_figure: Number(line.trade_in_figure) || 0,
         productId: line.productId || undefined,
       }));
     if (!locked && items.length === 0) {
@@ -1905,7 +1921,8 @@ function DocumentDrawer({
               details: line.details,
               qty: line.qty,
               price: line.price,
-              line_total: Math.round(line.qty * line.price * 100) / 100,
+              line_total: Math.round(((line.qty * line.price) - (Number(line.trade_in_figure) || 0)) * 100) / 100,
+              trade_in_figure: Number(line.trade_in_figure) || 0,
               product_id: line.productId ?? null,
             }));
         return {
@@ -2002,6 +2019,7 @@ function DocumentDrawer({
           qty: it.qty,
           price: it.price,
           line_total: it.line_total,
+          trade_in_figure: it.trade_in_figure,
         })),
         notes: doc.notes,
         poNumber: (meta.poNumber as string) || (meta.po_number as string) || null,
@@ -2025,18 +2043,20 @@ function DocumentDrawer({
     if (!editMode || !edit) return drawerSheet;
     const items = edit.items
       .filter((line) => line.description.trim())
-      .map((line) => ({
-        description: line.description.trim() || 'Line item description',
-        details: parseDetails(line.details),
-        qty: Number(line.qty) || 0,
-        price: Number(line.price) || 0,
-      }));
+      .map((line) => {
+        const tradeIn = Math.abs(Number(line.trade_in_figure) || 0);
+        return {
+          description: line.description.trim() || 'Line item description',
+          details: parseDetails(line.details),
+          qty: Number(line.qty) || 0,
+          price: Number(line.price) || 0,
+          trade_in_figure: tradeIn,
+          line_total: Math.round(((Number(line.qty) || 0) * (Number(line.price) || 0) - tradeIn) * 100) / 100,
+        };
+      });
     const subtotal =
       Math.round(
-        items.reduce(
-          (sum, line) => sum + Math.round(line.qty * line.price * 100) / 100,
-          0
-        ) * 100
+        items.reduce((sum, line) => sum + line.line_total, 0) * 100
       ) / 100;
     const discount = (subtotal * (Number(edit.discountPct) || 0)) / 100;
     return {
@@ -2601,8 +2621,35 @@ function DocumentDrawer({
                                 }
                               />
                             </label>
+                            <label className="field">
+                              <span>Trade-in</span>
+                              <input
+                                className="input"
+                                type="number"
+                                step="0.01"
+                                value={line.trade_in_figure || ''}
+                                onChange={(e) =>
+                                  setEdit((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          items: prev.items.map((item) =>
+                                            item.key === line.key
+                                              ? { ...item, trade_in_figure: e.target.value }
+                                              : item
+                                          ),
+                                        }
+                                      : prev
+                                  )
+                                }
+                              />
+                            </label>
                             <div className="line-total">
-                              {money((Number(line.qty) || 0) * (Number(line.price) || 0), doc.currency || 'USD')}
+                              {money(
+                                (Number(line.qty) || 0) * (Number(line.price) || 0) -
+                                  (Number(line.trade_in_figure) || 0),
+                                doc.currency || 'USD'
+                              )}
                             </div>
                             <button
                               className="icon-btn"
@@ -3605,20 +3652,25 @@ const AR_BUCKETS: Array<{ key: keyof ArAging['buckets']; label: string; tone?: s
 function viewFromPath(pathname: string): View {
   const clean = pathname.replace(/\/+$/, '').toLowerCase();
   if (clean.endsWith('/dashboard')) return 'dashboard';
+  if (clean.endsWith('/documents')) return 'documents';
   if (clean.endsWith('/settings')) return 'settings';
   if (clean.endsWith('/aging')) return 'aging';
   if (clean.endsWith('/accounting') || clean.endsWith('/financing')) return 'accounting';
   if (clean.endsWith('/zar') || clean.endsWith('/rand')) return 'zar';
-  return 'documents';
+  // Opening the workspace (including the bare root served after sign-in) lands
+  // on the Dashboard. The documents register is reached explicitly at
+  // /documents or by choosing it in the sidebar.
+  return 'dashboard';
 }
 
 function pathForView(view: View): string {
   if (view === 'dashboard') return '/dashboard';
+  if (view === 'documents') return '/documents';
   if (view === 'settings') return '/settings';
   if (view === 'aging') return '/aging';
   if (view === 'accounting') return '/accounting';
   if (view === 'zar') return '/zar';
-  return '/';
+  return '/dashboard';
 }
 
 export default function App() {
@@ -3881,6 +3933,9 @@ export default function App() {
         initialNotice={authNotice}
         onSignedIn={() => {
           setAuthNotice(null);
+          // A fresh sign-in always opens on the Dashboard, never the document
+          // register, regardless of which URL the login screen was reached on.
+          navigate('dashboard');
           void boot();
         }}
       />
@@ -3906,6 +3961,9 @@ export default function App() {
         initialNotice={authNotice}
         onSignedIn={() => {
           setAuthNotice(null);
+          // A fresh sign-in always opens on the Dashboard, never the document
+          // register, regardless of which URL the login screen was reached on.
+          navigate('dashboard');
           void boot();
         }}
       />

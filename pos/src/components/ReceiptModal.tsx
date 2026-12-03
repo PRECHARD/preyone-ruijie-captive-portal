@@ -55,35 +55,32 @@ async function logoDataUri(url: string): Promise<{ uri: string; w: number; h: nu
   if (type && !type.startsWith('image/')) return null;
   const blob = await withIntrinsicSize(await res.blob());
   if (blob.type && !blob.type.startsWith('image/')) return null;
-  const objectUrl = URL.createObjectURL(blob);
+  // Decode through a data URI, not a blob: URL. The site CSP allows data:
+  // images but (historically) not blob:, and a blocked blob image made the
+  // receipt silently drop its logo from the preview, print and PDF.
+  const dataUri = await blobToDataUri(blob);
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Logo could not be decoded'));
+    el.src = dataUri;
+  });
+  const nw = img.naturalWidth || img.width || 0;
+  const nh = img.naturalHeight || img.height || 0;
+  if (!nw || !nh) return null;
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      // These logos are same-origin; requesting them in CORS mode can make the
-      // browser reject an otherwise valid image when CORS headers are absent.
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Logo could not be decoded'));
-      el.src = objectUrl;
-    });
-    const nw = img.naturalWidth || img.width || 0;
-    const nh = img.naturalHeight || img.height || 0;
-    if (!nw || !nh) return null;
-    try {
-      const scale = Math.min(1, 900 / Math.max(nw, nh));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(nw * scale));
-      canvas.height = Math.max(1, Math.round(nh * scale));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas unavailable');
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      return { uri: canvas.toDataURL('image/png'), w: nw, h: nh };
-    } catch {
-      // Cross-origin pixels can taint the canvas. A data-URI SVG is still
-      // self-contained, so the receipt keeps its logo either way.
-      return { uri: await blobToDataUri(blob), w: nw, h: nh };
-    }
-  } finally {
-    URL.revokeObjectURL(objectUrl);
+    const scale = Math.min(1, 900 / Math.max(nw, nh));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(nw * scale));
+    canvas.height = Math.max(1, Math.round(nh * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas unavailable');
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return { uri: canvas.toDataURL('image/png'), w: nw, h: nh };
+  } catch {
+    // If rasterisation is unavailable, the original data URI is still
+    // self-contained, so the receipt keeps its logo either way.
+    return { uri: dataUri, w: nw, h: nh };
   }
 }
 
@@ -226,6 +223,17 @@ export default function ReceiptModal({
       new Promise<void>((resolve) => window.setTimeout(resolve, 5000)),
     ]).catch(() => undefined);
     await nextPaint();
+    // Also wait for the <img> actually rendered in the receipt (which may be
+    // the direct tenant URL while the data-URI task runs) so the print snapshot
+    // and DOM-captured PDF never race the logo decode.
+    const element = receiptRef.current;
+    if (element) {
+      await Promise.all(
+        Array.from(element.querySelectorAll('img')).map((img) =>
+          img.decode ? img.decode().catch(() => undefined) : Promise.resolve()
+        )
+      );
+    }
   }, []);
 
   const nowFmt = () =>
@@ -273,6 +281,9 @@ export default function ReceiptModal({
         setPdfError('Showing the printable vector receipt; the preview capture was unavailable.');
       }
     }
+    // If the data-URI task has not produced a logo, resolve it here so the
+    // vector fallback still draws the tenant mark instead of an empty header.
+    const resolvedLogo = logo ?? (await logoDataUri(logoUrl).catch(() => null));
     return generateReceiptPdf({
       docNumber: result.doc_number,
       docType: result.doc_type,
@@ -286,6 +297,7 @@ export default function ReceiptModal({
         qty: Number(i.qty),
         price: Number(i.price),
         lineTotal: Number(i.lineTotal),
+        trade_in_figure: Number(i.trade_in_figure) || 0,
       })),
       subtotal: Number(result.subtotal),
       discountPct: Number(result.discount_pct),
@@ -307,8 +319,8 @@ export default function ReceiptModal({
         tagline: brandTagline,
         footerText: brandFooter,
       },
-      logoDataUri: logo?.uri,
-      logoNatural: logo ? { w: logo.w, h: logo.h } : undefined,
+      logoDataUri: resolvedLogo?.uri,
+      logoNatural: resolvedLogo ? { w: resolvedLogo.w, h: resolvedLogo.h } : undefined,
       paperWidthMm: paper,
     });
   }, [
@@ -327,6 +339,7 @@ export default function ReceiptModal({
     brandFooter,
     branded,
     logo,
+    logoUrl,
     paper,
     settleLogo,
   ]);
@@ -350,7 +363,27 @@ export default function ReceiptModal({
     const bridge = (window as { AndroidPOS?: { printReceipt?: (json: string) => void } }).AndroidPOS;
     if (bridge?.printReceipt) {
       try {
-        bridge.printReceipt(JSON.stringify({ ...result, paperWidthMm: paper }));
+        // Include the resolved branding/logo so the native printer can draw the
+        // same header as the preview. Older bridges ignore the extra keys.
+        bridge.printReceipt(
+          JSON.stringify({
+            ...result,
+            paperWidthMm: paper,
+            logoUrl,
+            logoDataUri: logo?.uri || null,
+            company: {
+              name: brandName,
+              tagline: brandTagline,
+              address: brandAddress,
+              phone: brandPhone,
+              email: brandEmail,
+              website: brandWebsite,
+              taxId: branded?.taxId || '',
+              registrationNumber: branded?.registrationNumber || '',
+              footerText: brandFooter,
+            },
+          })
+        );
       } catch (e) {
         console.error('Native print failed:', e);
         window.print();
@@ -437,12 +470,25 @@ export default function ReceiptModal({
           {/* Compact emerald store header */}
           <div className="receipt-center receipt-header">
             <div className="receipt-top-rule" />
-            {logo && !logoFailed && (
+            {!logoFailed && (
               <img
-                src={logo.uri}
+                // Prefer the self-contained data URI (print/PDF safe). Until
+                // it resolves — or if the pipeline is unavailable — show the
+                // resolved tenant URL directly, falling back to the bundled
+                // wordmark. This guarantees the preview always has a mark.
+                src={logo?.uri || logoUrl}
                 alt={`${brandName} logo`}
                 className="receipt-logo"
                 style={{ height: 24, maxWidth: 140, width: 'auto', objectFit: 'contain', margin: '0 auto 3px', display: 'block' }}
+                onError={(e) => {
+                  const el = e.currentTarget;
+                  if (el.dataset.fallback === '1') {
+                    setLogoFailed(true);
+                    return;
+                  }
+                  el.dataset.fallback = '1';
+                  el.src = FALLBACK_LOGO;
+                }}
               />
             )}
             <div className="receipt-brand">{brandName.toUpperCase()}</div>
@@ -486,6 +532,11 @@ export default function ReceiptModal({
                   <td className="r-num">
                     <span>{money(i.lineTotal)}</span>
                     <span className="r-item-qty">{i.qty} × {money(i.price)}</span>
+                    {Number(i.trade_in_figure) > 0 && (
+                      <span className="r-item-qty" style={{ color: '#b91c1c' }}>
+                        Trade-in −{money(Number(i.trade_in_figure))}
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}

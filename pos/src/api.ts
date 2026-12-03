@@ -55,6 +55,8 @@ export interface CartLine {
   details: string[];
   price: number;
   qty: number;
+  /** Absolute trade-in value deducted from this line (USD). */
+  trade_in_figure?: number;
 }
 
 export interface PaymentInput {
@@ -130,7 +132,7 @@ export interface CheckoutResult {
   total: number;
   amount_paid: number;
   balanceDue: number;
-  items: Array<{ description: string; details?: string[]; price: number; qty: number; lineTotal: number }>;
+  items: Array<{ description: string; details?: string[]; price: number; qty: number; lineTotal: number; trade_in_figure?: number }>;
   payments: PaymentRecord[];
   customer_name?: string;
   customer_phone?: string;

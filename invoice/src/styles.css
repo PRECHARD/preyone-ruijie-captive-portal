@@ -1376,11 +1376,12 @@ tbody tr:last-child td { border-bottom: none; }
 
 .line-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 92px 78px 84px 34px;
+  grid-template-columns: minmax(0, 1fr) 84px 84px 96px 112px 34px;
   gap: 8px;
   align-items: end;
   margin-bottom: 8px;
 }
+.line-row .line-total { white-space: nowrap; }
 .doc-edit { margin-bottom: 18px; }
 .doc-edit-body { padding: 16px 18px 18px; }
 .doc-edit-items {
@@ -2076,7 +2077,7 @@ tbody tr:last-child td { border-bottom: none; }
   .side-apps { padding-top: 6px; }
   .form-grid { grid-template-columns: 1fr; }
   .form-grid .span-2 { grid-column: span 1; }
-  .line-row { grid-template-columns: minmax(0, 1fr) 70px 64px 34px; }
+  .line-row { grid-template-columns: minmax(0, 1fr) 60px 60px 78px 34px; }
   .line-row .line-total { display: none; }
   .status-chip { display: none; }
 }

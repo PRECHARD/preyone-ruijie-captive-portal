@@ -347,6 +347,7 @@ export interface DocumentLine {
   price: string | number;
   qty: string | number;
   line_total?: string | number;
+  trade_in_figure?: string | number | null;
   product_name?: string | null;
 }
 

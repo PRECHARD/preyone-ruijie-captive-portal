@@ -183,7 +183,7 @@ export async function buildInvoicePdf({ doc, company, template, title }: Invoice
   const lineTotal = (item: SheetDoc['items'][number]) => {
     const stored = Number(item.line_total);
     if (Number.isFinite(stored)) return round2(stored);
-    return round2((Number(item.price) || 0) * (Number(item.qty) || 0));
+    return round2((Number(item.price) || 0) * (Number(item.qty) || 0) - (Number(item.trade_in_figure) || 0));
   };
   const computedSubtotal = round2(items.reduce((sum, item) => sum + lineTotal(item), 0));
   const storedSubtotal = Number(doc.subtotal);
@@ -405,7 +405,8 @@ export async function buildInvoicePdf({ doc, company, template, title }: Invoice
     const description = plain(item.description || '-');
     let descLines = pdf.splitTextToSize(description, descWidth) as string[];
     if (descLines.length > 3) descLines = [...descLines.slice(0, 2), `${descLines[2].replace(/\s+\S*$/, '')}...`];
-    const rowH = Math.max(9, descLines.length * 4.3 + 4.6);
+    const tradeIn = Math.abs(Number(item.trade_in_figure) || 0);
+    const rowH = Math.max(9, descLines.length * 4.3 + 4.6 + (tradeIn > 0 ? 4.2 : 0));
 
     if (y + rowH > CONTENT_BOTTOM) {
       pdf.addPage();
@@ -430,6 +431,15 @@ export async function buildInvoicePdf({ doc, company, template, title }: Invoice
     pdf.text(money(lineTotal(item), doc.currency), RIGHT - 3, y + 5.4, {
       align: 'right',
     });
+
+    if (tradeIn > 0) {
+      const subY = y + rowH - 2.4;
+      font('italic', 7.6);
+      setInk(MUTED);
+      pdf.text('Trade-in allowance', M + 3, subY);
+      setInk([185, 28, 28]);
+      pdf.text(`-${money(tradeIn, doc.currency)}`, RIGHT - 3, subY, { align: 'right' });
+    }
 
     setStroke([238, 234, 246]);
     pdf.setLineWidth(0.2);

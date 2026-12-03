@@ -379,8 +379,8 @@ siteInvoicesRouter.post('/invoices', createLimiter, async (req: Request, res: Re
     invoiceId = docInsert.rows[0].id;
 
     await client.query(
-      `INSERT INTO pos_document_items (document_id, description, price, qty, line_total, position)
-       VALUES ($1,$2,$3,1,$4,0)`,
+      `INSERT INTO pos_document_items (document_id, description, price, qty, line_total, trade_in_figure, position)
+       VALUES ($1,$2,$3,1,$4,0,0)`,
       [invoiceId, `${plan.label} - ${plan.description}`, amount, amount]
     );
 

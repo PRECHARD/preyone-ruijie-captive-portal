@@ -48,6 +48,7 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
     details: string[];
     price: number;
     qty: number;
+    tradeIn: number;
     emoji: string;
     tone: string;
     imageUrl: string | null;
@@ -132,6 +133,7 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
           details: splitDetails(p.description),
           price: Number(p.price),
           qty: 1,
+          tradeIn: 0,
           emoji: visual.emoji,
           tone: visual.tone,
           imageUrl: p.image_url || null,
@@ -164,7 +166,14 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
 
   const removeLine = (idx: number) => setCart((c) => c.filter((_, i) => i !== idx));
 
-  const subtotal = cart.reduce((s, l) => s + l.price * l.qty, 0);
+  const setTradeIn = (idx: number, value: string) =>
+    setCart((c) =>
+      c.map((l, i) =>
+        i === idx ? { ...l, tradeIn: Math.max(0, Math.round((Number(value) || 0) * 100) / 100) } : l
+      )
+    );
+
+  const subtotal = cart.reduce((s, l) => s + l.price * l.qty - (Number(l.tradeIn) || 0), 0);
   const disc = (subtotal * (Number(discountPct) || 0)) / 100;
   const taxPctNum = Number(taxPct) || 0;
   const total = Math.round((subtotal - disc) * 100) / 100;
@@ -196,6 +205,7 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
           details: l.details,
           price: l.price,
           qty: l.qty,
+          trade_in_figure: Number(l.tradeIn) || 0,
         })),
         payments,
         discountPct: Number(discountPct) || 0,
@@ -339,13 +349,42 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
                     </ul>
                   )}
                   <div className="cl-price">{money(l.price)} each</div>
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      marginTop: 4,
+                      fontSize: 11,
+                      color: 'var(--muted, #6b7280)',
+                    }}
+                  >
+                    <span>Trade-in</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={l.tradeIn || ''}
+                      placeholder="0.00"
+                      onChange={(e) => setTradeIn(idx, e.target.value)}
+                      style={{
+                        width: 76,
+                        padding: '2px 6px',
+                        borderRadius: 6,
+                        border: '1px solid rgba(0,0,0,0.15)',
+                        background: 'transparent',
+                        color: 'inherit',
+                        fontSize: 11,
+                      }}
+                    />
+                  </label>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                   <button className="qty-btn" onClick={() => bumpQty(idx, -1)}>−</button>
                   <span className="qty-val">{l.qty}</span>
                   <button className="qty-btn" onClick={() => bumpQty(idx, 1)}>+</button>
                 </div>
-                <span className="cl-total">{money(l.price * l.qty)}</span>
+                <span className="cl-total">{money(l.price * l.qty - (Number(l.tradeIn) || 0))}</span>
                 <button className="remove-btn" onClick={() => removeLine(idx)}>✕</button>
               </div>
             ))

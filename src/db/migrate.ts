@@ -1256,6 +1256,7 @@ const SQL = `
     price         NUMERIC(12,2) NOT NULL DEFAULT 0,
     qty           NUMERIC(12,2) NOT NULL DEFAULT 1,
     line_total    NUMERIC(12,2) NOT NULL DEFAULT 0,
+    trade_in_figure NUMERIC(12,2) NOT NULL DEFAULT 0,
     position      INTEGER NOT NULL DEFAULT 0
   );
 
@@ -1263,6 +1264,9 @@ const SQL = `
   -- an array so the A4 sheet, thermal receipt and composer all render the same
   -- ordered list instead of one crowded paragraph.
   ALTER TABLE pos_document_items ADD COLUMN IF NOT EXISTS details TEXT[] NOT NULL DEFAULT '{}';
+  -- Trade-in allowance per line. Added after the table shipped, so it must be
+  -- an explicit ALTER: the CREATE TABLE above only runs on a fresh database.
+  ALTER TABLE pos_document_items ADD COLUMN IF NOT EXISTS trade_in_figure NUMERIC(12,2) NOT NULL DEFAULT 0;
 
   CREATE INDEX IF NOT EXISTS idx_pos_doc_items_document ON pos_document_items (document_id);
   CREATE INDEX IF NOT EXISTS idx_pos_doc_items_product  ON pos_document_items (product_id);

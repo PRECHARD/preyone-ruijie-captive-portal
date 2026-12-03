@@ -137,7 +137,7 @@ describe('POS thermal roll widths', () => {
     expect(modal).toContain("const FALLBACK_LOGO = '/Preyone.svg'");
     expect(modal).toContain('logoDataUri(url)');
     expect(modal).toContain('Array.from(new Set([logoUrl, FALLBACK_LOGO]');
-    expect(modal).toContain('src={logo.uri}');
+    expect(modal).toContain('src={logo?.uri || logoUrl}');
     expect(modal).toContain('await settleLogo()');
     expect(modal).toContain('buildReceiptPdfFromElement(element, { paperWidthMm: paper })');
     expect(modal).toContain('paperWidthMm: paper');
@@ -155,7 +155,11 @@ describe('POS thermal roll widths', () => {
     expect(modal).toContain('async function withIntrinsicSize(blob: Blob)');
     expect(modal).toContain('const patched = text.replace(/<svg\\b/i');
     expect(modal).toContain('await blobToDataUri(blob)');
-    expect(modal).toContain('return { uri: await blobToDataUri(blob), w: nw, h: nh }');
+    expect(modal).toContain('const dataUri = await blobToDataUri(blob)');
+    expect(modal).toContain('el.src = dataUri');
+    expect(modal).toContain('return { uri: dataUri, w: nw, h: nh }');
+    // The loader must not depend on blob: URLs, which the site CSP blocks.
+    expect(modal).not.toContain('URL.createObjectURL');
   });
 
   it('styles 58mm cards and print sheets without changing the 80mm contract', () => {

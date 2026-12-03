@@ -4,10 +4,10 @@
   "reason": "User-approved freeze of the invoice A4 single-page print/PDF footer layout: 8mm A4 margins, no /verify URL, document ID beneath the website, and aligned footer divider.",
   "unlock": "Explicit user approval required. Update this manifest with the new SHA-256 hashes when unlocking.",
   "files": {
-    "invoice/src/DocumentSheet.tsx": "b034cedbe75abbf3b1495a362cf1c7bc7c29f2ee1ada9495629a99c4609123b9",
+    "invoice/src/DocumentSheet.tsx": "b44e905649bc340e66e2321cca7981074e7c5f32f6135a7798aae45c2f77074a",
     "invoice/src/document.css": "1e47fce6356986a82d9cf02df077dec7281adbfe520b975eec3f024333d360f8",
     "invoice/src/pageGeometry.ts": "e651c395b8c70ca33542aa40a9a38fc7474c514d1b5473a466ebeaf1f77da225",
-    "invoice/src/pdf.ts": "57844003214c4418a01ce4e3204c2477ce60772e819d700d4ffb88021f48e9a5",
+    "invoice/src/pdf.ts": "fb263b0347bbb8dcb5657f5e29daaaabbad3cdafac35ce9d0440f935c3603fd8",
     "tests/rcp0125DocumentLayout.test.ts": "114fa981246e530b029ce93c6b09e576564580f1117edc0efd570b042689e068",
     "tests/documentPreviewParity.test.ts": "9462ab9d15131ba8242f44b43502fa32589e82839a2996df623af8f1ec199371"
   }

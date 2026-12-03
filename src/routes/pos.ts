@@ -1218,6 +1218,7 @@ router.post('/documents', async (req, res) => {
       price: round2(num(it?.price)),
       qty: round2(num(it?.qty)) || 1,
       productId: str(it?.productId) || null,
+      trade_in_figure: Math.abs(round2(num(it?.trade_in_figure))) || 0,
     }))
     .filter((it: any) => it.description.length > 0);
   if (items.length === 0) {
@@ -1351,8 +1352,8 @@ router.post('/documents', async (req, res) => {
         }
       }
       await client.query(
-        `INSERT INTO pos_document_items (document_id, product_id, description, details, price, qty, line_total, position)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        `INSERT INTO pos_document_items (document_id, product_id, description, details, price, qty, line_total, trade_in_figure, position)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [
           doc.id,
           line.productId ?? null,
@@ -1361,6 +1362,7 @@ router.post('/documents', async (req, res) => {
           line.price,
           line.qty,
           line.lineTotal,
+          line.trade_in_figure,
           line.position,
         ]
       );
@@ -1528,6 +1530,7 @@ router.put('/documents/:id', requireRole(...MANAGER_ROLES), async (req, res) => 
           details: normalizeDetails(it?.details),
           price: round2(num(it?.price)),
           qty: round2(num(it?.qty)) || 1,
+          trade_in_figure: Math.abs(round2(num(it?.trade_in_figure))) || 0,
           productId: str(it?.productId) || undefined,
         }))
         .filter((it) => it.description.length > 0);
@@ -1623,8 +1626,8 @@ router.put('/documents/:id', requireRole(...MANAGER_ROLES), async (req, res) => 
         }
         await client.query(
           `INSERT INTO pos_document_items
-             (document_id, product_id, description, details, price, qty, line_total, position)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+             (document_id, product_id, description, details, price, qty, line_total, trade_in_figure, position)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
           [
             current.id,
             line.productId ?? null,
@@ -1633,6 +1636,7 @@ router.put('/documents/:id', requireRole(...MANAGER_ROLES), async (req, res) => 
             line.price,
             line.qty,
             line.lineTotal,
+            (line as any).trade_in_figure ?? 0,
             index,
           ]
         );
@@ -2734,6 +2738,7 @@ interface CartItemInput {
   details?: string[] | string;
   price?: number | string;
   qty?: number | string;
+  trade_in_figure?: number | string;
 }
 
 export function computeTotals(items: CartItemInput[], discountPct: number, taxPct: number) {
@@ -2741,7 +2746,8 @@ export function computeTotals(items: CartItemInput[], discountPct: number, taxPc
   const lines = items.map((it, index) => {
     const price = round2(num(it.price));
     const qty = round2(num(it.qty)) || 1;
-    const lineTotal = round2(price * qty);
+    const tradeInAbs = round2(Math.abs(num(it.trade_in_figure))) || 0;
+    const lineTotal = round2(price * qty - tradeInAbs);
     subtotal += lineTotal;
     return { ...it, price, qty, lineTotal, position: index };
   });
@@ -3333,8 +3339,8 @@ router.post('/checkout', async (req, res) => {
     for (const line of lines) {
       const description = str(line.description) || 'Item';
       await client.query(
-        `INSERT INTO pos_document_items (document_id, product_id, description, details, price, qty, line_total, position)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        `INSERT INTO pos_document_items (document_id, product_id, description, details, price, qty, line_total, trade_in_figure, position)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [
           doc.id,
           str(line.productId) || null,
@@ -3343,6 +3349,7 @@ router.post('/checkout', async (req, res) => {
           line.price,
           line.qty,
           line.lineTotal,
+          (line as any).trade_in_figure ?? 0,
           line.position,
         ]
       );
@@ -3495,6 +3502,7 @@ router.post('/checkout', async (req, res) => {
         price: l.price,
         qty: l.qty,
         lineTotal: l.lineTotal,
+        trade_in_figure: (l as any).trade_in_figure ?? 0,
       })),
       payments: recordedPayments,
     });

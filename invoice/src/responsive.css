@@ -165,7 +165,7 @@
   thead th, tbody td { padding-left: 10px; padding-right: 10px; }
 
   .line-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto 34px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) 34px;
     row-gap: 8px;
   }
   .line-row > :first-child { grid-column: 1 / -1; }

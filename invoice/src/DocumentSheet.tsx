@@ -47,6 +47,8 @@ export interface SheetItem {
   qty: number | string;
   price: number | string;
   line_total?: number | string;
+  /** Absolute trade-in value deducted from this line's total. */
+  trade_in_figure?: number | string | null;
 }
 
 export interface SheetDoc {
@@ -253,7 +255,7 @@ export function DocumentSheet({
   const lineTotalOf = (item: SheetItem) => {
     const stored = Number(item.line_total);
     if (Number.isFinite(stored)) return round2(stored);
-    return round2((Number(item.price) || 0) * (Number(item.qty) || 0));
+    return round2((Number(item.price) || 0) * (Number(item.qty) || 0) - (Number(item.trade_in_figure) || 0));
   };
   const computedSubtotal = round2(items.reduce((sum, item) => sum + lineTotalOf(item), 0));
   const storedSubtotal = Number(doc.subtotal);
@@ -340,6 +342,7 @@ export function DocumentSheet({
           qty: item.qty,
           price: item.price,
           line_total: item.line_total,
+          trade_in_figure: item.trade_in_figure,
         })),
         company: {
           name: company.name,
@@ -530,6 +533,7 @@ export function DocumentSheet({
           ? item.details.map((detail) => String(detail || '').trim()).filter(Boolean)
           : [];
         const alt = index % 2 === 0;
+        const tradeIn = Math.abs(Number(item.trade_in_figure) || 0);
         return (
           <tbody key={index} data-item-group={index}>
             <tr className={`a4-item-main${alt ? ' a4-item-alt' : ''}`}>
@@ -542,6 +546,20 @@ export function DocumentSheet({
                 {money(lineTotalOf(item), doc.currency)}
               </td>
             </tr>
+            {tradeIn > 0 && (
+              <tr className="a4-item-tradein-row">
+                <td
+                  colSpan={3}
+                  className="a4-num"
+                  style={{ textAlign: 'left', paddingLeft: 8, fontSize: 11, color: '#6b7280', fontStyle: 'italic' }}
+                >
+                  Trade-in allowance
+                </td>
+                <td className="a4-num" style={{ color: '#b91c1c', fontWeight: 600 }}>
+                  -{money(tradeIn, doc.currency)}
+                </td>
+              </tr>
+            )}
             {details.length > 0 && (
               <tr className="a4-item-detail-row">
                 <td colSpan={4}>
