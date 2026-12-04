@@ -37,6 +37,26 @@ Frozen scope:
 
 Verify the freeze at any time with `npm run verify:invoice-lock`.
 
+## SCOPE LOCK — Invoice workspace FROZEN (2026-12-04)
+
+> **DO NOT MODIFY** the invoice SPA or anything listed in
+> `docs/frozen-invoice-workspace.lock.json` without **explicit user approval**.
+> The user locked all invoice development on 2026-12-04 after the Dashboard
+> landing, trade-in deductions and POS receipt-logo fixes were committed,
+> pushed and deployed.
+
+Frozen scope: everything under `invoice/` (source, assets, config and lockfile),
+plus the workspace-level behaviour:
+- opening `/` or any unknown invoice path lands on the Dashboard
+- `/documents` remains the explicit register route
+- a fresh sign-in always opens on the Dashboard
+- trade-in is shown as a negative allowance and deducted from line/subtotal/total
+
+Verify the freeze at any time with `npm run verify:invoice-workspace-lock`.
+A hash mismatch means the lock was broken. To unlock, the user must explicitly
+approve it, then update `docs/frozen-invoice-workspace.lock.json` with the new
+SHA-256 hashes in the same change. Do not silently bypass this lock.
+
 ## SCOPE LOCK — POS receipt powered-by footer FROZEN (2026-11-27)
 
 > **DO NOT MODIFY** the files listed in `docs/frozen-pos-receipt-footer.lock.json`
@@ -63,7 +83,7 @@ Verify the freeze at any time with `npm run verify:invoice-lock`.
 
 **Active focus:**
 - **Global Settings Hub** (`admin/` — General, POS Hardware & Layout, Fast Food & KDS, Invoicing & Taxes)
-- **Invoice system** (`invoice.preyone.com`)
+- **Invoice system** (`invoice.preyone.com`) — **FROZEN 2026-12-04**; see the invoice workspace lock above
 - **POS** (`pos.preyone.com`, `pos/` SPA, thermal printing, till)
 
 ### Starlink Customer Portal — UNLOCKED (2026-11-17)
