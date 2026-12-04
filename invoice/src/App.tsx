@@ -3975,7 +3975,7 @@ export default function App() {
       <div className="app-shell">
         <Sidebar
           company={null}
-          view="documents"
+          view="dashboard"
           typeFilter="all"
           statusFilter="all"
           types={FALLBACK_TYPES}

@@ -25,7 +25,7 @@
     "invoice/public/fonts/Poppins-Medium.woff2": "cd36de204aca2d5fa263a731f7c20009b5e3d754ba1f1e03c33e93a48f3e7446",
     "invoice/public/fonts/Poppins-Regular.woff2": "7d93459d86585bfcdbb7e0376056226adb25821ee54b96236fe2123e9560929f",
     "invoice/public/fonts/Poppins-SemiBold.woff2": "f4e80d9dfd374d02989b87a27b5ed4cb78fbb177c27f1478e9a8b0afb7513149",
-    "invoice/src/App.tsx": "4fae4bf39fdf676029d46a47ae3f36eb07fcb90d5a8e3452f0579319e518c055",
+    "invoice/src/App.tsx": "29e47631ba71d9376a9c5aababa5b4c6a60023d911044785473d0922a1c6ec5a",
     "invoice/src/ConfirmDialog.tsx": "1800588a8193f150dcb6ef380582cba49206eeba75d7e37c3ee6a8e72ea097b9",
     "invoice/src/DocumentSheet.tsx": "b44e905649bc340e66e2321cca7981074e7c5f32f6135a7798aae45c2f77074a",
     "invoice/src/accounting.css": "6549595e18da5e3c88ec2eb340be57542031c6aa9608707fa3c93c8d1834a6a5",
