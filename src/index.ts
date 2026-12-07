@@ -35,6 +35,8 @@ import { usageRouter } from './routes/usage';
 import { voucherAnalyticsRouter } from './routes/voucherAnalytics';
 import { reportsRouter } from './routes/reports';
 import { publicVerifyRouter, renderDocumentVerifyPage } from './routes/publicVerify';
+import { aiSupportRouter } from './routes/aiSupport';
+import { ensureKnowledgeSchema } from './db/knowledge';
 import { startVoucherMonitor } from './services/voucherMonitorService';
 import { startVoucherPoolWorker } from './services/voucherPool';
 import { startRuijieVoucherStatusWorker } from './services/ruijieVoucherStatusSync';
@@ -417,6 +419,24 @@ app.use('/images', (_req, res) => {
 // Preyone host (and on the canonical preyone.com domain printed on documents).
 app.get('/verify/:code', renderDocumentVerifyPage);
 
+// Embeddable support widget. Registered before host routing so app.preyone.com
+// (which serves app/dist, not public/) still exposes the documented URL, and
+// every other portal can load the same file without a SPA rebuild.
+function sendAiWidget(req: express.Request, res: express.Response): void {
+  const file = req.path.endsWith('.js') ? 'ai-widget.js' : 'ai-widget-test.html';
+  if (file.endsWith('.js')) {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  } else {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+  }
+  res.sendFile(path.join(__dirname, '..', 'public', file));
+}
+app.get('/ai-widget.js', sendAiWidget);
+app.get('/ai-widget-test.html', sendAiWidget);
+
 // ── Subdomain-based routing ──
 app.use((req, res, next) => {
   const host = req.hostname;
@@ -679,6 +699,10 @@ app.use('/api/ruijie', ruijieRouter);
 app.use('/api/currency', currencyRouter);
 // Public document identifier lookup (no session; rate-limited in the router)
 app.use('/api/verify', publicVerifyRouter);
+// Central support assistant. Chat is public and rate-limited inside the router.
+// Record CRUD uses the existing admin auth middleware. Mounted on its own path
+// so it cannot shadow /api/admin, payments, or the captive-portal routes.
+app.use('/api/ai-support', aiSupportRouter);
 
 // Standard route aliases
 app.get('/login', (_req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'account-login.html')));
@@ -763,6 +787,10 @@ server.listen(PORT, () => {
   ensureStarlinkSchema()
     .then(() => console.log('Starlink portal schema ready.'))
     .catch((err) => console.error('Starlink schema ensure failed:', err));
+
+  ensureKnowledgeSchema()
+    .then(() => console.log('AI support knowledge schema ready.'))
+    .catch((err) => console.error('AI support schema ensure failed:', err));
 
   // Ruijie Cloud: additive voucher columns (ADD COLUMN IF NOT EXISTS) so the
   // /api/ruijie routes work without a manual migrate step. Never blocks boot.

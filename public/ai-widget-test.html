@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Preyone AI widget test</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, Segoe UI, system-ui, sans-serif;
+      color: #f4f7fb;
+      background:
+        radial-gradient(900px 420px at 10% -10%, rgba(0, 240, 255, 0.16), transparent 55%),
+        #0a0f1d;
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 48px 20px 120px; }
+    h1 { font-size: 28px; margin: 0 0 8px; }
+    p { color: rgba(255,255,255,.72); line-height: 1.5; }
+    .sites { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
+    a.site {
+      color: #f4f7fb;
+      text-decoration: none;
+      border: 1px solid rgba(255,255,255,.08);
+      background: rgba(255,255,255,.05);
+      border-radius: 999px;
+      padding: 8px 12px;
+      font-size: 13px;
+    }
+    a.site.active { border-color: #00F0FF; color: #00F0FF; }
+    code {
+      display: block;
+      margin-top: 18px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #0D0F18;
+      border: 1px solid rgba(255,255,255,.05);
+      color: #10B981;
+      overflow-x: auto;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Preyone AI widget</h1>
+    <p>This page loads the same script every portal will embed. Switch the site id, then open the cyan button. Answers come only from knowledge records for that site.</p>
+    <div class="sites" id="sites"></div>
+    <code id="snippet"></code>
+  </main>
+  <script>
+    var sites = ['wifi', 'starlink', 'pos', 'invoice', 'app', 'preyone', 'transit'];
+    var current = new URLSearchParams(location.search).get('site') || 'wifi';
+    if (sites.indexOf(current) === -1) current = 'wifi';
+    var box = document.getElementById('sites');
+    sites.forEach(function (site) {
+      var link = document.createElement('a');
+      link.className = 'site' + (site === current ? ' active' : '');
+      link.href = '?site=' + site;
+      link.textContent = site;
+      box.appendChild(link);
+    });
+    document.getElementById('snippet').textContent =
+      '<script src="https://app.preyone.com/ai-widget.js" data-site="' + current + '" async><' + '/script>';
+    var widget = document.createElement('script');
+    widget.src = '/ai-widget.js';
+    widget.async = true;
+    widget.setAttribute('data-site', current);
+    document.body.appendChild(widget);
+  </script>
+</body>
+</html>

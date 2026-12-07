@@ -103,5 +103,7 @@ export const currencyApi = createClient('/api/currency');
 export const subscriptionApi = createClient('/api/subscription');
 /** Enterprise accounting ledger (admin auth + company scoped). */
 export const accountingApi = createClient('/api/accounting');
+/** Central AI support knowledge base. Chat is public; record CRUD is admin-auth. */
+export const aiSupportApi = createClient('/api/ai-support');
 
 export { getToken, setToken, clearToken };

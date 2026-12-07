@@ -50,6 +50,7 @@ import PosReports from './pages/PosReports';
 import PosDevices from './pages/PosDevices';
 import PosCompanyProfile from './pages/PosCompanyProfile';
 import Accounting from './pages/Accounting';
+import KnowledgeBaseManager from './pages/KnowledgeBaseManager';
 import type { AuthUser } from './context/AuthContext';
 import { FiAlertOctagon } from 'react-icons/fi';
 import { WORKSPACE_KEY, type Workspace, loadWorkspace, persistWorkspace, workspaceForSection } from './workspace';
@@ -87,6 +88,7 @@ const sectionRoles: Record<string, string[]> = {
   'pos-company': ['CEO'],
   accounting: ['CEO', 'Manager', 'Cashier'],
   starlink: ['Manager', 'CEO'],
+  'knowledge-base': ['Manager', 'CEO'],
 };
 
 /** Platform (Level 0) sections — CEO operators with no company binding only. */
@@ -106,6 +108,7 @@ const TRANSIT_SECTIONS: Record<string, string[]> = {
 const FIELD_STAFF_ROLES = ['CONDUCTOR', 'DRIVER', 'TICKET_SELLER'];
 
 function sectionAllowed(user: AuthUser, section: string): boolean {
+  if (section === 'knowledge-base') return user.role === 'Manager' || user.role === 'CEO';
   const userPerms = user.permissions || [];
   if (user.companyId) {
     if (section === 'overview') return true;
@@ -316,6 +319,7 @@ export default function App() {
       {safeSection === 'pos-company' && <PosCompanyProfile />}
       {safeSection === 'accounting' && <Accounting />}
       {safeSection === 'starlink' && <StarlinkAdmin />}
+      {safeSection === 'knowledge-base' && <KnowledgeBaseManager />}
       </Layout>
     </>
   );

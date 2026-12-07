@@ -9,7 +9,7 @@ import {
   FiChevronLeft, FiChevronRight,
   FiCalendar, FiSmartphone, FiGlobe, FiTrendingUp, FiRadio, FiImage,
   FiShoppingCart, FiBox, FiBookOpen, FiBriefcase,
-  FiExternalLink,
+  FiExternalLink, FiHelpCircle,
 } from 'react-icons/fi';
 
 const POS_URL = import.meta.env.VITE_POS_URL || 'https://pos.preyone.com';
@@ -155,6 +155,14 @@ const groups: LinkGroup[] = [
       { label: 'Devices & Endpoints', section: 'pos-devices', roles: ['Manager', 'CEO'], icon: <FiSmartphone /> },
       { label: 'Company Profile', section: 'pos-company', roles: ['CEO'], icon: <FiBriefcase /> },
       { label: 'Global Settings Hub', section: 'pos-settings', roles: ['CEO'], icon: <FiSettings /> },
+    ],
+  },
+  {
+    label: 'Support',
+    workspace: 'both',
+    system: true,
+    links: [
+      { label: 'AI Knowledge Base', section: 'knowledge-base', roles: ['Manager', 'CEO'], icon: <FiHelpCircle />, mode: 'both' },
     ],
   },
   // ── Global system settings (Preyone UltraNet WiFi workspace only) ──
