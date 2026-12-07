@@ -349,3 +349,99 @@ describe('Cash drawer audit', () => {
     expect(res.body.event).toBe('close');
   });
 });
+
+describe('POS payment posting guards', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    session.companyId = COMPANY_A;
+    session.userId = 'user-a';
+    session.role = 'CEO';
+  });
+
+  function mockClient(doc: Record<string, unknown>, paidBefore: string, paidAfter?: string) {
+    const ledgerRows: Array<{ id: string; inserted: boolean }> = [];
+    const client = {
+      query: vi.fn(async (sql: string) => {
+        if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
+          return { rows: [], rowCount: 0 };
+        }
+        if (/FROM pos_documents WHERE id = \$1 AND company_id = \$2 FOR UPDATE/.test(sql)) {
+          return { rows: [doc], rowCount: 1 };
+        }
+        if (/COALESCE\(SUM\(amount\)\s*,\s*0\)\s*(?:::numeric\s*)?AS paid/.test(sql)) {
+          const paid = paidAfter !== undefined && ledgerRows.length > 0 ? paidAfter : paidBefore;
+          return { rows: [{ paid }], rowCount: 1 };
+        }
+        if (/INSERT INTO pos_document_payments/.test(sql)) {
+          ledgerRows.push({ id: '1', inserted: true });
+          return { rows: [{ id: 1 }], rowCount: 1 };
+        }
+        if (/UPDATE pos_documents SET amount_paid/.test(sql)) {
+          return {
+            rows: [{ id: doc.id, total: doc.total, amount_paid: paidAfter, status: 'paid' }],
+            rowCount: 1,
+          };
+        }
+        if (/SELECT total, tax_pct, currency FROM pos_documents/.test(sql)) {
+          return { rows: [{ total: doc.total, tax_pct: doc.tax_pct, currency: 'USD' }], rowCount: 1 };
+        }
+        if (/AS cogs/.test(sql)) return { rows: [{ cogs: 0 }], rowCount: 1 };
+        if (/INSERT INTO accounting_ledger/.test(sql)) {
+          return { rows: [{ id: 'ledger-1', inserted: true }], rowCount: 1 };
+        }
+        if (/SELECT id, stock_applied FROM pos_documents/.test(sql)) {
+          return { rows: [{ id: doc.id, stock_applied: true }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      }),
+      release: vi.fn(),
+    };
+    (pool.connect as any).mockResolvedValue(client);
+    return client;
+  }
+
+  it('refuses to take money against a zero-total document', async () => {
+    const doc = { id: DOC_A, status: 'unpaid', total: '0.00', doc_type: 'invoice', shift_id: null, tax_pct: '0', currency: 'USD' };
+    const client = mockClient(doc, '0.00');
+
+    const res = await request(createApp())
+      .post(`/api/pos/documents/${DOC_A}/payments`)
+      .send({ amount: 380, method: 'ecocash' });
+
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('NO_BALANCE_DUE');
+    const sqls = client.query.mock.calls.map((c: any[]) => String(c[0]));
+    expect(sqls.some((s) => /INSERT INTO pos_document_payments/.test(s))).toBe(false);
+    expect(sqls).toContain('ROLLBACK');
+  });
+
+  it('rejects a payment larger than the outstanding balance', async () => {
+    const doc = { id: DOC_A, status: 'unpaid', total: '250.00', doc_type: 'invoice', shift_id: null, tax_pct: '0', currency: 'USD' };
+    const client = mockClient(doc, '0.00');
+
+    const res = await request(createApp())
+      .post(`/api/pos/documents/${DOC_A}/payments`)
+      .send({ amount: 380, method: 'ecocash' });
+
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('PAYMENT_EXCEEDS_BALANCE');
+    expect(res.body.balanceDue).toBe(250);
+    expect(client.query.mock.calls.map((c: any[]) => String(c[0])).some((s) => /INSERT INTO pos_document_payments/.test(s))).toBe(false);
+  });
+
+  it('settles the balance atomically and marks the document paid', async () => {
+    const doc = { id: DOC_A, status: 'partial', total: '250.00', doc_type: 'invoice', shift_id: null, tax_pct: '0', currency: 'USD' };
+    const client = mockClient(doc, '100.00', '250.00');
+
+    const res = await request(createApp())
+      .post(`/api/pos/documents/${DOC_A}/payments`)
+      .send({ amount: 150, method: 'ecocash' });
+
+    expect(res.status).toBe(200);
+    const update = client.query.mock.calls.find((c: any[]) => /UPDATE pos_documents SET amount_paid/.test(String(c[0])));
+    expect(update).toBeTruthy();
+    expect(update![1][2]).toBe(250);
+    expect(update![1][3]).toBe('paid');
+  });
+});
+

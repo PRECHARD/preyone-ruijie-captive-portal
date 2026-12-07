@@ -3958,20 +3958,24 @@ adminRouter.put('/company', requireRole('CEO'), async (req: Request, res: Respon
     return String(v).replace(/\u0000/g, '').trim().slice(0, max);
   };
   const { rows } = await pool.query(
+    // Every nullable text parameter needs an explicit ::text cast. PostgreSQL
+    // cannot infer a type for a bare $n used only inside `CASE WHEN $n IS NULL`
+    // / `NULLIF($n, '')`, so a settings save on a freshly provisioned company
+    // failed with 42P18 ("could not determine data type of parameter $2").
     `UPDATE companies SET
-       name                = COALESCE(NULLIF($1, ''), name),
-       tagline             = CASE WHEN $2 IS NULL THEN tagline ELSE NULLIF($2, '') END,
-       address             = CASE WHEN $3 IS NULL THEN address ELSE NULLIF($3, '') END,
-       email               = CASE WHEN $4 IS NULL THEN email ELSE NULLIF($4, '') END,
-       support_phone       = CASE WHEN $5 IS NULL THEN support_phone ELSE NULLIF($5, '') END,
-       website             = CASE WHEN $6 IS NULL THEN website ELSE NULLIF($6, '') END,
+       name                = COALESCE(NULLIF($1::text, ''), name),
+       tagline             = CASE WHEN $2::text IS NULL THEN tagline ELSE NULLIF($2::text, '') END,
+       address             = CASE WHEN $3::text IS NULL THEN address ELSE NULLIF($3::text, '') END,
+       email               = CASE WHEN $4::text IS NULL THEN email ELSE NULLIF($4::text, '') END,
+       support_phone       = CASE WHEN $5::text IS NULL THEN support_phone ELSE NULLIF($5::text, '') END,
+       website             = CASE WHEN $6::text IS NULL THEN website ELSE NULLIF($6::text, '') END,
        logo_path           = COALESCE($7,  logo_path),
-       currency            = COALESCE(NULLIF($8, ''), currency),
-       tax_pct             = COALESCE($9,  tax_pct),
-       invoice_prefix      = CASE WHEN $10 IS NULL THEN invoice_prefix ELSE NULLIF($10, '') END,
-       quote_prefix        = CASE WHEN $11 IS NULL THEN quote_prefix ELSE NULLIF($11, '') END,
-       receipt_footer      = CASE WHEN $12 IS NULL THEN receipt_footer ELSE NULLIF($12, '') END,
-       terms_text          = CASE WHEN $13 IS NULL THEN terms_text ELSE NULLIF($13, '') END,
+       currency            = COALESCE(NULLIF($8::text, ''), currency),
+       tax_pct             = COALESCE($9::numeric,  tax_pct),
+       invoice_prefix      = CASE WHEN $10::text IS NULL THEN invoice_prefix ELSE NULLIF($10::text, '') END,
+       quote_prefix        = CASE WHEN $11::text IS NULL THEN quote_prefix ELSE NULLIF($11::text, '') END,
+       receipt_footer      = CASE WHEN $12::text IS NULL THEN receipt_footer ELSE NULLIF($12::text, '') END,
+       terms_text          = CASE WHEN $13::text IS NULL THEN terms_text ELSE NULLIF($13::text, '') END,
        logo_url            = COALESCE($14, logo_url),
        business_profile    = COALESCE($15, business_profile),
        invoice_template_id = COALESCE($16, invoice_template_id),

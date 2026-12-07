@@ -142,6 +142,9 @@ describe('cash tender persistence', () => {
   });
 
   it('persists cash tender on installment payments too', async () => {
+    // The balance guard reads the paid sum before inserting, then re-reads it
+    // to set amount_paid. Model that: unpaid before, settled after.
+    let sumCalls = 0;
     clientState.query.mockImplementation(async (sql: string) => {
       if (/BEGIN|COMMIT|ROLLBACK/.test(sql)) return { rows: [] };
       if (/SELECT \* FROM pos_documents WHERE id = .* FOR UPDATE/.test(sql)) {
@@ -156,7 +159,10 @@ describe('cash tender persistence', () => {
       if (/INSERT INTO pos_document_payments/.test(sql)) {
         return { rows: [{ id: 2, cash_tendered: '20.00', change_amount: '10.00' }] };
       }
-      if (/SELECT COALESCE\(SUM\(amount\)/.test(sql)) return { rows: [{ paid: 10 }] };
+      if (/SELECT COALESCE\(SUM\(amount\)/.test(sql)) {
+        sumCalls += 1;
+        return { rows: [{ paid: sumCalls === 1 ? 0 : 10 }] };
+      }
       if (/UPDATE pos_documents/.test(sql)) {
         return {
           rows: [{

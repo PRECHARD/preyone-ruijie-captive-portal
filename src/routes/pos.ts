@@ -3545,6 +3545,37 @@ router.post('/documents/:id/payments', async (req, res) => {
       res.status(400).json({ error: 'Document is void' });
       return;
     }
+
+    // A payment can never exceed the outstanding balance, and a document with
+    // no value has nothing to settle. Without this guard a zero-total invoice
+    // accepted repeated payments while `LEAST(paid, total)` clobbered
+    // amount_paid back to 0 — money in the ledger, but the document still
+    // showing an unpaid balance.
+    const docTotal = round2(num(doc.total));
+    const paidBefore = await client.query(
+      `SELECT COALESCE(SUM(amount), 0)::numeric AS paid
+         FROM pos_document_payments WHERE document_id = $1`,
+      [doc.id]
+    );
+    const alreadyPaid = round2(num(paidBefore.rows[0]?.paid));
+    const balanceDue = round2(docTotal - alreadyPaid);
+    if (docTotal <= 0 || balanceDue <= 0.005) {
+      await client.query('ROLLBACK');
+      res.status(422).json({
+        error: 'This document has no outstanding balance to pay.',
+        code: 'NO_BALANCE_DUE',
+      });
+      return;
+    }
+    if (amount > balanceDue + 0.005) {
+      await client.query('ROLLBACK');
+      res.status(422).json({
+        error: `Payment exceeds the outstanding balance of ${balanceDue.toFixed(2)}.`,
+        code: 'PAYMENT_EXCEEDS_BALANCE',
+        balanceDue,
+      });
+      return;
+    }
     let shiftId: string | null = doc.shift_id;
     if (method === 'cash') {
       const open = await client.query(

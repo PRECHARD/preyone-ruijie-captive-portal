@@ -10,15 +10,24 @@ let _pool: Pool | null = null;
 
 function getPool(): Pool {
   if (!_pool) {
+    // PM2 runs this service as a cluster (currently 4 workers) and the VPS
+    // PostgreSQL allows 100 connections in total, shared with the payment and
+    // invoice processes. A per-worker ceiling of 20 can exhaust the server and
+    // turn ordinary traffic into "too many clients" 500s. Default to 10 (4 ×
+    // 10 = 40 here) and allow tuning per deployment without a code change.
+    const max = Math.max(1, Math.floor(Number(process.env.DB_POOL_MAX ?? 10) || 10));
     _pool = new Pool({
       host: process.env.DB_HOST ?? 'localhost',
       port: Number(process.env.DB_PORT ?? 5432),
       database: process.env.DB_NAME ?? 'captive_portal',
       user: process.env.DB_USER ?? 'postgres',
       password: process.env.DB_PASSWORD ?? '',
-      max: 20,
+      max,
       idleTimeoutMillis: 30_000,
-      connectionTimeoutMillis: 2_000,
+      // Allow a short queue during a burst instead of failing the request as
+      // soon as every connection is busy.
+      connectionTimeoutMillis: 5_000,
+      application_name: process.env.DB_APPLICATION_NAME ?? 'preyone-portal',
       // Server-side guard: any single statement (including a runaway sync batch
       // or a missed index) is killed after 15s instead of pinning a client.
       // Kept modest so slow-but-legit admin reports don't trip it.

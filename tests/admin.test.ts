@@ -461,3 +461,50 @@ describe('Admin routes', () => {
     });
   });
 });
+
+// Regression for the production 500 on a freshly provisioned company's
+// Settings save: PostgreSQL cannot infer the type of a bare $n that only
+// appears in `CASE WHEN $n IS NULL THEN col ELSE NULLIF($n, '') END`, so the
+// update must cast every nullable text placeholder explicitly (42P18).
+describe('PUT /api/admin/company parameter typing', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('casts nullable text placeholders so saving company settings succeeds', async () => {
+    const calls: Array<[string, unknown[]?]> = [];
+    (pool.query as any).mockImplementation(async (sql: string, params?: unknown[]) => {
+      calls.push([sql, params]);
+      if (/SELECT id FROM companies ORDER BY created_at ASC LIMIT 2/.test(sql)) {
+        return { rows: [{ id: 'company-1' }], rowCount: 1 };
+      }
+      if (/UPDATE companies SET/.test(sql)) {
+        return { rows: [{ id: 'company-1', name: 'Skynet Sodza Computers' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const res = await request(createApp())
+      .put('/api/admin/company')
+      .send({
+        name: 'Skynet Sodza Computers',
+        tagline: '',
+        address: '',
+        email: '',
+        supportPhone: '',
+        website: '',
+        invoicePrefix: 'INV',
+        quotePrefix: 'QUO',
+      });
+
+    expect(res.status).toBe(200);
+    const update = calls.find(([sql]) => /UPDATE companies SET/.test(sql));
+    expect(update).toBeTruthy();
+    const sql = update![0];
+    for (const n of [1, 2, 3, 4, 5, 6, 8, 10, 11, 12, 13]) {
+      expect(sql).toContain(`$${n}::text`);
+    }
+    expect(sql).toContain('$9::numeric');
+  });
+});
+

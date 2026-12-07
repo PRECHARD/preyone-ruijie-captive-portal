@@ -1175,7 +1175,11 @@ const SQL = `
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
 
-  CREATE UNIQUE INDEX IF NOT EXISTS idx_pos_customers_name ON pos_customers (lower(name));
+  -- Clients are unique per tenant, not globally: "Prechard Muvirimi" can be a
+  -- customer of two different companies. company_id is added by the multi-tenant
+  -- block below, so the unique index is created there, after the column exists.
+  -- (A global UNIQUE(lower(name)) index made the migration abort as soon as
+  -- a second company had a customer with the same name.)
 
   -- Till shifts (cash-up sessions)
   CREATE TABLE IF NOT EXISTS pos_shifts (
@@ -1340,12 +1344,34 @@ const SQL = `
   -- rows created before this ran.
   ALTER TABLE pos_documents ADD COLUMN IF NOT EXISTS company_id UUID REFERENCES companies(id) ON DELETE SET NULL;
   ALTER TABLE pos_shifts    ADD COLUMN IF NOT EXISTS company_id UUID REFERENCES companies(id) ON DELETE SET NULL;
+  ALTER TABLE pos_customers ADD COLUMN IF NOT EXISTS company_id UUID REFERENCES companies(id) ON DELETE SET NULL;
   UPDATE pos_documents SET company_id = (SELECT id FROM companies ORDER BY created_at LIMIT 1) WHERE company_id IS NULL;
   UPDATE pos_shifts    SET company_id = (SELECT id FROM companies ORDER BY created_at LIMIT 1) WHERE company_id IS NULL;
+  UPDATE pos_customers SET company_id = (SELECT id FROM companies ORDER BY created_at LIMIT 1) WHERE company_id IS NULL;
   ALTER TABLE pos_documents ALTER COLUMN company_id SET NOT NULL;
   ALTER TABLE pos_shifts    ALTER COLUMN company_id SET NOT NULL;
+  ALTER TABLE pos_customers ALTER COLUMN company_id SET NOT NULL;
   CREATE INDEX IF NOT EXISTS idx_pos_documents_company ON pos_documents (company_id);
   CREATE INDEX IF NOT EXISTS idx_pos_shifts_company    ON pos_shifts (company_id);
+
+  -- The client book is unique per tenant (see the note where pos_customers is
+  -- created). This is the index production has always used.
+  CREATE INDEX IF NOT EXISTS idx_pos_customers_company ON pos_customers (company_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_pos_customers_company_name
+    ON pos_customers (company_id, lower(name));
+
+  -- Tenant-first composites for the office workspace. Every document list
+  -- filters company_id and sorts newest-first, so the single-column company
+  -- index still made PostgreSQL sort the tenant's entire history. At 1000+
+  -- tenants these keep list, dashboard and receivable queries index-only.
+  CREATE INDEX IF NOT EXISTS idx_pos_documents_company_created
+    ON pos_documents (company_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_pos_documents_company_type_created
+    ON pos_documents (company_id, doc_type, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_pos_documents_company_status
+    ON pos_documents (company_id, status);
+  CREATE INDEX IF NOT EXISTS idx_pos_products_company_name
+    ON pos_products (company_id, lower(name));
 
   -- Pesepay payment intents. Also originally added by hand; the payments
   -- router writes every column below and the callback settles them.
