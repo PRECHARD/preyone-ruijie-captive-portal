@@ -1954,10 +1954,12 @@ function DocumentDrawer({
 
   const balance = doc ? Number(doc.total) - Number(doc.amount_paid) : 0;
   const cashTenderedNow = Number(payAmount) || 0;
+  // Never let a zero/negative balance silently swallow the typed amount: that
+  // used to post amount 0 and surface as "Payment amount must be positive".
   const cashApplied =
     payMethod === 'cash'
-      ? Math.round(Math.min(cashTenderedNow, balance) * 100) / 100
-      : cashTenderedNow;
+      ? Math.round(Math.min(cashTenderedNow, Math.max(balance, 0)) * 100) / 100
+      : Math.round(cashTenderedNow * 100) / 100;
   const cashDueChange = payMethod === 'cash' ? cashChange(cashTenderedNow, cashApplied) : 0;
   const cashQuick = useMemo(() => cashQuickAmounts(balance), [balance]);
 
@@ -2210,8 +2212,19 @@ function DocumentDrawer({
     onActionDone?.();
   }, [action, doc, drawerSheet, onActionDone, savePdf]);
 
-  const recordPayment = () =>
-    act(async () => {
+  const recordPayment = () => {
+    if (!doc) return;
+    if (balance <= 0.005) {
+      setError(
+        'This document has no outstanding balance to pay. Set its line prices in "Edit document", save it, then record the payment.'
+      );
+      return;
+    }
+    if (cashApplied <= 0) {
+      setError('Enter an amount to apply to this document.');
+      return;
+    }
+    return act(async () => {
       await api.post(`/api/pos/documents/${id}/payments`, {
         amount: cashApplied,
         method: payMethod,
@@ -2223,6 +2236,7 @@ function DocumentDrawer({
       setPayAmount('');
       setPayRef('');
     });
+  };
 
   return (
     <>
@@ -2797,10 +2811,18 @@ function DocumentDrawer({
                       )}
                     </>
                   )}
+                  {balance <= 0.005 && (
+                    <p className="muted small" style={{ marginTop: 10 }}>
+                      No balance is due on this document. Set its line prices under <strong>Edit document</strong>,
+                      save it, then record the payment.
+                    </p>
+                  )}
                   <button
                     className="btn primary"
                     type="button"
-                    disabled={busy || !(Number(payAmount) > 0) || doc.status === 'void'}
+                    disabled={
+                      busy || balance <= 0.005 || !(Number(payAmount) > 0) || doc.status === 'void'
+                    }
                     onClick={() => void recordPayment()}
                     style={{ marginTop: 12, width: '100%', justifyContent: 'center' }}
                   >

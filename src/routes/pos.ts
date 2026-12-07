@@ -3518,10 +3518,6 @@ router.post('/checkout', async (req, res) => {
 router.post('/documents/:id/payments', async (req, res) => {
   const me = req.adminUser!;
   const amount = round2(num(req.body?.amount));
-  if (amount <= 0) {
-    res.status(400).json({ error: 'Payment amount must be positive' });
-    return;
-  }
   const method = PAYMENT_METHODS.includes(str(req.body?.method))
     ? str(req.body.method)
     : 'cash';
@@ -3565,6 +3561,14 @@ router.post('/documents/:id/payments', async (req, res) => {
         error: 'This document has no outstanding balance to pay.',
         code: 'NO_BALANCE_DUE',
       });
+      return;
+    }
+    // Checked after the balance so a zero-total document explains itself
+    // ("no balance due") instead of the misleading "amount must be positive"
+    // that a client sends when it clamps the typed amount to a zero balance.
+    if (amount <= 0) {
+      await client.query('ROLLBACK');
+      res.status(400).json({ error: 'Payment amount must be positive' });
       return;
     }
     if (amount > balanceDue + 0.005) {

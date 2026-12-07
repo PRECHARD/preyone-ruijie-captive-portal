@@ -415,6 +415,33 @@ describe('POS payment posting guards', () => {
     expect(sqls).toContain('ROLLBACK');
   });
 
+  it('explains a zero balance instead of "amount must be positive"', async () => {
+    // The invoice SPA clamps the typed amount to the outstanding balance, so a
+    // $0.00 document made it post amount 0 and surface the misleading message.
+    const doc = { id: DOC_A, status: 'draft', total: '0.00', doc_type: 'invoice', shift_id: null, tax_pct: '0', currency: 'USD' };
+    const client = mockClient(doc, '0.00');
+
+    const res = await request(createApp())
+      .post(`/api/pos/documents/${DOC_A}/payments`)
+      .send({ amount: 0, method: 'cash' });
+
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('NO_BALANCE_DUE');
+    expect(client.query.mock.calls.map((c: any[]) => String(c[0]))).toContain('ROLLBACK');
+  });
+
+  it('still rejects a non-positive amount when a balance is due', async () => {
+    const doc = { id: DOC_A, status: 'unpaid', total: '250.00', doc_type: 'invoice', shift_id: null, tax_pct: '0', currency: 'USD' };
+    mockClient(doc, '0.00');
+
+    const res = await request(createApp())
+      .post(`/api/pos/documents/${DOC_A}/payments`)
+      .send({ amount: 0, method: 'cash' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/positive/i);
+  });
+
   it('rejects a payment larger than the outstanding balance', async () => {
     const doc = { id: DOC_A, status: 'unpaid', total: '250.00', doc_type: 'invoice', shift_id: null, tax_pct: '0', currency: 'USD' };
     const client = mockClient(doc, '0.00');
