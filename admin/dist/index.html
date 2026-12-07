@@ -31,8 +31,8 @@
       @keyframes boot-pulse-text{0%,100%{opacity:.6}50%{opacity:1}}
       @media (prefers-reduced-motion:reduce){.boot-spinner{animation-duration:3s}.boot-spinner-inner img,.boot-text{animation:none}}
     </style>
-    <script type="module" crossorigin src="/assets/index-BJOL1wKM.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-DfZGkBa4.css">
+    <script type="module" crossorigin src="/assets/index-CknIzft8.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-ChpqYIoU.css">
   </head>
   <body>
     <div id="root"></div>
@@ -49,8 +49,9 @@
         var loader = document.getElementById('boot-loader');
         if (!loader) return;
         var isStarlink =
-          window.location.pathname.indexOf('/starlink') === 0 ||
-          window.location.hostname.indexOf('starlink.') === 0;
+          window.location.hostname.indexOf('starlink.') === 0 ||
+          (window.location.hostname !== 'admin.preyone.com' &&
+            window.location.pathname.indexOf('/starlink') === 0);
         if (isStarlink) {
           loader.setAttribute('data-portal', 'starlink');
           var text = document.getElementById('boot-text');
