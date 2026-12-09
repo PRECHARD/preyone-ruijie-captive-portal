@@ -1103,6 +1103,10 @@ const codes = a.voucher_data?.codes;
           bandwidth_mbps_up: data.bandwidth_mbps_up,
           bandwidth_mbps_down: data.bandwidth_mbps_down,
           holder_name: data.holder_name || [data.first_name, data.last_name].filter(Boolean).join(' ') || data.alias || data.redemption_name || null,
+          // Security stamps must ride along or the shared card renders with
+          // no verification QR (Download/Print pass the full row and do).
+          serial_no: data.serial_no ?? null,
+          verify_url: data.verify_url ?? null,
           expires_at: data.expires_at,
           activated_at: data.activated_at,
           created_at: data.created_at,

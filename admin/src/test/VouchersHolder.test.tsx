@@ -61,8 +61,15 @@ vi.mock('../context/AuthContext', () => ({
 }));
 vi.mock('../utils/sound', () => ({ playVoucherSound: vi.fn(), playAlertSound: vi.fn() }));
 vi.mock('../utils/toast', () => ({ showToast: vi.fn() }));
+vi.mock('qrcode', () => ({
+  default: {
+    create: vi.fn(() => ({ modules: { size: 3, data: new Uint8Array(9).fill(1) } })),
+    toDataURL: vi.fn(async () => 'data:image/png;base64,qr'),
+  },
+}));
 
 import { api } from '../api/client';
+import QRCode from 'qrcode';
 import Vouchers from '../pages/Vouchers';
 
 beforeAll(() => {
@@ -249,6 +256,64 @@ describe('Vouchers Manage actions (company.admin gate)', () => {
     // instead of leaving the operator guessing whether anything happened.
     expect(await d.findByRole('button', { name: 'Copied ✓' })).toHaveClass('is-copied');
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('prec-oldcode');
+  });
+
+  it('renders the verification QR into the WhatsApp share image (text unchanged)', async () => {
+    // Regression: shareWhatsApp rebuilt the painter payload as a subset
+    // without serial_no/verify_url, so WhatsApp cards silently had no QR
+    // while Download/Print (full row) did.
+    listState.rows = [{
+      ...listState.defaultRow,
+      serial_no: 'PRE20261001-12345678',
+      verify_url: 'https://wifi.preyone.com/verify/voucher/prec-oldcode?sig=abc123abc123',
+    }];
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    // The file-level canvas stub is a bare Proxy that cannot survive the
+    // painter's gradients; give this test a working-enough 2d context (same
+    // approach as voucherShare.test.ts) plus a fake Image for the logo.
+    const ctxProxy = new Proxy({}, {
+      get: (_t, prop) =>
+        prop === 'measureText' ? () => ({ width: 40 })
+        : prop === 'createLinearGradient' || prop === 'createRadialGradient'
+          ? () => ({ addColorStop: () => undefined })
+          : () => undefined,
+      set: () => true,
+    });
+    HTMLCanvasElement.prototype.getContext = function () { return ctxProxy; } as any;
+    class FakeImage {
+      naturalWidth = 100;
+      naturalHeight = 90;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_v: string) { setTimeout(() => this.onload?.(), 0); }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    HTMLCanvasElement.prototype.toBlob = function (cb: BlobCallback) {
+      cb(new Blob(['jpeg'], { type: 'image/jpeg' }));
+    } as unknown as typeof HTMLCanvasElement.prototype.toBlob;
+    URL.createObjectURL = vi.fn(() => 'blob:mock');
+    URL.revokeObjectURL = vi.fn();
+    HTMLAnchorElement.prototype.click = vi.fn();
+    const openSpy = vi.fn((_url?: string | URL) => ({}));
+    vi.stubGlobal('open', openSpy);
+
+    render(<Vouchers />);
+    const d = await openDetailDialog();
+    fireEvent.click(await d.findByRole('button', { name: 'Share voucher on WhatsApp' }));
+
+    // The shared card was painted with the signed verify link embedded...
+    await waitFor(() =>
+      expect(QRCode.create).toHaveBeenCalledWith(
+        expect.stringContaining('wifi.preyone.com/verify/voucher/prec-oldcode?sig=abc123'),
+        expect.anything()
+      )
+    );
+    // ...and the programmed WhatsApp message text rides along unchanged.
+    await waitFor(() => expect(openSpy).toHaveBeenCalled());
+    const waUrl = decodeURIComponent(String(openSpy.mock.calls[0][0]));
+    expect(waUrl).toContain('*Preyone Voucher*');
+    expect(waUrl).toContain('prec-oldcode');
+    vi.unstubAllGlobals();
   });
 
   it('hides every company.admin action from Staff so they cannot hit a 403', async () => {
