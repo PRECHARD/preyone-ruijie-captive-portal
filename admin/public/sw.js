@@ -13,7 +13,7 @@
  *   - /api/* is never intercepted. Auth, sessions and live telemetry must always
  *     hit the network; caching them would leak data between accounts.
  */
-const VERSION = 'preyone-admin-v2';
+const VERSION = 'preyone-admin-v3';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const OFFLINE_URL = '/offline.html';
@@ -74,7 +74,11 @@ function isCacheableAsset(url) {
 async function networkFirstNavigation(request) {
   const cache = await caches.open(SHELL_CACHE);
   try {
-    const fresh = await fetch(request);
+    // cache:'no-cache' forces revalidation against the origin even when a
+    // heuristically-fresh HTTP response for index.html may sit in the HTTP
+    // cache — a stale shell pins the OLD hashed bundles and the console
+    // looks exactly like the previous deploy after a refresh.
+    const fresh = await fetch(request, { cache: 'no-cache' });
     if (fresh && fresh.ok) {
       await cache.put('/index.html', fresh.clone());
     }

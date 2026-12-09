@@ -1456,14 +1456,19 @@
 }
 
 .voucher-detail--streamlined .vd-tile__value {
-  color: #f8fafc;
-  font-weight: 700;
+  /* Readable by default (laptops): no glow, softer white, eased weight.
+     Small phones restore the glowing treatment below via max-width. */
+  color: #e6edf7;
+  font-weight: 650;
+  font-size: 0.95rem;
+  line-height: 1.35;
+  letter-spacing: 0.005em;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 12px rgba(0, 240, 255, 0.12);
+  text-shadow: none;
 }
 
 .voucher-detail--streamlined .vd-tile__value.vd-mono {
-  color: #f8fafc;
+  color: #e6edf7;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1483,7 +1488,7 @@
 
 .voucher-detail--streamlined .vd-code {
   color: #00F0FF;
-  text-shadow: 0 0 14px rgba(0, 240, 255, 0.4);
+  text-shadow: 0 0 8px rgba(0, 240, 255, 0.2);
 }
 
 .voucher-detail--streamlined .vd-head__package {
@@ -1520,32 +1525,32 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Laptop readability: the cyan glow that looks good at phone size becomes
-   hard on the eyes at desktop viewing distance/size. Above 1024px, drop the
-   text-shadow, soften the pure-white bold, and give the text a touch more
-   size and breathing room. Phones keep the original glowing treatment. */
-@media (min-width: 1024px) {
+/* Phone treatment: small portrait screens keep the original glowing tile
+   text (reads well at phone size/distance). Everything wider — including
+   laptops whose display scaling shrinks the CSS viewport below 1024px —
+   gets the readable, glow-free base treatment above. */
+@media (max-width: 560px) {
   .voucher-detail--streamlined .vd-tile__value {
-    color: #e6edf7;
-    font-weight: 650;
-    font-size: 0.95rem;
-    line-height: 1.35;
-    letter-spacing: 0.005em;
-    text-shadow: none;
+    color: #f8fafc;
+    font-weight: 700;
+    font-size: 0.92rem;
+    line-height: 1.3;
+    letter-spacing: normal;
+    text-shadow: 0 0 12px rgba(0, 240, 255, 0.12);
   }
 
   .voucher-detail--streamlined .vd-tile__value.vd-mono {
-    color: #e6edf7;
+    color: #f8fafc;
   }
 
   .voucher-detail--streamlined .vd-tile__meta {
-    color: #a3b3c9;
-    font-size: 0.72rem;
-    line-height: 1.5;
+    color: #94a3b8;
+    font-size: 0.68rem;
+    line-height: 1.45;
   }
 
   .voucher-detail--streamlined .vd-code {
-    text-shadow: 0 0 8px rgba(0, 240, 255, 0.2);
+    text-shadow: 0 0 14px rgba(0, 240, 255, 0.4);
   }
 }
 

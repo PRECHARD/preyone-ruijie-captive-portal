@@ -1742,6 +1742,23 @@ const SQL = `
          END
    WHERE shelf_expires_at IS NULL;
 
+  -- Renewal-cycle activation backfill: a voucher renewed before the renew
+  -- endpoint stamped activated_at still carries its ORIGINAL activation date,
+  -- so the list, consumption detail and /api/check-usage all showed the old
+  -- cycle. Re-anchor those rows at their last renewal; the list derivation
+  -- still prefers an exact post-renewal redemption when one exists.
+  -- Idempotent: only rows whose activated_at predates the last renewal move.
+  UPDATE vouchers v
+     SET activated_at = rn.last_renewed_at
+    FROM (
+      SELECT voucher_id, MAX(sold_at) AS last_renewed_at
+        FROM sales
+       WHERE sale_type = 'renewal'
+       GROUP BY voucher_id
+    ) rn
+   WHERE rn.voucher_id = v.id
+     AND (v.activated_at IS NULL OR v.activated_at < rn.last_renewed_at);
+
   CREATE INDEX IF NOT EXISTS idx_vouchers_batch_id ON vouchers (batch_id) WHERE batch_id IS NOT NULL;
 
   -- First-device lock facts on voucher_devices: the earliest active binding
