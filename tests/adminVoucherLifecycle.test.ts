@@ -753,6 +753,45 @@ describe('POST /api/admin/vouchers/:id/void + /unvoid', () => {
   });
 });
 
+describe('archived vouchers: traceable list + restore', () => {
+  it('status=Archived flips the list to soft-deleted rows (traceable by code search)', async () => {
+    mockAuth({ id: 'mgr-1', role: 'Manager', fullName: 'Lesly' });
+    mockPoolQuery
+      .mockResolvedValueOnce({ rows: [{ n: 3 }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'v-9', code: 'OLDCODE', deleted_at: '2026-12-01T00:00:00Z' }] });
+
+    const res = await request(createApp()).get('/api/admin/vouchers?status=Archived&search=oldcode');
+
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(3);
+    expect(sqlOf(mockPoolQuery.mock.calls[0])).toContain('v.deleted_at IS NOT NULL');
+    expect(sqlOf(mockPoolQuery.mock.calls[0])).not.toContain('v.deleted_at IS NULL');
+  });
+
+  it('manager restore clears the tombstone and re-enables (unless voided)', async () => {
+    mockAuth({ id: 'mgr-1', role: 'Manager', fullName: 'Lesly' });
+    mockPoolQuery
+      .mockResolvedValueOnce({ rows: [{ id: 'v-1', code: 'ABC123', deleted_at: '2026-12-01T00:00:00Z', voided_at: null, is_disabled: true }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'v-1', code: 'ABC123', is_disabled: false }], rowCount: 1 });
+
+    const res = await request(createApp()).post('/api/admin/vouchers/v-1/restore').send({});
+
+    expect(res.status).toBe(200);
+    expect(res.body.deleted_at).toBeNull();
+    expect(res.body.is_disabled).toBe(false);
+    expect(sqlOf(mockPoolQuery.mock.calls[1])).toContain('deleted_at = NULL');
+  });
+
+  it('409s restore on a voucher that is not archived', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    mockPoolQuery.mockResolvedValueOnce({ rows: [{ id: 'v-1', code: 'ABC123', deleted_at: null, voided_at: null, is_disabled: false }] });
+
+    const res = await request(createApp()).post('/api/admin/vouchers/v-1/restore').send({});
+
+    expect(res.status).toBe(409);
+  });
+});
+
 describe('design invariants', () => {
   const adminSrc = readFileSync(resolve(__dirname, '../src/routes/admin.ts'), 'utf8');
 

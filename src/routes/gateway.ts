@@ -292,6 +292,19 @@ gatewayRouter.get('/api/radius/acct', async (req: Request, res: Response) => {
       }
     }
 
+    // Stamp the account's MAC from RADIUS traffic when signup never carried
+    // one (WiFiDog signups send no client_mac): accounting attribution and
+    // Active Sessions both key off users.mac_address / voucher_devices.
+    await pool.query(
+      `UPDATE users SET mac_address = $2
+       WHERE id IN (
+         SELECT user_id FROM voucher_devices
+         WHERE mac_norm = $1 AND is_active = TRUE AND user_id IS NOT NULL
+       )
+       AND (mac_address IS NULL OR mac_address = '')`,
+      [mac, mac]
+    ).catch(() => undefined);
+
     res.json({ ok: true });
   } catch (err) {
     console.error('RADIUS acct error:', err);

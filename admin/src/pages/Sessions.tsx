@@ -76,6 +76,52 @@ export default function Sessions() {
     totalRedeemed: data?.totalRedeemed ?? null,
   };
 
+  // Portal-account sessions (voucher_code + auth recorded at sign-up). Shown
+  // alongside Ruijie cloud clients too — cloud rows alone often carry no
+  // voucher code, and hiding this table whenever the cloud returned anyone
+  // made the tab look broken even with live portal sessions.
+  const portalTable = portalSessions.length > 0 ? (
+    <div className="card">
+      <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', fontWeight: 600, fontSize: 13 }}>
+        Portal sessions <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>— voucher &amp; auth recorded at sign-up</span>
+      </div>
+      <Table
+        columns={[
+          { key: 'full_name', label: 'User' },
+          { key: 'voucher_code', label: 'Voucher', width: '120px', render: (r: any) => <span className="code-cell">{r.voucher_code || '—'}</span> },
+          { key: 'auth_method', label: 'Auth', width: '100px', render: (r: any) => (
+            <Badge variant={r.auth_method === 'VOUCHER' ? 'active' : 'inactive'}>
+              {r.auth_method ?? (r.voucher_code ? 'VOUCHER' : 'MAC_AUTO')}
+            </Badge>
+          )},
+          { key: 'mac_address', label: 'MAC', width: '150px', render: (r: any) => <code style={{ fontSize: 11 }}>{r.mac_address || '—'}</code> },
+          { key: 'ip_address', label: 'IP', width: '130px' },
+          { key: 'data_used_bytes', label: 'Data Used', width: '120px', render: (r: any) => {
+            const b = r.data_used_bytes || 0;
+            if (b >= 1073741824) return `${(b / 1073741824).toFixed(1)} GB`;
+            if (b >= 1048576) return `${(b / 1048576).toFixed(1)} MB`;
+            return '0 MB';
+          }},
+          { key: 'data_left_bytes', label: 'Data Left', width: '120px', render: (r: any) => {
+            if (r.is_uncapped) return 'Unlimited';
+            const b = r.data_left_bytes;
+            if (b == null) return '—';
+            if (b >= 1073741824) return `${(b / 1073741824).toFixed(1)} GB`;
+            if (b >= 1048576) return `${(b / 1048576).toFixed(1)} MB`;
+            return '0 MB';
+          }},
+          { key: 'status', label: 'Status', width: '90px', render: (r: any) => <Badge variant={r.active !== false ? 'active' : 'inactive'}>{r.active !== false ? 'Active' : 'Expired'}</Badge> },
+          { key: 'session_expires_at', label: 'Expires', width: '160px', render: (r: any) => {
+            if (!r.session_expires_at) return '—';
+            const expiringSoon = new Date(r.session_expires_at).getTime() - Date.now() < 1800000 && r.active !== false;
+            return <span style={expiringSoon ? { color: 'var(--orange)' } : {}}>{new Date(r.session_expires_at).toLocaleString()}{expiringSoon ? ' ⚠' : ''}</span>;
+          }},
+        ]}
+        data={portalSessions}
+      />
+    </div>
+  ) : null;
+
   return (
     <div className="page">
       <div className="page-header">
@@ -124,6 +170,7 @@ export default function Sessions() {
               }
             />
           </div>
+          {portalTable}
         </>
       ) : (
         <>
@@ -136,44 +183,7 @@ export default function Sessions() {
           )}
           {portalSessions.length === 0 ? (
             <EmptyState icon="🌙" title="No Active Sessions" message="No users are currently connected." />
-          ) : (
-            <div className="card">
-              <Table
-                columns={[
-                  { key: 'full_name', label: 'User' },
-                  { key: 'voucher_code', label: 'Voucher', width: '120px', render: (r: any) => <span className="code-cell">{r.voucher_code}</span> },
-                  { key: 'auth_method', label: 'Auth', width: '100px', render: (r: any) => (
-                    <Badge variant={r.auth_method === 'VOUCHER' ? 'active' : 'inactive'}>
-                      {r.auth_method ?? (r.voucher_code ? 'VOUCHER' : 'MAC_AUTO')}
-                    </Badge>
-                  )},
-                  { key: 'mac_address', label: 'MAC', width: '150px', render: (r: any) => <code style={{ fontSize: 11 }}>{r.mac_address || '—'}</code> },
-                  { key: 'ip_address', label: 'IP', width: '130px' },
-                  { key: 'data_used_bytes', label: 'Data Used', width: '120px', render: (r: any) => {
-                    const b = r.data_used_bytes || 0;
-                    if (b >= 1073741824) return `${(b / 1073741824).toFixed(1)} GB`;
-                    if (b >= 1048576) return `${(b / 1048576).toFixed(1)} MB`;
-                    return '0 MB';
-                  }},
-                  { key: 'data_left_bytes', label: 'Data Left', width: '120px', render: (r: any) => {
-                    if (r.is_uncapped) return 'Unlimited';
-                    const b = r.data_left_bytes;
-                    if (b == null) return '—';
-                    if (b >= 1073741824) return `${(b / 1073741824).toFixed(1)} GB`;
-                    if (b >= 1048576) return `${(b / 1048576).toFixed(1)} MB`;
-                    return '0 MB';
-                  }},
-                  { key: 'status', label: 'Status', width: '90px', render: (r: any) => <Badge variant={r.active !== false ? 'active' : 'inactive'}>{r.active !== false ? 'Active' : 'Expired'}</Badge> },
-                  { key: 'session_expires_at', label: 'Expires', width: '160px', render: (r: any) => {
-                    if (!r.session_expires_at) return '—';
-                    const expiringSoon = new Date(r.session_expires_at).getTime() - Date.now() < 1800000 && r.active !== false;
-                    return <span style={expiringSoon ? { color: 'var(--orange)' } : {}}>{new Date(r.session_expires_at).toLocaleString()}{expiringSoon ? ' ⚠' : ''}</span>;
-                  }},
-                ]}
-                data={portalSessions}
-              />
-            </div>
-          )}
+          ) : portalTable}
         </>
       )}
     </div>

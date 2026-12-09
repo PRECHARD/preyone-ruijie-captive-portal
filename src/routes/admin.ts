@@ -410,7 +410,7 @@ const VOUCHER_SORT_COLUMNS: Record<string, string> = {
   used: 'v.used_count',
   status: 'vs.status',
 };
-const VOUCHER_STATUS_VALUES = ['Unused', 'Active', 'Expired', 'Disabled'];
+const VOUCHER_STATUS_VALUES = ['Unused', 'Active', 'Expired', 'Disabled', 'Voided'];
 
 adminRouter.get('/vouchers', async (req: Request, res: Response) => {
   const params: any[] = [];
@@ -429,7 +429,12 @@ adminRouter.get('/vouchers', async (req: Request, res: Response) => {
   }
 
   const status = typeof req.query.status === 'string' ? req.query.status : '';
-  if (VOUCHER_STATUS_VALUES.includes(status)) {
+  // 'Archived' is not a voucher_status value: it flips the working set to
+  // soft-deleted rows so archived vouchers stay traceable/searchable by code
+  // instead of vanishing from every list.
+  if (status === 'Archived') {
+    where[0] = 'v.deleted_at IS NOT NULL';
+  } else if (VOUCHER_STATUS_VALUES.includes(status)) {
     params.push(status);
     where.push(`vs.status = $${params.length}`);
   }
@@ -1278,6 +1283,41 @@ adminRouter.delete('/vouchers/:id', requirePermission(PERMISSIONS.COMPANY_ADMIN)
     `Deleted voucher ${voucher.code}`
   );
   res.json({ message: `Voucher ${rows[0].code} deleted`, code: rows[0].code });
+});
+
+// ── Restore archived voucher: clear the soft-delete tombstone ──
+// Archived (DELETE) vouchers stay fully traceable: they appear under the
+// Archived list filter, searchable by code, with this audit trail. Restoring
+// re-enables the code unless it is also voided (voided_at wins — a voided
+// voucher stays disabled until unvoided).
+adminRouter.post('/vouchers/:id/restore', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const params: any[] = [req.params.id];
+  let sql = `SELECT id, code, deleted_at, voided_at, is_disabled FROM vouchers WHERE id = $1`;
+  if (req.adminUser!.role === 'Staff') {
+    params.push(req.adminUser!.id);
+    sql += ` AND sold_by = $2`;
+  }
+  const { rows: found } = await pool.query(sql, params);
+  const voucher = found[0];
+  if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+  if (!voucher.deleted_at) { res.status(409).json({ error: 'Voucher is not archived.' }); return; }
+
+  const wasVoided = !!voucher.voided_at;
+  const { rows } = await pool.query(
+    `UPDATE vouchers
+     SET deleted_at = NULL, is_disabled = CASE WHEN voided_at IS NOT NULL THEN TRUE ELSE FALSE END
+     WHERE id = $1 RETURNING id, code, is_disabled`,
+    [voucher.id]
+  );
+  await recordAuditLog(
+    req.adminUser!.id,
+    req.adminUser!.fullName,
+    'voucher_restore',
+    'voucher',
+    voucher.id,
+    `Restored archived voucher ${voucher.code}${wasVoided ? ' (remains voided)' : ''}`
+  );
+  res.json({ id: rows[0].id, code: rows[0].code, deleted_at: null, is_disabled: rows[0].is_disabled });
 });
 
 // ── Void / unvoid (Manager/CEO): nullify a voucher and reverse its sales ──
@@ -2551,7 +2591,7 @@ adminRouter.get('/active-sessions', async (req: Request, res: Response) => {
            u.session_expires_at, u.created_at,
            v.duration_min, v.max_uses, v.used_count, v.data_limit_gb, v.is_uncapped,
            v.bandwidth_mbps_up, v.bandwidth_mbps_down, v.price_amount AS voucher_price,
-           v.code AS voucher_code,
+           COALESCE(v.code, u.voucher_code) AS voucher_code,
            wp.data_used_bytes, wp.data_quota_bytes, wp.session_start
     FROM users u
     LEFT JOIN vouchers v ON UPPER(u.voucher_code) = UPPER(v.code)

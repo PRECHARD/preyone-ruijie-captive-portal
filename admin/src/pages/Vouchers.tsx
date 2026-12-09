@@ -694,6 +694,25 @@ const codes = a.voucher_data?.codes;
     }
   };
 
+  // ── Restore archived (soft-deleted) voucher — POST /vouchers/:id/restore ──
+  const handleRestore = async (v: Voucher) => {
+    const ok = window.confirm(
+      `Restore archived voucher ${lc(v.code)}? It becomes redeemable again${v.voided_at ? ' once unvoided (it stays voided/disabled until then)' : ''}.`
+    );
+    if (!ok) return;
+    setVoucherActionBusy(v.id);
+    try {
+      const data = await api.post<any>(`/vouchers/${v.id}/restore`, {});
+      showToast({ title: 'Voucher Restored', message: `"${lc(v.code)}" restored from archive`, type: 'success' });
+      setDetailVoucher(prev => (prev && prev.id === v.id ? { ...prev, deleted_at: null, is_disabled: data.is_disabled } : prev));
+      reloadVouchers();
+    } catch (err: any) {
+      showToast({ title: 'Failed', message: err.message || 'Could not restore voucher', type: 'error' });
+    } finally {
+      setVoucherActionBusy(null);
+    }
+  };
+
   const handleApprovalRequest = async () => {
     if (!selectedPkg) return;
     try {
@@ -1207,7 +1226,7 @@ const codes = a.voucher_data?.codes;
 
   const isRestrictedTier = selectedPkg && APPROVAL_TIERS.includes(selectedPkg.tier_name);
   const createDisabled = creating || (needsClockIn && !isClockedIn && !isRestrictedTier);
-  const listStatuses = ['all', 'Unused', 'Active', 'Expired', 'Disabled', 'Voided'];
+  const listStatuses = ['all', 'Unused', 'Active', 'Expired', 'Disabled', 'Voided', 'Archived'];
   const searchTerm = voucherSearch.trim().toUpperCase();
   const compactSearch = searchTerm.replace(/\s+/g, '');
   const compactPhoneSearch = searchTerm.replace(/[\s-]/g, '');
@@ -2022,6 +2041,14 @@ const codes = a.voucher_data?.codes;
                   <span className="vd-tile__meta">{v.price_amount ? '$' + parseFloat(v.price_amount).toFixed(2) : 'No price recorded'}</span>
                 </div>
 
+                {v.deleted_at && (
+                  <div className="vd-tile">
+                    <span className="vd-label">Archived</span>
+                    <span className="vd-tile__value">{fmtDate(v.deleted_at)}</span>
+                    <span className="vd-tile__meta">Soft-deleted — traceable here, restorable by Manager/CEO</span>
+                  </div>
+                )}
+
                 {v.voided_at && (
                   <div className="vd-tile">
                     <span className="vd-label">Voided</span>
@@ -2143,7 +2170,7 @@ const codes = a.voucher_data?.codes;
               </details>
 
               <div className="vd-actionbar">
-                {canManageVoucher && !v.voided_at && (
+                {canManageVoucher && !v.voided_at && !v.deleted_at && (
                   <div className="vd-actionbar__group vd-actionbar__group--primary">
                     <button className="btn-sm vd-action vd-action--renew" onClick={() => openRenew(v)}>
                       <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -2259,20 +2286,32 @@ const codes = a.voucher_data?.codes;
                         Unvoid
                       </button>
                     )}
-                    <button className="btn-sm vd-action" disabled={voucherActionBusy === v.id} onClick={() => handleArchive(v)} title="Soft-delete this voucher (history preserved)">
-                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                        <path d="M3 6h14M5 6v11h10V6M8 6V3h4v3" />
-                        <path d="M8 9v5M12 9v5" />
-                      </svg>
-                      Archive
-                    </button>
-                    <button className="btn-sm vd-action vd-action--danger" onClick={() => setDeleteTarget(v)}>
-                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                        <path d="M4 6h12M6 6v11h8V6M8 6V3h4v3" />
-                        <path d="M8 9v5M12 9v5" />
-                      </svg>
-                      Delete
-                    </button>
+                    {v.deleted_at ? (
+                      <button className="btn-sm vd-action vd-action--enable" disabled={voucherActionBusy === v.id} onClick={() => handleRestore(v)} title="Restore this archived voucher">
+                        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <path d="M4 9h8a5 5 0 0 1 0 10H7" />
+                          <path d="M7 5l-3 4 3 4" />
+                        </svg>
+                        Restore
+                      </button>
+                    ) : (
+                      <>
+                        <button className="btn-sm vd-action" disabled={voucherActionBusy === v.id} onClick={() => handleArchive(v)} title="Soft-delete this voucher (history preserved)">
+                          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                            <path d="M3 6h14M5 6v11h10V6M8 6V3h4v3" />
+                            <path d="M8 9v5M12 9v5" />
+                          </svg>
+                          Archive
+                        </button>
+                        <button className="btn-sm vd-action vd-action--danger" onClick={() => setDeleteTarget(v)}>
+                          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                            <path d="M4 6h12M6 6v11h8V6M8 6V3h4v3" />
+                            <path d="M8 9v5M12 9v5" />
+                          </svg>
+                          Delete
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>

@@ -9,7 +9,7 @@ import { pool } from '../db/pool';
 import { buildRuijieSuccessUrl, WISPrSessionConfig } from '../utils/redirect';
 import { transformToWISPrProfile } from '../utils/wisprTransformer';
 import { sendPortalAccountCreated, sendPortalSignupConfirmation, sendPortalEmailVerification, sendPortalForgotPassword, sendTransitPasswordSetup } from '../services/notificationService';
-import { listDevices, unbindDevice, getDeviceLimit, normalizeMac } from '../services/deviceBinding';
+import { bindDevice, listDevices, unbindDevice, getDeviceLimit, normalizeMac } from '../services/deviceBinding';
 import { setPreyoneCookie } from '../utils/ssoCookie';
 import { formatZimPhone } from '../utils/phone';
 
@@ -73,7 +73,9 @@ authRouter.post('/signup', signupLimiter, signupValidators, async (req: Request,
   const acceptedTos = req.body.acceptedTos === true || req.body.acceptedTos === 'true';
   const signupPhone = phone || 'N/A';
   const signupEmail = email?.trim() || null;
-  const macAddress = (req.query.client_mac as string) ?? (req.query.mac as string) ?? (req.query.clientMac as string) ?? (req.headers['x-client-mac'] as string) ?? null;
+  const macAddress = (req.query.client_mac as string) ?? (req.query.mac as string) ?? (req.query.clientMac as string)
+    ?? (req.body?.client_mac as string) ?? (req.body?.mac as string) ?? (req.body?.clientMac as string) ?? (req.body?.macAddress as string)
+    ?? (req.headers['x-client-mac'] as string) ?? null;
   const ipAddress  = (req.query.ip  as string) ?? req.ip ?? null;
   const nasip      = (req.query.nas_ip as string) ?? (req.query.nasip as string) ?? (req.query.wlanacname as string) ?? null;
   const loginUrl   = (req.query.login_url as string) ?? null;
@@ -187,6 +189,26 @@ authRouter.post('/signup', signupLimiter, signupValidators, async (req: Request,
     );
 
     await client.query('COMMIT');
+
+    // Record the redeeming device as an active voucher binding (best-effort,
+    // after COMMIT so it can never fail or roll back a completed signup):
+    // Active Sessions resolution and RADIUS device-limit enforcement key off
+    // voucher_devices, which previously only ever got rows from the
+    // secondary-device RADIUS branch — first-device portal signups left none.
+    if (macAddress) {
+      try {
+        await bindDevice({
+          voucherId: v.id,
+          voucherCode: canonicalCode,
+          tierName: v.package_tier,
+          maxDevices: null,
+          mac: macAddress,
+          userId: userRows[0].id,
+        });
+      } catch (err) {
+        console.warn('[auth] device bind on signup failed (non-fatal):', err instanceof Error ? err.message : err);
+      }
+    }
 
     // Send confirmation email (non-blocking)
     if (signupEmail) {
