@@ -164,7 +164,7 @@ const SALES_SQL = `
     LEFT JOIN vouchers v ON v.id = s.voucher_id
     LEFT JOIN pos_documents d ON d.id = s.document_id
     LEFT JOIN admin_users a ON a.id = s.sold_by AND a.deleted_at IS NULL
-   WHERE s.sold_at >= $1 AND s.sold_at < $2
+   WHERE s.sold_at >= $1 AND s.sold_at < $2 AND s.voided_at IS NULL
    ORDER BY s.sold_at ASC`;
 
 /** One row per sale in the period, shaped for the report columns. */
@@ -570,7 +570,7 @@ export async function buildMonthEndSummary(
                       COUNT(*)::int AS sales_count,
                       COALESCE(SUM(s.amount), 0)::float AS gross
                  FROM sales s
-                WHERE s.sold_by IS NOT NULL
+                WHERE s.sold_by IS NOT NULL AND s.voided_at IS NULL
                   AND s.sold_at >= $1 AND s.sold_at < $2
                 GROUP BY s.sold_by
              ) sa ON sa.sold_by = a.id

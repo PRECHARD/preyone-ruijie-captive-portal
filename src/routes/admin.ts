@@ -525,7 +525,7 @@ adminRouter.get('/vouchers', async (req: Request, res: Response) => {
              MAX(s.sold_at) AS last_renewed_at,
              MAX(s.amount)::float AS last_renewal_amount
       FROM sales s
-      WHERE s.voucher_id = v.id AND s.sale_type = 'renewal'
+      WHERE s.voucher_id = v.id AND s.sale_type = 'renewal' AND s.voided_at IS NULL
     ) ren ON TRUE
     WHERE ${whereSql}`;
 
@@ -607,7 +607,7 @@ async function loadScopedVoucher(
   const params: any[] = [voucherId];
   let sql = `SELECT id, code, package_tier, expires_at, is_disabled, deleted_at, used_count, max_uses,
                     price_amount, duration_min, data_limit_gb, is_uncapped,
-                    bandwidth_mbps_up, bandwidth_mbps_down, max_devices, activated_at,
+                    bandwidth_mbps_up, bandwidth_mbps_down, max_devices, activated_at, voided_at,
                     serial_no, signature, shelf_expires_at, batch_id, batch_index, batch_count, batch_digest
              FROM vouchers v WHERE v.id = $1 AND v.deleted_at IS NULL`;
   if (role === 'Staff') {
@@ -621,6 +621,7 @@ async function loadScopedVoucher(
 adminRouter.post('/vouchers/:id/disable', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
   const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
   if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+  if (voucher.voided_at) { res.status(409).json({ error: 'Voucher is voided — unvoid it before enabling/disabling.' }); return; }
 
   // Default to disabling; an explicit `disabled: false` re-enables.
   const disabled = req.body?.disabled !== false;
@@ -726,6 +727,7 @@ adminRouter.patch('/vouchers/:id', async (req: Request, res: Response) => {
 adminRouter.post('/vouchers/:id/extend', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
   const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
   if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+  if (voucher.voided_at) { res.status(409).json({ error: 'Voucher is voided — unvoid it before extending.' }); return; }
 
   const minutes = parseInt(String(req.body?.minutes ?? ''), 10);
   if (!Number.isFinite(minutes) || minutes <= 0) {
@@ -860,6 +862,7 @@ adminRouter.post('/vouchers/:id/extend', requirePermission(PERMISSIONS.COMPANY_A
 adminRouter.post('/vouchers/:id/renew', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
   const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
   if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+  if (voucher.voided_at) { res.status(409).json({ error: 'Voucher is voided — unvoid it before renewing/reselling.' }); return; }
 
   // A renewal books money, so it follows the same clock-in rule as a new sale.
   if (req.adminUser!.role !== 'CEO') {
@@ -1095,6 +1098,7 @@ adminRouter.post('/vouchers/:id/renew', requirePermission(PERMISSIONS.COMPANY_AD
 adminRouter.post('/vouchers/:id/reset-ruijie', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
   const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
   if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+  if (voucher.voided_at) { res.status(409).json({ error: 'Voucher is voided — unvoid it before resetting Ruijie usage.' }); return; }
   const remote = await findRuijieVoucherByCode(voucher.code);
   if (!remote) {
     res.status(404).json({ error: `Voucher ${voucher.code} was not found in Ruijie Cloud` });
@@ -1276,6 +1280,237 @@ adminRouter.delete('/vouchers/:id', requirePermission(PERMISSIONS.COMPANY_ADMIN)
   res.json({ message: `Voucher ${rows[0].code} deleted`, code: rows[0].code });
 });
 
+// ── Void / unvoid (Manager/CEO): nullify a voucher and reverse its sales ──
+//
+// Void is the permanent-feeling counterpart to the reversible Disable:
+// the code is disabled locally AND in Ruijie Cloud, live portal sessions are
+// expired (gateway RADIUS auth keys off users.session_expires_at), device
+// bindings are released, any pooled Ruijie copy is marked voided, and EVERY
+// sale recorded against the voucher is reversed in full — sales.voided_at is
+// stamped (revenue aggregations exclude voided sales) and handed-over
+// cash_handover totals are decremented. A reason is required and audit-logged.
+// Unvoid symmetrically re-enables the code (locally + in Ruijie), clears the
+// void stamps and restores handover totals; sessions/device bindings are NOT
+// restored — the customer simply signs in again with the re-enabled code.
+// Unlike DELETE, void does not set deleted_at, so the voucher stays visible
+// (derived status 'Voided') and manageable for unvoid.
+
+async function loadVoidableVoucher(client: any, adminUserId: string, role: string, voucherId: string): Promise<any | null> {
+  const params: any[] = [voucherId];
+  let sql = `SELECT id, code, package_tier, is_disabled, deleted_at, voided_at, void_reason
+             FROM vouchers WHERE id = $1 FOR UPDATE`;
+  if (role === 'Staff') {
+    params.push(adminUserId);
+    sql = `SELECT v.id, v.code, v.package_tier, v.is_disabled, v.deleted_at, v.voided_at, v.void_reason
+           FROM vouchers v WHERE v.id = $1 AND v.sold_by = $2 FOR UPDATE`;
+  }
+  const { rows } = await client.query(sql, params);
+  return rows[0] ?? null;
+}
+
+adminRouter.post('/vouchers/:id/void', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (reason.length < 3 || reason.length > 500) {
+    res.status(422).json({ error: 'A void reason (3-500 characters) is required.' }); return;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const voucher = await loadVoidableVoucher(client, req.adminUser!.id, req.adminUser!.role, req.params.id);
+    if (!voucher) { await client.query('ROLLBACK'); res.status(404).json({ error: 'Voucher not found' }); return; }
+    if (voucher.voided_at) { await client.query('ROLLBACK'); res.status(409).json({ error: 'Voucher is already voided.' }); return; }
+
+    const { rows: updatedRows } = await client.query(
+      `UPDATE vouchers SET is_disabled = TRUE, voided_at = NOW(), voided_by = $1, void_reason = $2
+       WHERE id = $3 RETURNING id, code, voided_at`,
+      [req.adminUser!.id, reason, voucher.id]
+    );
+
+    let ruijieSync: RuijieVoucherSyncResult = {
+      synced: false, skipped: true, reason: 'not_attempted', updated: false, reset: false, disabled: false,
+    };
+    const remote = await findRuijieVoucherByCode(voucher.code);
+    if (remote) {
+      try {
+        ruijieSync = await syncRuijieVoucher(remote, { disabled: true });
+      } catch (err: any) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        res.status(502).json({
+          error: `Void not saved: Ruijie Cloud rejected the change — ${err?.message || 'unknown Ruijie error'}`,
+        });
+        return;
+      }
+    } else {
+      ruijieSync = { synced: false, skipped: true, reason: 'not_found_in_ruijie', updated: false, reset: false, disabled: false };
+    }
+
+    // Cut live access immediately: gateway/RADIUS auth requires a future
+    // users.session_expires_at, and device bindings must not survive a void.
+    await client.query(
+      `UPDATE users SET session_expires_at = NOW()
+       WHERE UPPER(voucher_code) = UPPER($1) AND session_expires_at > NOW()`,
+      [voucher.code]
+    );
+    await client.query(
+      `UPDATE voucher_devices SET is_active = FALSE, unbound_at = NOW(), unbound_by = $1, unbound_reason = 'Voucher voided'
+       WHERE voucher_id = $2 AND is_active = TRUE`,
+      [req.adminUser!.id, voucher.id]
+    );
+    await client.query(
+      `UPDATE ruijie_vouchers SET pool_status = 'voided'
+       WHERE code_no = $1 AND pool_status IN ('available', 'assigned')`,
+      [voucher.code]
+    );
+
+    // Full sale reversal: stamp every live sale of this voucher voided and
+    // unwind handed-over handover totals (pending sales simply drop out of
+    // revenue/handover eligibility while voided_at is set).
+    const { rows: sales } = await client.query(
+      `SELECT id, amount, handover_id, handover_status FROM sales
+       WHERE voucher_id = $1 AND voided_at IS NULL FOR UPDATE`,
+      [voucher.id]
+    );
+    let reversedTotal = 0;
+    for (const sale of sales) {
+      const amount = Number(sale.amount) || 0;
+      reversedTotal += amount;
+      await client.query(
+        `UPDATE sales SET voided_at = NOW(), voided_by = $1 WHERE id = $2`,
+        [req.adminUser!.id, sale.id]
+      );
+      if (sale.handover_id && sale.handover_status === 'handed_over') {
+        await client.query(
+          `UPDATE cash_handovers
+           SET total_amount = GREATEST(total_amount - $1, 0), sale_count = GREATEST(sale_count - 1, 0)
+           WHERE id = $2`,
+          [amount, sale.handover_id]
+        );
+      }
+    }
+
+    await client.query('COMMIT');
+    await recordAuditLog(
+      req.adminUser!.id,
+      req.adminUser!.fullName,
+      'voucher_void',
+      'voucher',
+      voucher.id,
+      `Voided voucher ${voucher.code} · reason: ${reason} · reversed $${reversedTotal.toFixed(2)} (${sales.length} sale(s))` +
+        ` · Ruijie ${ruijieSync.disabled ? 'disabled' : `not disabled (${ruijieSync.reason || 'already in sync'})`}`
+    );
+    res.json({
+      id: updatedRows[0].id,
+      code: updatedRows[0].code,
+      voided_at: updatedRows[0].voided_at,
+      void_reason: reason,
+      is_disabled: true,
+      reversed_sales: sales.map((s: any) => s.id),
+      reversed_total: reversedTotal,
+      ruijie_sync: ruijieSync,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
+adminRouter.post('/vouchers/:id/unvoid', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const voucher = await loadVoidableVoucher(client, req.adminUser!.id, req.adminUser!.role, req.params.id);
+    if (!voucher) { await client.query('ROLLBACK'); res.status(404).json({ error: 'Voucher not found' }); return; }
+    if (!voucher.voided_at) { await client.query('ROLLBACK'); res.status(409).json({ error: 'Voucher is not voided.' }); return; }
+
+    let ruijieSync: RuijieVoucherSyncResult = {
+      synced: false, skipped: true, reason: 'not_attempted', updated: false, reset: false, disabled: false,
+    };
+    const remote = await findRuijieVoucherByCode(voucher.code);
+    if (remote) {
+      try {
+        ruijieSync = await syncRuijieVoucher(remote, { disabled: false });
+      } catch (err: any) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        res.status(502).json({
+          error: `Unvoid not saved: Ruijie Cloud rejected the change — ${err?.message || 'unknown Ruijie error'}`,
+        });
+        return;
+      }
+    } else {
+      ruijieSync = { synced: false, skipped: true, reason: 'not_found_in_ruijie', updated: false, reset: false, disabled: false };
+    }
+
+    const { rows: updatedRows } = await client.query(
+      `UPDATE vouchers SET is_disabled = FALSE, voided_at = NULL, voided_by = NULL, void_reason = NULL
+       WHERE id = $1 RETURNING id, code`,
+      [voucher.id]
+    );
+
+    await client.query(
+      `UPDATE ruijie_vouchers
+       SET pool_status = CASE WHEN payment_id IS NULL THEN 'available' ELSE 'assigned' END
+       WHERE code_no = $1 AND pool_status = 'voided'`,
+      [voucher.code]
+    );
+
+    // Restore the sales void stamped on this voucher and re-add any
+    // handed-over amounts to their handover totals (symmetric with void).
+    // Live sessions/bindings are deliberately NOT restored.
+    const { rows: sales } = await client.query(
+      `SELECT id, amount, handover_id, handover_status FROM sales
+       WHERE voucher_id = $1 AND voided_at IS NOT NULL FOR UPDATE`,
+      [voucher.id]
+    );
+    let restoredTotal = 0;
+    for (const sale of sales) {
+      const amount = Number(sale.amount) || 0;
+      restoredTotal += amount;
+      await client.query(
+        `UPDATE sales SET voided_at = NULL, voided_by = NULL WHERE id = $1`,
+        [sale.id]
+      );
+      if (sale.handover_id && sale.handover_status === 'handed_over') {
+        await client.query(
+          `UPDATE cash_handovers
+           SET total_amount = total_amount + $1, sale_count = sale_count + 1
+           WHERE id = $2`,
+          [amount, sale.handover_id]
+        );
+      }
+    }
+
+    await client.query('COMMIT');
+    await recordAuditLog(
+      req.adminUser!.id,
+      req.adminUser!.fullName,
+      'voucher_unvoid',
+      'voucher',
+      voucher.id,
+      `Unvoided voucher ${voucher.code}${reason ? ` · reason: ${reason}` : ''} · restored $${restoredTotal.toFixed(2)} (${sales.length} sale(s))` +
+        ` · Ruijie ${ruijieSync.disabled ? 'toggled' : `not toggled (${ruijieSync.reason || 'already in sync'})`}`
+    );
+    res.json({
+      id: updatedRows[0].id,
+      code: updatedRows[0].code,
+      voided_at: null,
+      is_disabled: false,
+      restored_sales: sales.map((s: any) => s.id),
+      restored_total: restoredTotal,
+      ruijie_sync: ruijieSync,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
 // ── Staff Sales (any role — staff see own sales) ──
 
 // The ledger is the source of truth: one voucher can produce a `new` sale and
@@ -1297,6 +1532,7 @@ adminRouter.get('/my-sales', async (req: Request, res: Response) => {
             s.sold_at,
             s.sold_at AS created_at,
             s.handover_status,
+            s.voided_at,
             v.package_tier,
             v.duration_min,
             v.used_count,
@@ -1313,10 +1549,13 @@ adminRouter.get('/my-sales', async (req: Request, res: Response) => {
       ORDER BY s.sold_at DESC`,
     [req.adminUser!.id]
   );
-  const totalAmount = rows.reduce((sum: number, r: any) => sum + (Number(r.amount) || 0), 0);
-  const totalSales = rows.length;
-  const totalNewSales = rows.filter((r: any) => r.sale_type !== 'renewal').length;
-  const totalRenewals = rows.filter((r: any) => r.sale_type === 'renewal').length;
+  // Voided sales stay listed (marked) for accountability but never count
+  // toward the seller's totals — the sale was reversed in full.
+  const liveRows = rows.filter((r: any) => !r.voided_at);
+  const totalAmount = liveRows.reduce((sum: number, r: any) => sum + (Number(r.amount) || 0), 0);
+  const totalSales = liveRows.length;
+  const totalNewSales = liveRows.filter((r: any) => r.sale_type !== 'renewal').length;
+  const totalRenewals = liveRows.filter((r: any) => r.sale_type === 'renewal').length;
   res.json({
     sales: rows,
     totalAmount,
@@ -1548,7 +1787,7 @@ adminRouter.get('/my-sales/export', async (req: Request, res: Response) => {
               v.created_at AS voucher_created_at
          FROM sales s
          LEFT JOIN vouchers v ON v.id = s.voucher_id
-        WHERE s.sold_by = $1
+        WHERE s.sold_by = $1 AND s.voided_at IS NULL
         ORDER BY s.sold_at DESC`,
       [req.adminUser!.id]
     );
@@ -1602,7 +1841,7 @@ adminRouter.get('/staff-sales', requirePermission(PERMISSIONS.COMPANY_ADMIN), as
            COALESCE(sc.commission_pct, 0)::float AS commission_pct,
            ROUND(COALESCE(SUM(s.amount), 0) * COALESCE(sc.commission_pct, 0) / 100.0, 2)::float AS commission_due
     FROM admin_users a
-    INNER JOIN sales s ON s.sold_by = a.id
+    INNER JOIN sales s ON s.sold_by = a.id AND s.voided_at IS NULL
     LEFT JOIN staff_commissions sc ON sc.staff_id = a.id
     WHERE a.role IN ${SELLING_ROLES} AND a.deleted_at IS NULL
     GROUP BY a.id, a.full_name, a.role, sc.commission_pct
@@ -1612,7 +1851,7 @@ adminRouter.get('/staff-sales', requirePermission(PERMISSIONS.COMPANY_ADMIN), as
     SELECT s.id, s.voucher_id, s.voucher_code AS code, v.package_tier,
            s.amount, s.amount AS price_amount, s.currency, s.sale_type,
            s.sold_at, s.sold_at AS created_at, s.payment_method, s.payment_reference,
-           s.handover_status, v.used_count, v.max_uses, v.created_at AS voucher_created_at,
+           s.handover_status, s.voided_at, v.used_count, v.max_uses, v.created_at AS voucher_created_at,
            s.sold_by, a.full_name AS sold_by_name, a.role AS sold_by_role
     FROM sales s
     LEFT JOIN vouchers v ON v.id = s.voucher_id
@@ -1627,7 +1866,7 @@ adminRouter.get('/staff-sales', requirePermission(PERMISSIONS.COMPANY_ADMIN), as
            COALESCE(SUM(s.amount), 0)::float AS total_amount
     FROM sales s
     INNER JOIN admin_users a ON a.id = s.sold_by AND a.deleted_at IS NULL
-    WHERE a.role IN ${SELLING_ROLES}
+    WHERE a.role IN ${SELLING_ROLES} AND s.voided_at IS NULL
     GROUP BY DATE(s.sold_at), a.full_name, a.role
     ORDER BY sale_date DESC, a.full_name ASC
     LIMIT 365
@@ -1658,7 +1897,7 @@ adminRouter.get('/staff-sales/export', requirePermission(PERMISSIONS.COMPANY_ADM
          FROM sales s
          LEFT JOIN vouchers v ON v.id = s.voucher_id
          LEFT JOIN admin_users a ON a.id = s.sold_by AND a.deleted_at IS NULL
-        WHERE s.sold_by IS NOT NULL
+        WHERE s.sold_by IS NOT NULL AND s.voided_at IS NULL
         ORDER BY s.sold_at DESC`
     );
     await sendStyledSalesExcel(res, rows, {
@@ -1715,7 +1954,7 @@ adminRouter.get('/staff-sales/export/:staffId', requirePermission(PERMISSIONS.CO
          FROM sales s
          LEFT JOIN vouchers v ON v.id = s.voucher_id
          LEFT JOIN admin_users a ON a.id = s.sold_by AND a.deleted_at IS NULL
-        WHERE s.sold_by = $1
+        WHERE s.sold_by = $1 AND s.voided_at IS NULL
         ORDER BY s.sold_at DESC`,
       [staffId]
     );
@@ -1770,20 +2009,20 @@ adminRouter.get('/dashboard', requirePermission(PERMISSIONS.COMPANY_ADMIN), asyn
     const { rows: totalUsers } = await pool.query(`SELECT COUNT(*)::int AS count FROM users`);
     const { rows: vouchersCreated } = await pool.query(`SELECT COUNT(*)::int AS count FROM vouchers`);
     const { rows: vouchersUsed } = await pool.query(`SELECT COUNT(*)::int AS count FROM vouchers WHERE used_count > 0`);
-    const { rows: totalRevenueR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS total FROM sales`);
+    const { rows: totalRevenueR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS total FROM sales WHERE voided_at IS NULL`);
     const { rows: pendingPayments } = await pool.query(`SELECT COUNT(*)::int AS count, COALESCE(SUM(amount), 0)::float AS total FROM transactions WHERE status = 'pending'`);
     const { rows: activeSessions } = await pool.query(`SELECT COUNT(*)::int AS count FROM users WHERE session_expires_at > NOW()`);
-    const { rows: dailyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= CURRENT_DATE`);
-    const { rows: weeklyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= DATE_TRUNC('week', CURRENT_DATE)`);
-    const { rows: monthlyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= DATE_TRUNC('month', CURRENT_DATE)`);
-    const { rows: dailySales } = await pool.query(`SELECT DATE(sold_at) AS day, COALESCE(SUM(amount),0)::float AS revenue, COUNT(*)::int AS count FROM sales WHERE sold_at >= NOW() - INTERVAL '14 days' GROUP BY DATE(sold_at) ORDER BY day`);
+    const { rows: dailyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= CURRENT_DATE AND voided_at IS NULL`);
+    const { rows: weeklyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= DATE_TRUNC('week', CURRENT_DATE) AND voided_at IS NULL`);
+    const { rows: monthlyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= DATE_TRUNC('month', CURRENT_DATE) AND voided_at IS NULL`);
+    const { rows: dailySales } = await pool.query(`SELECT DATE(sold_at) AS day, COALESCE(SUM(amount),0)::float AS revenue, COUNT(*)::int AS count FROM sales WHERE sold_at >= NOW() - INTERVAL '14 days' AND voided_at IS NULL GROUP BY DATE(sold_at) ORDER BY day`);
     const { rows: dailySignups } = await pool.query(`SELECT DATE(created_at) AS day, COUNT(*)::int AS count FROM users WHERE created_at >= NOW() - INTERVAL '14 days' GROUP BY DATE(created_at) ORDER BY day`);
-    const { rows: byTier } = await pool.query(`SELECT v.package_tier, COUNT(s.id)::int AS count, COALESCE(SUM(s.amount),0)::float AS total FROM sales s JOIN vouchers v ON v.id = s.voucher_id WHERE v.package_tier IS NOT NULL AND s.amount > 0 GROUP BY v.package_tier ORDER BY total DESC`);
-    const { rows: recentSales } = await pool.query(`SELECT s.voucher_code, s.amount, s.currency, s.sold_by_name, s.sold_at FROM sales s ORDER BY s.sold_at DESC LIMIT 10`);
+    const { rows: byTier } = await pool.query(`SELECT v.package_tier, COUNT(s.id)::int AS count, COALESCE(SUM(s.amount),0)::float AS total FROM sales s JOIN vouchers v ON v.id = s.voucher_id WHERE v.package_tier IS NOT NULL AND s.amount > 0 AND s.voided_at IS NULL GROUP BY v.package_tier ORDER BY total DESC`);
+    const { rows: recentSales } = await pool.query(`SELECT s.voucher_code, s.amount, s.currency, s.sold_by_name, s.sold_at, s.voided_at FROM sales s ORDER BY s.sold_at DESC LIMIT 10`);
     const { rows: [activeVouchers] } = await pool.query(`SELECT COUNT(*)::int AS count FROM vouchers WHERE expires_at > NOW() AND used_count > 0`);
     const { rows: [dataToday] } = await pool.query(`SELECT COALESCE(SUM(data_used_bytes), 0)::bigint AS total_bytes FROM wispr_profiles WHERE session_start >= CURRENT_DATE`);
     const { rows: [fupCount] } = await pool.query(`SELECT COUNT(*)::int AS count FROM wispr_profiles WHERE data_quota_bytes > 0 AND data_used_bytes >= data_quota_bytes AND session_end IS NULL`);
-    const { rows: sales24h } = await pool.query(`SELECT h.hour, COALESCE(s.count, 0)::int AS count, COALESCE(s.revenue, 0)::float AS revenue FROM (SELECT generate_series(DATE_TRUNC('hour', NOW() - INTERVAL '23 hours'), DATE_TRUNC('hour', NOW()), INTERVAL '1 hour') AS hour) h LEFT JOIN (SELECT DATE_TRUNC('hour', sold_at) AS hour, COUNT(*)::int AS count, COALESCE(SUM(amount),0)::float AS revenue FROM sales WHERE sold_at >= NOW() - INTERVAL '24 hours' GROUP BY DATE_TRUNC('hour', sold_at)) s ON h.hour = s.hour ORDER BY h.hour`);
+    const { rows: sales24h } = await pool.query(`SELECT h.hour, COALESCE(s.count, 0)::int AS count, COALESCE(s.revenue, 0)::float AS revenue FROM (SELECT generate_series(DATE_TRUNC('hour', NOW() - INTERVAL '23 hours'), DATE_TRUNC('hour', NOW()), INTERVAL '1 hour') AS hour) h LEFT JOIN (SELECT DATE_TRUNC('hour', sold_at) AS hour, COUNT(*)::int AS count, COALESCE(SUM(amount),0)::float AS revenue FROM sales WHERE sold_at >= NOW() - INTERVAL '24 hours' AND voided_at IS NULL GROUP BY DATE_TRUNC('hour', sold_at)) s ON h.hour = s.hour ORDER BY h.hour`);
     const { rows: [apStatus] } = await pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'online')::int AS online FROM ap_devices`);
 
     const daily = dailyR[0] || { amount: 0, count: 0 };
@@ -1997,7 +2236,7 @@ adminRouter.get('/revenue', requirePermission(PERMISSIONS.COMPANY_ADMIN), async 
   `);
   const { rows: salesRev } = await pool.query(`
     SELECT COALESCE(SUM(amount), 0)::float AS total_sales
-    FROM sales
+    FROM sales WHERE voided_at IS NULL
   `);
   const { rows: handoverPending } = await pool.query(`
     SELECT COALESCE(SUM(total_amount), 0)::float AS total_pending
@@ -2053,25 +2292,25 @@ adminRouter.get('/revenue', requirePermission(PERMISSIONS.COMPANY_ADMIN), async 
 adminRouter.get('/dashboard/sales', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (_req: Request, res: Response) => {
   const { rows: daily } = await pool.query(`
     SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count
-    FROM sales WHERE sold_at >= CURRENT_DATE
+    FROM sales WHERE sold_at >= CURRENT_DATE AND voided_at IS NULL
   `);
   const { rows: weekly } = await pool.query(`
     SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count
-    FROM sales WHERE sold_at >= DATE_TRUNC('week', CURRENT_DATE)
+    FROM sales WHERE sold_at >= DATE_TRUNC('week', CURRENT_DATE) AND voided_at IS NULL
   `);
   const { rows: monthly } = await pool.query(`
     SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count
-    FROM sales WHERE sold_at >= DATE_TRUNC('month', CURRENT_DATE)
+    FROM sales WHERE sold_at >= DATE_TRUNC('month', CURRENT_DATE) AND voided_at IS NULL
   `);
   const { rows: total } = await pool.query(`
-    SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales
+    SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE voided_at IS NULL
   `);
   const { rows: byStaff } = await pool.query(`
     SELECT s.sold_by_name, COUNT(*)::int AS count, COALESCE(SUM(s.amount), 0)::float AS total
-    FROM sales s GROUP BY s.sold_by_name ORDER BY total DESC
+    FROM sales s WHERE s.voided_at IS NULL GROUP BY s.sold_by_name ORDER BY total DESC
   `);
   const { rows: recent } = await pool.query(`
-    SELECT s.voucher_code, s.amount, s.currency, s.sold_by_name, s.sold_at
+    SELECT s.voucher_code, s.amount, s.currency, s.sold_by_name, s.sold_at, s.voided_at
     FROM sales s ORDER BY s.sold_at DESC LIMIT 50
   `);
   res.json({ daily: daily[0], weekly: weekly[0], monthly: monthly[0], total: total[0], byStaff, recent });
@@ -2115,7 +2354,7 @@ adminRouter.post('/clock-out', async (req: Request, res: Response) => {
   const { rows: unhanded } = await pool.query(
     `SELECT COUNT(*)::int AS cnt, COALESCE(SUM(amount), 0)::numeric AS total FROM sales
      WHERE sold_by = $1 AND (handover_status IS NULL OR handover_status = 'pending')
-       AND (payment_method IS NULL OR payment_method = 'Cash')`,
+       AND (payment_method IS NULL OR payment_method = 'Cash') AND voided_at IS NULL`,
     [req.adminUser!.id]
   );
   if (unhanded[0].cnt > 0) {
@@ -2519,7 +2758,7 @@ adminRouter.get('/charts', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (
   // Sales data for last 7 days
   const { rows: dailySales } = await pool.query(`
     SELECT DATE(sold_at) AS day, COALESCE(SUM(amount), 0)::float AS revenue, COUNT(*)::int AS count
-    FROM sales WHERE sold_at >= NOW() - INTERVAL '7 days'
+    FROM sales WHERE sold_at >= NOW() - INTERVAL '7 days' AND voided_at IS NULL
     GROUP BY DATE(sold_at) ORDER BY day
   `);
 
@@ -3323,7 +3562,7 @@ adminRouter.get('/cash-handovers/available-sales', async (req: Request, res: Res
      FROM sales s
      INNER JOIN vouchers v ON v.id = s.voucher_id
      WHERE s.sold_by = $1 AND (s.handover_status IS NULL OR s.handover_status = 'pending')
-       AND (s.payment_method IS NULL OR s.payment_method = 'Cash')
+       AND (s.payment_method IS NULL OR s.payment_method = 'Cash') AND s.voided_at IS NULL
      ORDER BY s.sold_at DESC`,
     [req.adminUser!.id]
   );
@@ -3342,7 +3581,7 @@ adminRouter.post('/cash-handovers', async (req: Request, res: Response) => {
   const { rows: sales } = await pool.query(
     `SELECT s.* FROM sales s
      WHERE s.id = ANY($1::uuid[]) AND s.sold_by = $2 AND (s.handover_status IS NULL OR s.handover_status = 'pending')
-       AND (s.payment_method IS NULL OR s.payment_method = 'Cash')`,
+       AND (s.payment_method IS NULL OR s.payment_method = 'Cash') AND s.voided_at IS NULL`,
     [saleIds, req.adminUser!.id]
   );
 
@@ -3593,7 +3832,7 @@ adminRouter.get('/customer-kpis', requirePermission(PERMISSIONS.COMPANY_ADMIN), 
     SELECT COALESCE(v.package_tier, 'Unknown') AS package_tier, COUNT(s.id)::int AS count
     FROM sales s
     JOIN vouchers v ON v.id = s.voucher_id
-    WHERE v.package_tier IS NOT NULL
+    WHERE v.package_tier IS NOT NULL AND s.voided_at IS NULL
     GROUP BY v.package_tier ORDER BY count DESC LIMIT 5
   `);
 

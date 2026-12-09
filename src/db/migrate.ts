@@ -1672,6 +1672,19 @@ const SQL = `
   -- tombstone instead.
   ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 
+  -- Void: a Manager/CEO nullification of a voucher (unlike is_disabled, which
+  -- is a reversible kill switch, and deleted_at, which is a soft-delete
+  -- tombstone). Voiding sets is_disabled + voided_* and reverses the voucher's
+  -- sales (sales.voided_* + cash_handover totals adjusted); unvoiding clears
+  -- voided_* and restores them. deleted_at is deliberately NOT set by void so
+  -- the voucher stays visible/manageable for unvoid, and redemption/public
+  -- verify already reject is_disabled codes.
+  ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ;
+  ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS voided_by UUID;
+  ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS void_reason TEXT;
+  ALTER TABLE sales ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ;
+  ALTER TABLE sales ADD COLUMN IF NOT EXISTS voided_by UUID;
+
   -- Subscriber name parts. users.full_name is the single field the signup flow
   -- already writes and must keep writing; these are an optional split of it for
   -- display, and full_name remains the source of truth.
@@ -1779,14 +1792,16 @@ const SQL = `
    WHERE vd.id = first_device.id AND NOT vd.is_primary;
 
   -- Derived status. Recomputed by Postgres on every read, so it can never disagree
-  -- with used_count/expires_at. Precedence: a disabled or deleted code is Disabled
-  -- regardless of how it was used; then expiry; then whether it has been redeemed.
+  -- with used_count/expires_at. Precedence: a voided code is Voided; then a
+  -- disabled or deleted code is Disabled regardless of how it was used; then
+  -- expiry; then whether it has been redeemed.
   -- Note this deliberately has no "exhausted" state â€” a fully-redeemed code reads
   -- as Active, since the requested enum is Unused/Active/Expired/Disabled.
   CREATE OR REPLACE VIEW voucher_status AS
   SELECT
     v.id,
     CASE
+      WHEN v.voided_at IS NOT NULL                                THEN 'Voided'
       WHEN v.is_disabled OR v.deleted_at IS NOT NULL              THEN 'Disabled'
       WHEN v.expires_at IS NOT NULL AND v.expires_at <= NOW()    THEN 'Expired'
       -- Shelf expiry only bites stock that was never redeemed: once a code is

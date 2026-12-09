@@ -65,7 +65,8 @@ export async function loadRevenueTarget(): Promise<RevenueTargetSnapshot> {
             ${cycleEnd}::date                AS next_month
        FROM sales
       WHERE sold_at >= ${cycleStart}
-        AND sold_at <  ${cycleEnd}`
+        AND sold_at <  ${cycleEnd}
+        AND voided_at IS NULL`
   );
   const row = rows[0] ?? {};
   const target = Math.max(0, Number(targetRaw) || 0);

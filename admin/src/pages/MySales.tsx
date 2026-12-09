@@ -189,20 +189,27 @@ export default function MySales() {
     return list;
   }, [saleList, range, search]);
 
+  // Voided sales are reversed in full: they stay visible in the ledger
+  // (badged below) but must never count in charts/derivations.
+  const liveSales = useMemo(
+    () => filteredSales.filter((s: any) => !s.voided_at),
+    [filteredSales]
+  );
+
   const packageBreakdown = useMemo(() => {
     const map: Record<string, { count: number; total: number }> = {};
-    filteredSales.forEach((s: any) => {
+    liveSales.forEach((s: any) => {
       const tier = s.package_tier || 'Bulk Sales';
       if (!map[tier]) map[tier] = { count: 0, total: 0 };
       map[tier].count++;
       map[tier].total += saleAmount(s);
     });
     return Object.entries(map).sort((a, b) => b[1].total - a[1].total);
-  }, [filteredSales]);
+  }, [liveSales]);
 
   const revenueTrend = useMemo(() => {
     const map = new Map<string, { day: string; label: string; revenue: number; sales: number }>();
-    for (const sale of filteredSales) {
+    for (const sale of liveSales) {
       const stamp = saleDate(sale);
       if (!stamp) continue;
       const at = new Date(stamp);
@@ -219,11 +226,11 @@ export default function MySales() {
       map.set(day, entry);
     }
     return [...map.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-30);
-  }, [filteredSales]);
+  }, [liveSales]);
 
   const paymentMix = useMemo(() => {
     const map = new Map<string, { name: string; value: number; amount: number }>();
-    for (const sale of filteredSales) {
+    for (const sale of liveSales) {
       const name = sale.payment_method || 'Cash';
       const entry = map.get(name) ?? { name, value: 0, amount: 0 };
       entry.value += 1;
@@ -231,7 +238,7 @@ export default function MySales() {
       map.set(name, entry);
     }
     return [...map.values()].sort((a, b) => b.amount - a.amount);
-  }, [filteredSales]);
+  }, [liveSales]);
 
   const pendingHandoverTotal = handovers.filter((h: any) => h.status === 'pending').reduce((sum, h) => sum + money(h.total_amount), 0);
   const approvedHandoverTotal = handovers.filter((h: any) => h.status === 'approved').reduce((sum, h) => sum + money(h.total_amount), 0);
@@ -451,12 +458,14 @@ export default function MySales() {
                 columns={[
                   { key: 'code', label: 'Code', width: '120px', render: (r: any) => <span className="code-cell">{r.code || r.voucher_code}</span> },
                   { key: 'sale_type', label: 'Type', width: '90px', render: (r: any) =>
-                    r.sale_type === 'renewal'
+                    r.voided_at
+                      ? <Badge variant="rejected">Voided</Badge>
+                      : r.sale_type === 'renewal'
                       ? <Badge variant="pending">↻ Renewal</Badge>
                       : <Badge variant="approved">New</Badge>
                   },
                   { key: 'package_tier', label: 'Package', width: '100px', render: (r: any) => r.package_tier || '—' },
-                  { key: 'amount', label: 'Amount', width: '110px', render: (r: any) => <span className="money money--sm">{'$' + saleAmount(r).toFixed(2) + ' USD'}</span> },
+                  { key: 'amount', label: 'Amount', width: '110px', render: (r: any) => <span className="money money--sm" style={r.voided_at ? { textDecoration: 'line-through', opacity: 0.6 } : undefined}>{'$' + saleAmount(r).toFixed(2) + ' USD'}</span> },
                   { key: 'used_count', label: 'Used', width: '70px', render: (r: any) => `${r.used_count || 0}/${r.max_uses || 1}` },
                   { key: 'payment_method', label: 'Paid Via', width: '110px', render: (r: any) => {
                     const m = r.payment_method || 'Cash';

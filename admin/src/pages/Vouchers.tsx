@@ -105,6 +105,8 @@ interface Package {
     // Returned by the list query (admin.ts SELECT) and /vouchers/:id/renew.
     is_disabled?: boolean;
     deleted_at?: string | null;
+    voided_at?: string | null;
+    void_reason?: string | null;
   }
 
 interface ApprovalRequest {
@@ -161,6 +163,7 @@ const IS_MOBILE_MONEY = (m: string) => m !== 'Cash';
 // anything unexpected fall through to a quiet grey.
 const statusTone = (status?: string | null) =>
   status === 'Active' ? 'yes'
+    : status === 'Voided' ? 'no'
     : status === 'Disabled' ? 'no'
     : status === 'Unused' ? 'idle'
     : 'muted';
@@ -243,6 +246,12 @@ export default function Vouchers() {
 
   const [deleteTarget, setDeleteTarget] = useState<Voucher | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+
+  // Void/unvoid (Manager/CEO): nullify + full sale reversal, reversible.
+  const [voidTarget, setVoidTarget] = useState<Voucher | null>(null);
+  const [voidMode, setVoidMode] = useState<'void' | 'unvoid'>('void');
+  const [voidReason, setVoidReason] = useState('');
+  const [voidBusy, setVoidBusy] = useState(false);
 
   // ── High-stakes (>= $4.99) customer capture + inline holder editing ──
   // The modal intercepts generation so no >=$4.99 voucher can be created
@@ -627,6 +636,61 @@ const codes = a.voucher_data?.codes;
       showToast({ title: 'Failed', message: err.message || 'Could not archive voucher', type: 'error' });
     } finally {
       setVoucherActionBusy(null);
+    }
+  };
+
+  // ── Void / unvoid — POST /vouchers/:id/void|unvoid (management only) ──
+  const confirmVoid = async () => {
+    if (!voidTarget || voidBusy) return;
+    const reason = voidReason.trim();
+    if (reason.length < 3) {
+      showToast({ title: 'Reason required', message: 'Enter a void reason (at least 3 characters).', type: 'error' });
+      return;
+    }
+    setVoidBusy(true);
+    try {
+      const data = await api.post<any>(`/vouchers/${voidTarget.id}/void`, { reason });
+      const remote = data?.ruijie_sync;
+      showToast({
+        title: 'Voucher Voided',
+        message: `"${lc(data.code)}" nullified · $${Number(data.reversed_total || 0).toFixed(2)} reversed` +
+          (remote?.disabled ? ' · Ruijie disabled' : remote?.skipped ? ` · local only (${remote.reason || 'Ruijie copy not found'})` : ''),
+        type: 'warning',
+      });
+      setDetailVoucher(prev => (prev && prev.id === data.id
+        ? { ...prev, voided_at: data.voided_at, void_reason: data.void_reason, is_disabled: true, status: 'Voided' }
+        : prev));
+      setVoidTarget(null);
+      setVoidReason('');
+      reloadVouchers();
+    } catch (err: any) {
+      showToast({ title: 'Could not void voucher', message: err.message || 'Please try again.', type: 'error' });
+    } finally {
+      setVoidBusy(false);
+    }
+  };
+
+  const confirmUnvoid = async () => {
+    if (!voidTarget || voidBusy) return;
+    setVoidBusy(true);
+    try {
+      const reason = voidReason.trim();
+      const data = await api.post<any>(`/vouchers/${voidTarget.id}/unvoid`, reason ? { reason } : {});
+      showToast({
+        title: 'Voucher Restored',
+        message: `"${lc(data.code)}" restored · $${Number(data.restored_total || 0).toFixed(2)} put back`,
+        type: 'success',
+      });
+      setDetailVoucher(prev => (prev && prev.id === data.id
+        ? { ...prev, voided_at: null, void_reason: null, is_disabled: false, status: undefined }
+        : prev));
+      setVoidTarget(null);
+      setVoidReason('');
+      reloadVouchers();
+    } catch (err: any) {
+      showToast({ title: 'Could not restore voucher', message: err.message || 'Please try again.', type: 'error' });
+    } finally {
+      setVoidBusy(false);
     }
   };
 
@@ -1143,7 +1207,7 @@ const codes = a.voucher_data?.codes;
 
   const isRestrictedTier = selectedPkg && APPROVAL_TIERS.includes(selectedPkg.tier_name);
   const createDisabled = creating || (needsClockIn && !isClockedIn && !isRestrictedTier);
-  const listStatuses = ['all', 'Unused', 'Active', 'Expired', 'Disabled'];
+  const listStatuses = ['all', 'Unused', 'Active', 'Expired', 'Disabled', 'Voided'];
   const searchTerm = voucherSearch.trim().toUpperCase();
   const compactSearch = searchTerm.replace(/\s+/g, '');
   const compactPhoneSearch = searchTerm.replace(/[\s-]/g, '');
@@ -1766,7 +1830,7 @@ const codes = a.voucher_data?.codes;
                       </button>
                       <button
                         className="btn-sm row-action"
-                        disabled={voucherActionBusy === v.id}
+                        disabled={voucherActionBusy === v.id || !!v.voided_at}
                         onClick={() => handleToggleDisable(v)}
                         aria-label={`${v.status === 'Disabled' ? 'Enable' : 'Disable'} voucher ${lc(v.code)}`}
                       >
@@ -1778,7 +1842,7 @@ const codes = a.voucher_data?.codes;
                       </button>
                       <button
                         className="btn-sm row-action"
-                        disabled={voucherActionBusy === v.id}
+                        disabled={voucherActionBusy === v.id || !!v.voided_at}
                         onClick={() => handleExtend(v)}
                         aria-label={`Extend voucher ${lc(v.code)}`}
                       >
@@ -1958,6 +2022,14 @@ const codes = a.voucher_data?.codes;
                   <span className="vd-tile__meta">{v.price_amount ? '$' + parseFloat(v.price_amount).toFixed(2) : 'No price recorded'}</span>
                 </div>
 
+                {v.voided_at && (
+                  <div className="vd-tile">
+                    <span className="vd-label">Voided</span>
+                    <span className="vd-tile__value">{fmtDate(v.voided_at)}</span>
+                    <span className="vd-tile__meta">{v.void_reason || 'No reason recorded'}</span>
+                  </div>
+                )}
+
                 <div className="vd-tile">
                   <span className="vd-label">Quota &amp; Speed</span>
                   <span className="vd-tile__value">{dataLabel}</span>
@@ -2071,7 +2143,7 @@ const codes = a.voucher_data?.codes;
               </details>
 
               <div className="vd-actionbar">
-                {canManageVoucher && (
+                {canManageVoucher && !v.voided_at && (
                   <div className="vd-actionbar__group vd-actionbar__group--primary">
                     <button className="btn-sm vd-action vd-action--renew" onClick={() => openRenew(v)}>
                       <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -2160,6 +2232,33 @@ const codes = a.voucher_data?.codes;
 
                 {isMgmt && (
                   <div className="vd-actionbar__group vd-actionbar__group--danger">
+                    {!v.voided_at ? (
+                      <button
+                        className="btn-sm vd-action vd-action--danger"
+                        disabled={voucherActionBusy === v.id}
+                        onClick={() => { setVoidMode('void'); setVoidReason(''); setVoidTarget(v); }}
+                        title="Nullify this voucher and reverse its sales in full"
+                      >
+                        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <circle cx="10" cy="10" r="7" />
+                          <path d="M5.5 5.5l9 9" />
+                        </svg>
+                        Void
+                      </button>
+                    ) : (
+                      <button
+                        className="btn-sm vd-action vd-action--enable"
+                        disabled={voucherActionBusy === v.id}
+                        onClick={() => { setVoidMode('unvoid'); setVoidReason(''); setVoidTarget(v); }}
+                        title="Restore this voided voucher and its reversed sales"
+                      >
+                        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <path d="M4 9h8a5 5 0 0 1 0 10H7" />
+                          <path d="M7 5l-3 4 3 4" />
+                        </svg>
+                        Unvoid
+                      </button>
+                    )}
                     <button className="btn-sm vd-action" disabled={voucherActionBusy === v.id} onClick={() => handleArchive(v)} title="Soft-delete this voucher (history preserved)">
                       <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                         <path d="M3 6h14M5 6v11h10V6M8 6V3h4v3" />
@@ -2294,6 +2393,47 @@ const codes = a.voucher_data?.codes;
               <button className="btn-sm" onClick={() => setRenewTarget(null)} disabled={renewSaving}>Cancel</button>
               <button className="btn-action btn-action--download" onClick={submitRenew} disabled={renewSaving}>
                 {renewSaving ? 'Recording…' : `Renew for $${(parseFloat(renewPrice) || 0).toFixed(2)}`}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* ── Void / unvoid (POST /vouchers/:id/void|unvoid) — nullify + full sale reversal ── */}
+      {voidTarget && (
+        <Modal
+          open
+          onClose={() => { if (!voidBusy) { setVoidTarget(null); setVoidReason(''); } }}
+          title={voidMode === 'void' ? `Void ${lc(voidTarget.code)}?` : `Unvoid ${lc(voidTarget.code)}?`}
+        >
+          <div className="holder-capture">
+            <p className="holder-capture__lead">
+              {voidMode === 'void' ? (
+                <>This <strong>nullifies</strong> <strong>{lc(voidTarget.code)}</strong>: disabled here and in Ruijie Cloud,
+                live sessions ended, device bindings released, and <strong>every recorded sale reversed in full</strong> —
+                including handed-over amounts, which come back out of their cash handovers. A Manager/CEO can unvoid it later.</>
+              ) : (
+                <>This <strong>restores</strong> <strong>{lc(voidTarget.code)}</strong>: re-enabled here and in Ruijie Cloud,
+                and its reversed sales and handover totals are put back. Customers must sign in again — old sessions are not restored.</>
+              )}
+            </p>
+            <div className="auth-field">
+              <label>{voidMode === 'void' ? 'Void reason (required)' : 'Reason (optional)'}</label>
+              <input
+                value={voidReason}
+                onChange={e => setVoidReason(e.target.value)}
+                placeholder="e.g. Sold at wrong price, duplicate, fraud"
+                disabled={voidBusy}
+              />
+            </div>
+            <div className="holder-capture__actions">
+              <button className="btn-sm" onClick={() => { setVoidTarget(null); setVoidReason(''); }} disabled={voidBusy}>Keep voucher</button>
+              <button
+                className={voidMode === 'void' ? 'btn-sm btn-danger' : 'btn-sm btn-primary'}
+                onClick={voidMode === 'void' ? confirmVoid : confirmUnvoid}
+                disabled={voidBusy || (voidMode === 'void' && voidReason.trim().length < 3)}
+              >
+                {voidBusy ? 'Working…' : voidMode === 'void' ? 'Void voucher' : 'Unvoid voucher'}
               </button>
             </div>
           </div>

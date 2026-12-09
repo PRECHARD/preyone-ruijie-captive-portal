@@ -97,7 +97,7 @@ async function buildLiveRows(
          LEFT JOIN LATERAL (
            SELECT COUNT(*)::int AS renewal_count, MAX(s.sold_at) AS last_renewed_at
              FROM sales s
-            WHERE s.voucher_id = v.id AND s.sale_type = 'renewal'
+            WHERE s.voucher_id = v.id AND s.sale_type = 'renewal' AND s.voided_at IS NULL
          ) rn ON TRUE
         WHERE lower(v.code) = ANY($1::text[]) AND v.deleted_at IS NULL`,
       [[...new Set(codes)]]
@@ -311,7 +311,7 @@ voucherAnalyticsRouter.get('/', async (_req: Request, res: Response) => {
          LEFT JOIN LATERAL (
            SELECT COUNT(*)::int AS renewal_count, MAX(s.sold_at) AS last_renewed_at
              FROM sales s
-            WHERE s.voucher_id = v.id AND s.sale_type = 'renewal'
+            WHERE s.voucher_id = v.id AND s.sale_type = 'renewal' AND s.voided_at IS NULL
          ) rn ON TRUE
         WHERE v.deleted_at IS NULL
         ORDER BY COALESCE(rn.last_renewed_at, v.created_at) DESC

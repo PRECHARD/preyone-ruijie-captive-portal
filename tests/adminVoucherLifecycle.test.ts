@@ -667,6 +667,92 @@ describe('POST /api/admin/vouchers/:id/renew', () => {
  * `status` column and a `/wispr/login` callback. Both would be regressions —
  * see AGENTS.md — so pin the decisions here.
  */
+describe('POST /api/admin/vouchers/:id/void + /unvoid', () => {
+  const SALE_ROW = { id: 'sale-1', amount: '15.00', handover_id: 'ho-1', handover_status: 'handed_over' };
+
+  function mockVoidClient(voucherRow: any, salesRows: any[]) {
+    mockClientQuery.mockImplementation(async (sql: string) => {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [], rowCount: 0 };
+      if (sql.includes('FROM vouchers') && sql.includes('FOR UPDATE')) return { rows: [voucherRow], rowCount: 1 };
+      if (sql.includes('UPDATE vouchers')) {
+        return { rows: [{ id: 'v-1', code: 'ABC123', voided_at: '2026-12-09T00:00:00.000Z' }], rowCount: 1 };
+      }
+      if (sql.includes('FROM sales')) return { rows: salesRows, rowCount: salesRows.length };
+      return { rows: [], rowCount: 1 };
+    });
+  }
+
+  it('manager void nullifies the code and reverses the handed-over sale in full', async () => {
+    mockAuth({ id: 'mgr-1', role: 'Manager', fullName: 'Lesly' });
+    mockVoidClient(VOUCHER_ROW, [SALE_ROW]);
+
+    const res = await request(createApp())
+      .post('/api/admin/vouchers/v-1/void')
+      .send({ reason: 'Sold at wrong price' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.voided_at).toBeTruthy();
+    expect(res.body.reversed_total).toBe(15);
+    expect(res.body.reversed_sales).toEqual(['sale-1']);
+
+    const sqls = mockClientQuery.mock.calls.map((c: any[]) => String(c[0]));
+    expect(sqls.some((s) => s.includes('voided_at = NOW()') && s.includes('void_reason'))).toBe(true);
+    expect(sqls.some((s) => s.includes('UPDATE users SET session_expires_at = NOW()'))).toBe(true);
+    expect(sqls.some((s) => s.includes('UPDATE voucher_devices') && s.includes('is_active = FALSE'))).toBe(true);
+    expect(sqls.some((s) => s.includes("pool_status = 'voided'"))).toBe(true);
+    expect(sqls.some((s) => s.includes('UPDATE sales SET voided_at = NOW()'))).toBe(true);
+    const handoverCall = mockClientQuery.mock.calls.find((c: any[]) => String(c[0]).includes('UPDATE cash_handovers'))!;
+    expect(paramsOf(handoverCall)).toEqual([15, 'ho-1']);
+  });
+
+  it('requires a reason of at least 3 characters before touching the database', async () => {
+    mockAuth({ id: 'mgr-1', role: 'Manager', fullName: 'Lesly' });
+    const res = await request(createApp())
+      .post('/api/admin/vouchers/v-1/void')
+      .send({ reason: 'no' });
+
+    expect(res.status).toBe(422);
+    expect(mockPoolConnect).not.toHaveBeenCalled();
+  });
+
+  it('409s when the voucher is already voided', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    mockVoidClient({ ...VOUCHER_ROW, voided_at: '2026-12-09T00:00:00.000Z' }, []);
+
+    const res = await request(createApp())
+      .post('/api/admin/vouchers/v-1/void')
+      .send({ reason: 'duplicate void' });
+
+    expect(res.status).toBe(409);
+  });
+
+  it('unvoid restores the voucher and puts the reversed sale back', async () => {
+    mockAuth({ id: 'mgr-1', role: 'Manager', fullName: 'Lesly' });
+    mockVoidClient({ ...VOUCHER_ROW, voided_at: '2026-12-09T00:00:00.000Z', is_disabled: true }, [SALE_ROW]);
+
+    const res = await request(createApp()).post('/api/admin/vouchers/v-1/unvoid').send({});
+
+    expect(res.status).toBe(200);
+    expect(res.body.voided_at).toBeNull();
+    expect(res.body.is_disabled).toBe(false);
+    expect(res.body.restored_total).toBe(15);
+    const sqls = mockClientQuery.mock.calls.map((c: any[]) => String(c[0]));
+    expect(sqls.some((s) => s.includes('voided_at = NULL'))).toBe(true);
+    expect(sqls.some((s) => s.includes('UPDATE sales SET voided_at = NULL'))).toBe(true);
+    const handoverCall = mockClientQuery.mock.calls.find((c: any[]) => String(c[0]).includes('UPDATE cash_handovers'))!;
+    expect(paramsOf(handoverCall)).toEqual([15, 'ho-1']);
+  });
+
+  it('409s unvoid on a voucher that is not voided', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    mockVoidClient(VOUCHER_ROW, []);
+
+    const res = await request(createApp()).post('/api/admin/vouchers/v-1/unvoid').send({});
+
+    expect(res.status).toBe(409);
+  });
+});
+
 describe('design invariants', () => {
   const adminSrc = readFileSync(resolve(__dirname, '../src/routes/admin.ts'), 'utf8');
 

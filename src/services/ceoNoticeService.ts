@@ -564,7 +564,7 @@ async function readLedgerTotals(currency = 'USD'): Promise<CeoSaleNoticePayload[
        COALESCE(SUM(amount) FILTER (WHERE sold_at >= DATE_TRUNC('month', CURRENT_DATE)), 0)::float AS month_amount,
        COUNT(*) FILTER (WHERE sold_at >= DATE_TRUNC('month', CURRENT_DATE))::int AS month_count
      FROM sales
-     WHERE currency = $1`,
+     WHERE currency = $1 AND voided_at IS NULL`,
     [currency]
   );
   const row = rows[0] || {};
@@ -927,7 +927,7 @@ export async function getCeoLedger(query: CeoLedgerQuery): Promise<{
   const listParams = [...params, pageSize, (page - 1) * pageSize];
   const { rows } = await pool.query(
     `SELECT s.id, s.voucher_code, s.amount::float AS amount, s.currency, s.sale_type,
-            s.payment_method, s.payment_reference, s.sold_at, s.sold_by_name,
+            s.payment_method, s.payment_reference, s.sold_at, s.sold_by_name, s.voided_at,
             v.package_tier, v.holder_name, v.holder_phone,
             ns.notice_id, n.status AS notice_status, n.subject AS notice_subject,
             n.sent_at AS notice_sent_at,
@@ -961,6 +961,7 @@ export async function getCeoLedger(query: CeoLedgerQuery): Promise<{
         payment_reference: row.payment_reference ? String(row.payment_reference) : null,
         sold_at: soldAt,
         sold_by_name: row.sold_by_name ? String(row.sold_by_name) : null,
+        voided_at: row.voided_at ? (row.voided_at instanceof Date ? row.voided_at.toISOString() : String(row.voided_at)) : null,
         package_tier: row.package_tier ? String(row.package_tier) : null,
         holder_name: row.holder_name ? String(row.holder_name) : null,
         holder_phone: row.holder_phone ? String(row.holder_phone) : null,
@@ -1032,7 +1033,7 @@ export async function getCeoOverview(from: Date, to: Date): Promise<CeoOverview>
      FROM sales s
      LEFT JOIN ceo_notice_sales ns ON ns.sale_id = s.id
      LEFT JOIN ceo_notices n ON n.id = ns.notice_id
-     WHERE s.sold_at >= $1::timestamptz AND s.sold_at < $2::timestamptz`,
+     WHERE s.sold_at >= $1::timestamptz AND s.sold_at < $2::timestamptz AND s.voided_at IS NULL`,
     [from, to, settings.threshold, startAt]
   );
   const main = rows[0] || {};
