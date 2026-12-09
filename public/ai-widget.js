@@ -24,6 +24,23 @@
     all: ['How do I contact support?', 'Which Preyone site should I use?']
   };
 
+  function logoUrls() {
+    var primary = null;
+    try {
+      if (script && script.src) primary = new URL('/boot-mark.png', script.src).toString();
+    } catch (err) { /* fall through */ }
+    if (!primary) primary = location.origin + '/boot-mark.png';
+    return { primary: primary, fallback: 'https://preyone.com/boot-mark.png' };
+  }
+
+  function logoMark(sizeClass) {
+    var urls = logoUrls();
+    return '<span class="markbox ' + sizeClass + '" aria-hidden="true">'
+      + '<span class="ring"></span>'
+      + '<span class="core"><img class="logo-img" src="' + urls.primary + '" data-fallback-src="' + urls.fallback + '" alt="" decoding="async"><span class="fallback">P</span></span>'
+      + '</span>';
+  }
+
   function apiUrl() {
     if (explicitApi) return explicitApi;
     var host = (location.hostname || '').toLowerCase();
@@ -56,15 +73,31 @@
   var style = document.createElement('style');
   style.textContent = [
     ':host{all:initial;position:fixed;right:20px;bottom:20px;z-index:2147483000;font-family:Inter,Segoe UI,system-ui,sans-serif;}',
-    '.launcher{width:58px;height:58px;border:0;border-radius:50%;cursor:pointer;color:#041016;background:#00F0FF;',
-    'box-shadow:0 0 0 1px rgba(0,240,255,.45),0 0 24px rgba(0,240,255,.45);display:flex;align-items:center;justify-content:center;}',
-    '.launcher svg{width:26px;height:26px;fill:none;stroke:#041016;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}',
+    '.launcher{position:relative;width:60px;height:60px;border:0;border-radius:50%;cursor:pointer;background:transparent;padding:0;display:block;}',
+    '.launcher:focus-visible{outline:2px solid #00F0FF;outline-offset:3px;}',
+    '.markbox{position:relative;border-radius:50%;flex:none;display:block;}',
+    '.markbox--lg{width:60px;height:60px;}',
+    '.markbox--sm{width:36px;height:36px;}',
+    '.ring{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,#00F0FF,#7BE0FF,#6A0DAD,#FF00FF,#00F0FF);animation:py-spin 5s linear infinite;box-shadow:0 0 18px rgba(0,212,255,.30),0 10px 28px rgba(0,0,0,.45);}',
+    '.core{position:absolute;inset:3px;border-radius:50%;background:#05060F;display:flex;align-items:center;justify-content:center;overflow:hidden;}',
+    '.markbox--sm .core{inset:2px;}',
+    '.core img{display:block;width:58%;height:58%;object-fit:contain;animation:py-pulse 1.5s ease-in-out infinite;}',
+    '.fallback{display:none;color:#00F0FF;font-weight:800;line-height:1;}',
+    '.markbox--lg .fallback{font-size:24px;}',
+    '.markbox--sm .fallback{font-size:16px;}',
+    '.markbox.no-logo img{display:none;}',
+    '.markbox.no-logo .fallback{display:block;}',
+    '.pill{position:absolute;right:72px;top:50%;transform:translateY(-50%) translateX(6px);opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;background:rgba(13,15,24,.92);border:1px solid rgba(255,255,255,.08);color:#fff;font-size:12px;font-weight:600;padding:7px 12px;border-radius:999px;white-space:nowrap;backdrop-filter:blur(8px);}',
+    '.launcher:hover .pill,.launcher:focus-visible .pill{opacity:1;transform:translateY(-50%) translateX(0);}',
+    '@keyframes py-spin{to{transform:rotate(360deg)}}',
+    '@keyframes py-pulse{0%,100%{opacity:.65}50%{opacity:1}}',
+    '@media (prefers-reduced-motion:reduce){.ring,.core img{animation:none}}',
     '.panel{position:absolute;right:0;bottom:72px;width:min(380px,calc(100vw - 32px));height:min(560px,calc(100vh - 120px));',
     'display:none;flex-direction:column;overflow:hidden;color:#f4f7fb;background:#0D0F18;',
     'border:1px solid rgba(255,255,255,.05);border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.45),0 0 0 1px rgba(0,240,255,.08);}',
     '.panel.open{display:flex;}',
     '.head{display:flex;align-items:center;gap:10px;padding:14px 14px 12px;background:rgba(255,255,255,.03);border-bottom:1px solid rgba(255,255,255,.05);}',
-    '.mark{width:34px;height:34px;border-radius:10px;background:#00F0FF;color:#041016;display:flex;align-items:center;justify-content:center;font-weight:800;}',
+    '.markbox--sm .ring{box-shadow:0 0 10px rgba(0,212,255,.22);}',
     '.head h2{margin:0;font-size:14px;letter-spacing:.2px;}',
     '.head p{margin:2px 0 0;font-size:11px;color:rgba(255,255,255,.62);}',
     '.grow{flex:1;}',
@@ -96,7 +129,7 @@
 
   var head = document.createElement('div');
   head.className = 'head';
-  head.innerHTML = '<div class="mark">P</div><div class="grow"><h2>Preyone Support</h2><p>Answers only from Preyone records</p></div>';
+  head.innerHTML = logoMark('markbox--sm') + '<div class="grow"><h2>Preyone Support</h2><p>Answers only from Preyone records</p></div>';
   var close = document.createElement('button');
   close.className = 'icon-btn';
   close.type = 'button';
@@ -143,10 +176,67 @@
   launcher.className = 'launcher';
   launcher.type = 'button';
   launcher.setAttribute('aria-label', 'Open Preyone support chat');
-  launcher.innerHTML = '<svg viewBox="0 0 24 24"><path d="M21 12a8.5 8.5 0 0 1-8.5 8.5c-1.3 0-2.5-.3-3.6-.8L3 21l1.4-5.6A8.5 8.5 0 1 1 21 12z"/></svg>';
+  launcher.innerHTML = logoMark('markbox--lg') + '<span class="pill">Preyone AI</span>';
 
   root.appendChild(panel);
   root.appendChild(launcher);
+
+  // Logo: try the widget host's boot-mark, then preyone.com, then the P fallback.
+  var logoImgs = root.querySelectorAll('.logo-img');
+  for (var li = 0; li < logoImgs.length; li++) {
+    (function (img) {
+      function onError() {
+        var fallbackSrc = img.getAttribute('data-fallback-src');
+        if (fallbackSrc && img.src !== fallbackSrc) {
+          img.src = fallbackSrc;
+          return;
+        }
+        var mark = img.closest ? img.closest('.markbox') : null;
+        if (mark) mark.classList.add('no-logo');
+      }
+      img.addEventListener('error', onError);
+      if (img.complete && img.naturalWidth === 0 && img.src) onError();
+    })(logoImgs[li]);
+  }
+
+  // Stack above an existing floating WhatsApp button instead of colliding with it.
+  function findWhatsAppFab() {
+    if (typeof document === 'undefined' || !document.querySelectorAll) return null;
+    var nodes = document.querySelectorAll('.whatsapp-fab, a[href*="wa.me"], a[href*="api.whatsapp.com"]');
+    var best = null;
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var rect = el.getBoundingClientRect();
+      if (!rect || rect.width < 32 || rect.height < 32) continue;
+      if (window.getComputedStyle(el).position !== 'fixed') continue;
+      if (rect.top < window.innerHeight * 0.5) continue;
+      if (rect.left < window.innerWidth * 0.5) continue;
+      if (!best || rect.bottom > best.bottom) best = rect;
+    }
+    return best;
+  }
+
+  function placeWidget() {
+    try {
+      var fab = findWhatsAppFab();
+      if (!fab) {
+        host.style.bottom = '';
+        host.style.right = '';
+        return;
+      }
+      host.style.bottom = Math.round(window.innerHeight - fab.top + 14) + 'px';
+      host.style.right = Math.max(12, Math.round(window.innerWidth - fab.right)) + 'px';
+    } catch (err) { /* page torn down — nothing to place */ }
+  }
+
+  placeWidget();
+  [300, 1000, 2000, 4000].forEach(function (delay) { setTimeout(placeWidget, delay); });
+  window.addEventListener('resize', placeWidget);
+  if (typeof MutationObserver !== 'undefined' && document.body) {
+    var observer = new MutationObserver(function () { placeWidget(); });
+    observer.observe(document.body, { childList: true, subtree: true });
+    setTimeout(function () { observer.disconnect(); }, 6000);
+  }
 
   var history = loadHistory();
   var busy = false;
