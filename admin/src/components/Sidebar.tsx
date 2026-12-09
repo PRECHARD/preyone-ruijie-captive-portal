@@ -9,7 +9,7 @@ import {
   FiChevronLeft, FiChevronRight,
   FiCalendar, FiSmartphone, FiGlobe, FiTrendingUp, FiRadio, FiImage,
   FiShoppingCart, FiBox, FiBookOpen, FiBriefcase,
-  FiExternalLink, FiHelpCircle,
+  FiExternalLink, FiHelpCircle, FiMail,
 } from 'react-icons/fi';
 
 const POS_URL = import.meta.env.VITE_POS_URL || 'https://pos.preyone.com';
@@ -79,6 +79,7 @@ const groups: LinkGroup[] = [
     links: [
       { label: 'My Sales', section: 'my-sales', roles: ['Staff', 'Manager', 'CEO'], icon: <FiDollarSign /> },
       { label: 'Reports', section: 'reports', roles: ['Manager', 'CEO'], icon: <FiPieChart />, badgeKey: 'pendingHandovers' },
+      { label: 'CEO Notices', section: 'ceo-notices', roles: ['CEO'], icon: <FiMail /> },
     ],
   },
   {

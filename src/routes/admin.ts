@@ -20,6 +20,21 @@ import {
   sendPasswordResetEmail,
   sendSubscriptionPaymentReceiptEmail,
 } from '../services/notificationService';
+import {
+  getCeoDepletions,
+  getCeoLedger,
+  getCeoNoticeSettingsView,
+  getCeoOverview,
+  previewCeoNotice,
+  previewSampleCeoNotice,
+  queueBulkSaleNoticeInTransaction,
+  queueMissingCeoSaleNotice,
+  queueSaleNotice,
+  queueSaleNoticeInTransaction,
+  resendCeoNotice,
+  saveCeoNoticeSettings,
+  sendCeoTestEmail,
+} from '../services/ceoNoticeService';
 import { findRuijieProfile, isRuijieCloudConfigured, mintRuijieVoucherForTier } from '../services/ruijieMint';
 import {
   findRuijieVoucherByCode,
@@ -335,11 +350,15 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
 
   // Log sale if price was set
   if (priceAmount && soldBy && rows.length > 0) {
-    await pool.query(
+    const sale = await pool.query(
       `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING id`,
       [rows[0].id, rows[0].code, soldBy, req.adminUser!.fullName, priceAmount, 'USD', saleMethod, saleReference]
     );
+    if (sale?.rows?.[0]?.id) {
+      await queueSaleNotice(String(sale.rows[0].id));
+    }
   }
 
   res.status(201).json({ ...rows[0], package_tier: resolvedPackageTier });
@@ -989,6 +1008,10 @@ adminRouter.post('/vouchers/:id/renew', requirePermission(PERMISSIONS.COMPANY_AD
        RETURNING id, amount, currency, sale_type, sold_at`,
       [voucher.id, voucher.code, req.adminUser!.id, req.adminUser!.fullName, priceAmount, saleMethod, saleReference]
     );
+
+    if (saleRows[0]?.id) {
+      await queueSaleNoticeInTransaction(client, String(saleRows[0].id));
+    }
 
     await client.query('COMMIT');
 
@@ -2694,6 +2717,8 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
   }
   const created: any[] = [];
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const ceoBatchId = crypto.randomUUID();
+  const ceoSaleIds: string[] = [];
 
   const client = await pool.connect();
   try {
@@ -2719,14 +2744,29 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
 
       // Log sale if price set
       if (priceAmount && priceAmount > 0) {
-        await client.query(
+        const sale = await client.query(
           `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id`,
           [rows[0].id, rows[0].code, req.adminUser!.id, req.adminUser!.fullName, priceAmount, 'USD', saleMethod, saleReference]
         );
+        if (sale?.rows?.[0]?.id) ceoSaleIds.push(String(sale.rows[0].id));
       }
       created.push(rows[0]);
     }
+
+    if (ceoSaleIds.length > 0 && priceAmount && priceAmount > 0) {
+      await queueBulkSaleNoticeInTransaction(client, {
+        batchId: ceoBatchId,
+        saleIds: ceoSaleIds,
+        unitAmount: Number(priceAmount),
+        totalAmount: Number(priceAmount) * ceoSaleIds.length,
+        packageTier,
+        paymentMethod: saleMethod,
+        soldBy: req.adminUser!.fullName,
+      });
+    }
+
     await client.query('COMMIT');
     await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'bulk_voucher_create', 'voucher', undefined, `Created ${count} vouchers for ${packageTier}`);
     res.status(201).json({ message: `${count} voucher(s) created`, count, vouchers: created });
@@ -2855,6 +2895,7 @@ adminRouter.post('/vouchers/approvals/:id/approve', requirePermission(PERMISSION
   const created: any[] = [];
   const count = approval.voucher_count || 1;
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const ceoSaleIds: string[] = [];
 
   // Ruijie Cloud: mint all codes up front so HTTP work happens before BEGIN.
   let ruijieMints: StaffRuijieMint[] = [];
@@ -2895,14 +2936,28 @@ adminRouter.post('/vouchers/approvals/:id/approve', requirePermission(PERMISSION
       }
 
       if (approval.price_amount && approval.price_amount > 0) {
-        await client.query(
+        const sale = await client.query(
           `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id`,
           [vrows[0].id, vrows[0].code, approval.requested_by, approval.requested_by_name, approval.price_amount, 'USD',
            approval.voucher_data?.paymentMethod || 'Cash', approval.voucher_data?.paymentReference || null]
         );
+        if (sale?.rows?.[0]?.id) ceoSaleIds.push(String(sale.rows[0].id));
       }
       created.push(vrows[0]);
+    }
+
+    if (ceoSaleIds.length > 0 && approval.price_amount && approval.price_amount > 0) {
+      await queueBulkSaleNoticeInTransaction(client, {
+        batchId: `approval:${id}`,
+        saleIds: ceoSaleIds,
+        unitAmount: Number(approval.price_amount),
+        totalAmount: Number(approval.price_amount) * ceoSaleIds.length,
+        packageTier: approval.package_tier,
+        paymentMethod: approval.voucher_data?.paymentMethod || 'Cash',
+        soldBy: approval.requested_by_name,
+      });
     }
 
     await client.query(
@@ -4916,3 +4971,189 @@ adminRouter.get('/dashboard/ultranet/sales-summary', async (req: Request, res: R
   }
 });
 
+
+// ═══════════════════════════════════════════════════════
+// CEO ledger notices (sale + depletion emails)
+// ═══════════════════════════════════════════════════════
+
+function ceoNoticeRange(req: Request): { from: Date; to: Date } {
+  const now = new Date();
+  const parse = (value: unknown, fallback: Date): Date => {
+    const raw = String(value ?? '').trim();
+    if (!raw) return fallback;
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? fallback : parsed;
+  };
+  const from = parse(req.query.from, new Date(now.getFullYear(), now.getMonth(), 1));
+  let to = parse(req.query.to, new Date(now.getTime() + 24 * 60 * 60 * 1000));
+  if (to.getTime() <= from.getTime()) to = new Date(from.getTime() + 24 * 60 * 60 * 1000);
+  return { from, to };
+}
+
+adminRouter.get('/ceo-notices/overview', requireRole('CEO'), async (req: Request, res: Response) => {
+  try {
+    const { from, to } = ceoNoticeRange(req);
+    res.json(await getCeoOverview(from, to));
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+adminRouter.get('/ceo-notices/ledger', requireRole('CEO'), async (req: Request, res: Response) => {
+  try {
+    const { from, to } = ceoNoticeRange(req);
+    const data = await getCeoLedger({
+      from,
+      to,
+      status: req.query.status ? String(req.query.status) : undefined,
+      q: req.query.q ? String(req.query.q) : undefined,
+      page: Number(req.query.page) || 1,
+      pageSize: Number(req.query.pageSize) || 25,
+    });
+    res.json(data);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+adminRouter.get('/ceo-notices/depletions', requireRole('CEO'), async (req: Request, res: Response) => {
+  try {
+    const data = await getCeoDepletions(
+      req.query.status ? String(req.query.status) : 'all',
+      Number(req.query.page) || 1,
+      Number(req.query.pageSize) || 25
+    );
+    res.json(data);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+adminRouter.get('/ceo-notices/settings', requireRole('CEO'), async (_req: Request, res: Response) => {
+  try {
+    res.json(await getCeoNoticeSettingsView());
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+adminRouter.put('/ceo-notices/settings', requireRole('CEO'), async (req: Request, res: Response) => {
+  try {
+    const body = req.body || {};
+    const saved = await saveCeoNoticeSettings(
+      {
+        saleAlerts: body.saleAlerts == null ? undefined : body.saleAlerts === true || body.saleAlerts === 'true' || body.saleAlerts === 1,
+        depletionAlerts:
+          body.depletionAlerts == null
+            ? undefined
+            : body.depletionAlerts === true || body.depletionAlerts === 'true' || body.depletionAlerts === 1,
+        threshold: body.threshold,
+        recipients: body.recipients,
+      },
+      req.adminUser!.id
+    );
+    await recordAuditLog(
+      req.adminUser!.id,
+      req.adminUser!.fullName,
+      'ceo_notice_settings_update',
+      'settings',
+      'ceo_notices',
+      `CEO notices: sales ${saved.saleAlerts ? 'on' : 'off'}, depletion ${saved.depletionAlerts ? 'on' : 'off'}, threshold $${saved.threshold.toFixed(2)}, recipients ${saved.recipients.join(', ') || 'none'}`
+    );
+    res.json(saved);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+adminRouter.get('/ceo-notices/sample', requireRole('CEO'), async (req: Request, res: Response) => {
+  try {
+    const kind = String(req.query.kind || 'sale') === 'depletion' ? 'depletion' : 'sale';
+    res.json(await previewSampleCeoNotice(kind));
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+adminRouter.get('/ceo-notices/:id/preview', requireRole('CEO'), async (req: Request, res: Response) => {
+  try {
+    const preview = await previewCeoNotice(req.params.id);
+    if (!preview) {
+      res.status(404).json({ error: 'Notice not found' });
+      return;
+    }
+    res.json(preview);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+adminRouter.post('/ceo-notices/:id/resend', requireRole('CEO'), async (req: Request, res: Response) => {
+  try {
+    const sent = await resendCeoNotice(req.params.id);
+    if (!sent) {
+      res.status(409).json({ error: 'Notice could not be sent. Check SMTP and the recipient list.' });
+      return;
+    }
+    await recordAuditLog(
+      req.adminUser!.id,
+      req.adminUser!.fullName,
+      'ceo_notice_resend',
+      'ceo_notice',
+      req.params.id,
+      'Resent a CEO ledger notice'
+    );
+    res.json({ sent: true });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+adminRouter.post('/ceo-notices/queue-missing', requireRole('CEO'), async (req: Request, res: Response) => {
+  try {
+    const saleId = String(req.body?.sale_id || '').trim();
+    if (!saleId) {
+      res.status(422).json({ error: 'sale_id required' });
+      return;
+    }
+    const result = await queueMissingCeoSaleNotice(saleId);
+    await recordAuditLog(
+      req.adminUser!.id,
+      req.adminUser!.fullName,
+      'ceo_notice_queue_missing',
+      'sale',
+      saleId,
+      result.queued ? 'Queued a missing CEO ledger notice' : `Did not queue: ${result.reason || 'unknown'}`
+    );
+    res.json(result);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+adminRouter.post('/ceo-notices/test', requireRole('CEO'), async (req: Request, res: Response) => {
+  try {
+    const kind = String(req.body?.kind || 'sale') === 'depletion' ? 'depletion' : 'sale';
+    const result = await sendCeoTestEmail(kind);
+    if (!result.sent) {
+      res.status(502).json({
+        error: result.recipients.length
+          ? 'SMTP did not accept the test message.'
+          : 'No CEO recipient is configured.',
+        ...result,
+      });
+      return;
+    }
+    await recordAuditLog(
+      req.adminUser!.id,
+      req.adminUser!.fullName,
+      'ceo_notice_test',
+      'settings',
+      kind,
+      `Sent a ${kind} test notice to ${result.recipients.join(', ')}`
+    );
+    res.json(result);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});

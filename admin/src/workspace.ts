@@ -24,6 +24,7 @@ const ULTRA_SECTIONS: readonly string[] = [
   'gateway-settings',
   'my-sales',
   'reports',
+  'ceo-notices',
   'users',
   'packages',
   'settings',

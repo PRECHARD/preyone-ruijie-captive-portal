@@ -362,6 +362,59 @@ const SQL = `
   CREATE INDEX IF NOT EXISTS idx_sales_sold_by ON sales (sold_by);
   CREATE INDEX IF NOT EXISTS idx_sales_sold_at ON sales (sold_at);
 
+  -- ── CEO ledger notices ──────────────────────────────────────────────
+  -- Outbox beside 'sales'. A sale must never fail because SMTP is down, so
+  -- the notice is queued in the same transaction and sent by a worker.
+  -- dedupe_key makes every hook idempotent: sale:<id>, bulk:<batch>,
+  -- depletion:<code>:<slot>:<used_mb>. 'payload' stores the rendered data so
+  -- the admin match-up page can preview exactly what was sent.
+  CREATE TABLE IF NOT EXISTS ceo_notices (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    kind            TEXT NOT NULL CHECK (kind IN ('sale', 'depletion', 'test')),
+    dedupe_key      TEXT NOT NULL UNIQUE,
+    voucher_code    TEXT,
+    recipient       TEXT,
+    subject         TEXT,
+    status          TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'sending', 'sent', 'failed')),
+    payload         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    error           TEXT,
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    resend_count    INTEGER NOT NULL DEFAULT 0,
+    claimed_at      TIMESTAMPTZ,
+    next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    sent_at         TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_ceo_notices_queue
+    ON ceo_notices (status, next_attempt_at);
+  CREATE INDEX IF NOT EXISTS idx_ceo_notices_kind_created
+    ON ceo_notices (kind, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_ceo_notices_voucher
+    ON ceo_notices (voucher_code);
+
+  -- One ledger row belongs to exactly one notice. A bulk digest links every
+  -- sale it covers, which is what makes the admin match-up exact.
+  CREATE TABLE IF NOT EXISTS ceo_notice_sales (
+    notice_id UUID NOT NULL REFERENCES ceo_notices(id) ON DELETE CASCADE,
+    sale_id   UUID NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+    PRIMARY KEY (notice_id, sale_id)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_ceo_notice_sales_sale
+    ON ceo_notice_sales (sale_id);
+
+  -- Defaults are inserted once. 'start_at' is the deploy moment: sales that
+  -- happened before this feature existed are marked "pre-launch" and are
+  -- deliberately not emailed.
+  INSERT INTO settings (key, value) VALUES ('ceo_notice_sale_alerts', '1') ON CONFLICT (key) DO NOTHING;
+  INSERT INTO settings (key, value) VALUES ('ceo_notice_depletion_alerts', '1') ON CONFLICT (key) DO NOTHING;
+  INSERT INTO settings (key, value) VALUES ('ceo_notice_sale_threshold', '4.99') ON CONFLICT (key) DO NOTHING;
+  INSERT INTO settings (key, value) VALUES ('ceo_notice_recipients', '') ON CONFLICT (key) DO NOTHING;
+  INSERT INTO settings (key, value)
+    SELECT 'ceo_notice_start_at', NOW()::text
+    WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key = 'ceo_notice_start_at');
+
   CREATE TABLE IF NOT EXISTS staff_time_logs (
     id            BIGSERIAL PRIMARY KEY,
     admin_user_id UUID NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,

@@ -21,6 +21,7 @@ import Bandwidth from './pages/Bandwidth';
 import PeakHours from './pages/PeakHours';
 import StaffManagement from './pages/StaffManagement';
 import Reports from './pages/Reports';
+import CeoNotices from './pages/CeoNotices';
 import AdminUsers from './pages/AdminUsers';
 import Packages from './pages/Packages';
 import ApDevices from './pages/ApDevices';
@@ -73,6 +74,7 @@ const sectionRoles: Record<string, string[]> = {
   'peak-hours': ['Manager', 'CEO'],
   staff: ['Manager', 'CEO'],
   reports: ['Manager', 'CEO'],
+  'ceo-notices': ['CEO'],
   'admin-users': ['Manager', 'CEO'],
   packages: ['CEO'],
   'ap-devices': ['CEO'],
@@ -288,6 +290,7 @@ export default function App() {
       {safeSection === 'reports' && (
         <Reports onNavigate={go} canPeakHours={sectionAllowed(user, 'peak-hours')} />
       )}
+      {safeSection === 'ceo-notices' && <CeoNotices />}
       {safeSection === 'admin-users' && <AdminUsers />}
       {safeSection === 'packages' && <Packages />}
       {safeSection === 'ap-devices' && <ApDevices />}

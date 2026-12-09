@@ -35,6 +35,7 @@ import { syncSaleToLedgerAndStock } from '../db/accounting';
 import { canonicalPlanId, planNameFor, syncPlanModules } from '../plans/entitlements';
 import { sendPaymentFailedEmail, sendSubscriptionPaymentReceiptEmail } from '../services/notificationService';
 import { dispatchStarlinkPaymentReceipt } from '../services/starlinkPaymentNotices';
+import { queueSaleNoticeInTransaction } from '../services/ceoNoticeService';
 import { reconcileStarlinkIntentsOnce } from '../services/starlinkPaymentReconcile';
 import { buildSubscriptionInvoicePdf } from '../services/subscriptionInvoicePdf';
 import { TIER_CATALOG } from '../plans/entitlements';
@@ -553,7 +554,7 @@ async function completePayment(paymentId: string): Promise<string> {
       [code, owner?.id ?? null]
     );
 
-    await client.query(
+    const saleInsert: any = await client.query(
       `INSERT INTO sales
          (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency,
           payment_method, payment_reference, sold_at)
@@ -561,7 +562,8 @@ async function completePayment(paymentId: string): Promise<string> {
               $6::text, $7::text, $8::timestamptz
        FROM vouchers v
        WHERE v.code = $1
-         AND NOT EXISTS (SELECT 1 FROM sales WHERE voucher_code = $1)`,
+         AND NOT EXISTS (SELECT 1 FROM sales WHERE voucher_code = $1)
+       RETURNING id`,
       [
         code,
         owner?.id ?? null,
@@ -573,6 +575,22 @@ async function completePayment(paymentId: string): Promise<string> {
         completedAt,
       ]
     );
+
+    // Queue the CEO ledger notice in the same transaction. The helper takes a
+    // savepoint, so an outbox problem can never roll back a paid sale. When the
+    // row already existed (a legacy completion), look it up so a retry can
+    // still fill a missing notice; the dedupe key keeps it exactly-once.
+    let saleId = saleInsert?.rows?.[0]?.id ? String(saleInsert.rows[0].id) : null;
+    if (!saleId && Array.isArray(saleInsert?.rows)) {
+      const existing: any = await client.query(
+        `SELECT id FROM sales WHERE voucher_code = $1 ORDER BY sold_at ASC LIMIT 1`,
+        [code]
+      );
+      saleId = existing?.rows?.[0]?.id ? String(existing.rows[0].id) : null;
+    }
+    if (saleId) {
+      await queueSaleNoticeInTransaction(client, saleId);
+    }
 
     await client.query('COMMIT');
     return code;

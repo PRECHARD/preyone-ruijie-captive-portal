@@ -38,6 +38,7 @@ import { publicVerifyRouter, renderDocumentVerifyPage } from './routes/publicVer
 import { aiSupportRouter } from './routes/aiSupport';
 import { ensureKnowledgeSchema } from './db/knowledge';
 import { startVoucherMonitor } from './services/voucherMonitorService';
+import { startCeoNoticeDispatcher } from './services/ceoNoticeService';
 import { startVoucherPoolWorker } from './services/voucherPool';
 import { startRuijieVoucherStatusWorker } from './services/ruijieVoucherStatusSync';
 import { startReportScheduler } from './services/scheduler';
@@ -836,6 +837,10 @@ server.listen(PORT, () => {
   // Hybrid multi-tier voucher alerts (80% / 95%). In-process timer; the
   // (voucher, tier) claim in the DB makes it exactly-once across clusters.
   startVoucherMonitor();
+
+  // CEO ledger notices: queue rows are written by the sale hooks; this
+  // worker drains them with retries. Disable with CEO_NOTICE_DISPATCH_DISABLED=1.
+  startCeoNoticeDispatcher();
 
   // Keep a small pre-minted Ruijie stock per active tier. The advisory lock
   // makes the sweep safe across all PM2 cluster workers.

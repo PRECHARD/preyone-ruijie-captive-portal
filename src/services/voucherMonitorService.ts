@@ -4,6 +4,7 @@ import { pool } from '../db/pool';
 import { isRuijieCloudConfigured } from './ruijieCloud';
 import type { RuijieVoucher } from './ruijieCloud';
 import { getRuijieRoster } from './ruijieRoster';
+import { queueDepletionNotice } from './ceoNoticeService';
 
 /**
  * Hybrid multi-tier voucher alerting (80% reminder / 95% critical).
@@ -346,6 +347,16 @@ export async function runVoucherAlertSweep(): Promise<SweepSummary> {
     } catch (err) {
       console.error('[voucher-monitor] event insert failed', err);
     }
+
+    // CEO "about to be depleted" email. The claim above already guarantees one
+    // winner per crossing, and the notice queue dedupes a restart by key.
+    await queueDepletionNotice({
+      voucherCode: code,
+      tierSlot: tier,
+      pct,
+      usedMb,
+      totalMb,
+    });
   }
   return summary;
 }
