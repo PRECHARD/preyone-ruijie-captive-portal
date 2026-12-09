@@ -1,0 +1,43 @@
+/* Universal confirm/prompt dialog (see ConfirmDialog.tsx) — self-contained
+   dark glass styling so it matches the console on every page/host. */
+.cfd-body {
+  color: var(--text, #e8eef8);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.cfd-label {
+  display: block;
+  margin-top: 14px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted, #94a3b8);
+}
+
+.cfd-input {
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(10, 15, 29, 0.85);
+  color: #f1f5f9;
+  font: inherit;
+  box-sizing: border-box;
+}
+
+.cfd-input:focus {
+  outline: none;
+  border-color: #00f0ff;
+  box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.12);
+}
+
+.cfd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+}

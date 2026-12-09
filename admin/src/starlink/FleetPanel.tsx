@@ -12,6 +12,7 @@ import {
   type SlInvoice, type SlKit, type SlRole,
 } from './api';
 import { downloadConsolidatedStatementPdf } from './InvoicesView';
+import { useConfirmDialog } from '../components/ConfirmDialog';
 
 type ToastFn = (kind: 'ok' | 'err' | 'info', title: string, body?: string) => void;
 
@@ -61,6 +62,7 @@ export default function FleetPanel({
   onToast: ToastFn;
 }) {
   const [fleet, setFleet] = useState<SlFleetResponse | null>(null);
+  const { confirm, node: confirmNode } = useConfirmDialog();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'active' | 'paused'>('ALL');
   const [transferOpen, setTransferOpen] = useState(false);
@@ -322,7 +324,12 @@ export default function FleetPanel({
   };
 
   const removeMember = async (member: SlAccountMember) => {
-    if (!window.confirm(`Remove ${member.name}'s fleet access? Their session ends immediately.`)) return;
+    if (!(await confirm({
+      title: `Remove ${member.name}'s fleet access?`,
+      body: 'Their session ends immediately and they can no longer sign in to this fleet.',
+      confirmLabel: 'Remove member',
+      danger: true,
+    }))) return;
     setBusy(true);
     try {
       await slRemoveMember(member.id);
@@ -340,6 +347,7 @@ export default function FleetPanel({
 
   return (
     <section className="sp-panel sp-fleet">
+      {confirmNode}
       <div className="sp-fleet-head">
         <div>
           <span className="sp-badge"><span className="sp-badge-dot" /> Fleet overview</span>

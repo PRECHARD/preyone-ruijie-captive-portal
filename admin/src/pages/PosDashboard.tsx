@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { posApi, money } from '../api/pos';
+import { useConfirmDialog } from '../components/ConfirmDialog';
 import {
   FiShoppingCart, FiDollarSign, FiAlertTriangle, FiUsers, FiRepeat, FiFileText, FiClock,
 } from 'react-icons/fi';
@@ -43,6 +44,7 @@ export default function PosDashboard({ onNavigate }: { onNavigate?: (s: string) 
   const [error, setError] = useState('');
   const [converting, setConverting] = useState('');
   const [flash, setFlash] = useState('');
+  const { confirm, node: confirmNode } = useConfirmDialog();
 
   const load = useCallback(() => {
     posApi.get<PosDashboardData>('/dashboard').then(setData).catch((e) => setError(e.message || 'Failed to load'));
@@ -53,7 +55,11 @@ export default function PosDashboard({ onNavigate }: { onNavigate?: (s: string) 
   const notify = (msg: string) => { setFlash(msg); window.setTimeout(() => setFlash(''), 3000); };
 
   const convert = async (doc: PosDashboardData['ledger']['recent'][number]) => {
-    if (!window.confirm(`Convert ${doc.doc_number} (${doc.customer_name || 'walk-in'}) into an invoice? A fresh INV- number will be assigned.`)) return;
+    if (!(await confirm({
+      title: `Convert ${doc.doc_number} to an invoice?`,
+      body: `Convert ${doc.doc_number} (${doc.customer_name || 'walk-in'}) into an invoice? A fresh INV- number will be assigned.`,
+      confirmLabel: 'Convert to invoice',
+    }))) return;
     setConverting(doc.id);
     try {
       await posApi.convertToInvoice(doc.id);
@@ -71,6 +77,7 @@ export default function PosDashboard({ onNavigate }: { onNavigate?: (s: string) 
 
   return (
     <div className="dashboard sector-dashboard">
+      {confirmNode}
       <div className="section-head sector-head">
         <div>
           <h2 className="section-head-title">Preyone POS</h2>

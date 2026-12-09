@@ -5,6 +5,7 @@ import { showToast } from '../utils/toast';
 import Table from '../components/Table';
 import Badge from '../components/Badge';
 import Modal from '../components/Modal';
+import { useConfirmDialog } from '../components/ConfirmDialog';
 
 interface Draft {
   id?: string;
@@ -28,6 +29,7 @@ export default function PosInventory() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [adjusting, setAdjusting] = useState<{ p: any; delta: string; reason: string } | null>(null);
   const canManage = user?.role === 'Manager' || user?.role === 'CEO';
+  const { confirm, node: confirmNode } = useConfirmDialog();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -81,7 +83,12 @@ export default function PosInventory() {
   };
 
   const archive = async (p: any) => {
-    if (!window.confirm(`Archive ${p.name}? It will disappear from the till but keep its history.`)) return;
+    if (!(await confirm({
+      title: `Archive ${p.name}?`,
+      body: 'It will disappear from the till but keep its history.',
+      confirmLabel: 'Archive product',
+      danger: true,
+    }))) return;
     try {
       await posApi.del(`/products/${p.id}`);
       showToast({ title: 'Archived', message: p.name, type: 'success' });
@@ -100,6 +107,7 @@ export default function PosInventory() {
 
   return (
     <div className="page">
+      {confirmNode}
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <h1 className="page-title">POS Inventory</h1>

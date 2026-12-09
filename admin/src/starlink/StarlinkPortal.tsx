@@ -14,6 +14,7 @@ import {
   type SlRole,
 } from './api';
 import FleetPanel from './FleetPanel';
+import { useConfirmDialog } from '../components/ConfirmDialog';
 import InvoicesView from './InvoicesView';
 import SlFooter from './SlFooter';
 import PeseCheckoutModal, { type CheckoutKind } from './PeseCheckoutModal';
@@ -67,6 +68,7 @@ export default function StarlinkPortal({ onSignOut }: { onSignOut: () => void })
   const [loadError, setLoadError] = useState('');
   const [tab, setTab] = useState<SlTab>(initialTab);
   const [plans, setPlans] = useState<SlPlan[]>([]);
+  const { prompt, node: confirmNode } = useConfirmDialog();
 
   useEffect(() => {
     fetch('/api/starlink/plans')
@@ -525,6 +527,7 @@ export default function StarlinkPortal({ onSignOut }: { onSignOut: () => void })
 
   return (
     <div className="sp-root">
+      {confirmNode}
       {/* ── Header ── */}
       <header className="sp-topbar">
         <div className="sp-brand">
@@ -1147,8 +1150,13 @@ export default function StarlinkPortal({ onSignOut }: { onSignOut: () => void })
                     <button
                       type="button"
                       className="sp-icon-btn"
-                      onClick={() => {
-                        const next = window.prompt('New nickname', k.nickname || '');
+                      onClick={async () => {
+                        const next = await prompt({
+                          title: 'Rename kit',
+                          label: 'New nickname',
+                          initialValue: k.nickname || '',
+                          confirmLabel: 'Save nickname',
+                        });
                         if (next !== null) patchKit(k.id, { nickname: next.trim() });
                       }}
                     >

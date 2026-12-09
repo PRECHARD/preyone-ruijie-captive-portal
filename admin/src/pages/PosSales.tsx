@@ -4,6 +4,7 @@ import { posApi, money } from '../api/pos';
 import { showToast } from '../utils/toast';
 import Table from '../components/Table';
 import Badge from '../components/Badge';
+import { useConfirmDialog } from '../components/ConfirmDialog';
 
 const statusVariant: Record<string, string> = {
   paid: 'active',
@@ -24,6 +25,7 @@ export default function PosSales() {
   const [to, setTo] = useState('');
   const [q, setQ] = useState('');
   const canVoid = user?.role === 'Manager' || user?.role === 'CEO';
+  const { confirm, node: confirmNode } = useConfirmDialog();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -46,7 +48,12 @@ export default function PosSales() {
   useEffect(() => { load(); }, [load]);
 
   const doVoid = async (row: any) => {
-    if (!window.confirm(`Void ${row.doc_number}? Stock will be returned and the sale cancelled.`)) return;
+    if (!(await confirm({
+      title: `Void ${row.doc_number}?`,
+      body: 'Stock will be returned and the sale cancelled.',
+      confirmLabel: 'Void document',
+      danger: true,
+    }))) return;
     try {
       await posApi.post(`/documents/${row.id}/void`, {});
       showToast({ title: 'Document voided', message: `${row.doc_number} cancelled, stock restored`, type: 'success' });
@@ -58,6 +65,7 @@ export default function PosSales() {
 
   return (
     <div className="page">
+      {confirmNode}
       <div className="page-header">
         <div>
           <h1 className="page-title">POS Sales History</h1>

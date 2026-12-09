@@ -5,6 +5,7 @@ import { api, getToken } from '../api/client';
 import Spinner from '../components/Spinner';
 import Table from '../components/Table';
 import './StarlinkAdmin.css';
+import { useConfirmDialog } from '../components/ConfirmDialog';
 
 type Tab = 'overview' | 'customers' | 'applications' | 'transactions' | 'kits' | 'plans';
 
@@ -750,9 +751,13 @@ function ApplicationsTab() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const list = useApi<Application[]>(`/starlink/applications?status=${status}`);
+  const { confirm, prompt, node: confirmNode } = useConfirmDialog();
 
   const approve = async (app: Application) => {
-    if (!window.confirm(`Approve ${app.customerName ?? 'this customer'} for ${app.toPlanName}?`)) return;
+    if (!(await confirm({
+      title: `Approve ${app.customerName ?? 'this customer'} for ${app.toPlanName}?`,
+      confirmLabel: 'Approve application',
+    }))) return;
     setBusyId(app.id);
     setNotice(null);
     try {
@@ -767,7 +772,14 @@ function ApplicationsTab() {
   };
 
   const decline = async (app: Application) => {
-    const note = window.prompt(`Reason for declining ${app.customerName ?? 'this customer'}'s move to ${app.toPlanName}? The customer will receive this note.`, '');
+    const note = await prompt({
+      title: `Decline ${app.customerName ?? 'this customer'}'s move to ${app.toPlanName}?`,
+      body: 'The customer will receive this note.',
+      label: 'Reason for declining',
+      required: true,
+      confirmLabel: 'Decline application',
+      danger: true,
+    });
     if (note === null) return;
     const trimmed = note.trim();
     if (trimmed.length < 3) {
@@ -796,6 +808,7 @@ function ApplicationsTab() {
 
   return (
     <>
+      {confirmNode}
       <div className="sla-chips" role="group" aria-label="Application status">
         {filters.map((f) => (
           <button
@@ -1005,11 +1018,16 @@ function KitsTab() {
   const params = new URLSearchParams();
   if (debounced) params.set('search', debounced);
   const list = useApi<Kit[]>(withQuery('/starlink/kits', params));
+  const { confirm, node: confirmNode } = useConfirmDialog();
 
   const toggle = async (kit: Kit) => {
     const next = kit.status === 'active' ? 'paused' : 'active';
     const verb = next === 'paused' ? 'Pause' : 'Activate';
-    if (!window.confirm(`${verb} kit ${kit.kitNumber}${kit.customerName ? ` for ${kit.customerName}` : ''}?`)) return;
+    if (!(await confirm({
+      title: `${verb} kit ${kit.kitNumber}${kit.customerName ? ` for ${kit.customerName}` : ''}?`,
+      confirmLabel: verb === 'Pause' ? 'Pause kit' : 'Activate kit',
+      danger: verb === 'Pause',
+    }))) return;
     setBusyId(kit.id);
     setNotice(null);
     try {
@@ -1025,6 +1043,7 @@ function KitsTab() {
 
   return (
     <>
+      {confirmNode}
       <div className="card sla-toolbar">
         <SearchBox value={search} onChange={setSearch} placeholder="Search kit serial, nickname, customer or email" />
       </div>

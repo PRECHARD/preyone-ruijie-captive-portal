@@ -4,6 +4,7 @@ import Spinner from '../components/Spinner';
 import EmptyState from '../components/EmptyState';
 import Table from '../components/Table';
 import Modal from '../components/Modal';
+import { useConfirmDialog } from '../components/ConfirmDialog';
 
 export default function ApDevices() {
   const [devices, setDevices] = useState<any[]>([]);
@@ -12,6 +13,7 @@ export default function ApDevices() {
   const [editing, setEditing] = useState<any>(null);
   const [msg, setMsg] = useState('');
   const [form, setForm] = useState({ name: '', model: '', macAddress: '', ipAddress: '', location: '' });
+  const { confirm, node: confirmNode } = useConfirmDialog();
 
   const fetch = useCallback(async () => {
     try { setDevices(await api.get('/ap-devices')); } catch { /* ignore */ }
@@ -39,7 +41,7 @@ export default function ApDevices() {
   };
 
   const remove = async (id: string) => {
-    if (!confirm('Delete this AP device?')) return;
+    if (!(await confirm({ title: 'Delete this AP device?', body: 'The AP will be removed from the registry. This cannot be undone here.', confirmLabel: 'Delete', danger: true }))) return;
     try { await api.del(`/ap-devices/${id}`); fetch(); } catch (e: any) { setMsg(e.message); }
   };
 
@@ -47,6 +49,7 @@ export default function ApDevices() {
 
   return (
     <div className="page">
+      {confirmNode}
       <div className="page-header">
         <div>
           <h2 className="page-title">AP Devices</h2>

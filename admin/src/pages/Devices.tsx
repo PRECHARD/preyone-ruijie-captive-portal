@@ -5,6 +5,7 @@ import Spinner from '../components/Spinner';
 import EmptyState from '../components/EmptyState';
 import Table from '../components/Table';
 import Modal from '../components/Modal';
+import { useConfirmDialog } from '../components/ConfirmDialog';
 
 const TYPE_LABEL: Record<string, string> = { desktop: 'Desktop', electron: 'Desktop', web: 'Web', android: 'Android', phone: 'Phone', tablet: 'Tablet' };
 const STATUS_COLOR: Record<string, string> = {
@@ -35,6 +36,7 @@ export default function Devices() {
   const [msg, setMsg] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(INIT);
+  const { confirm, node: confirmNode } = useConfirmDialog();
 
   const fetch = useCallback(async () => {
     try {
@@ -52,7 +54,7 @@ export default function Devices() {
   };
 
   const remove = async (id: string) => {
-    if (!confirm('Remove this device permanently?')) return;
+    if (!(await confirm({ title: 'Remove this device permanently?', body: 'The device registration will be deleted. This cannot be undone.', confirmLabel: 'Remove', danger: true }))) return;
     try { await api.del(`/devices/${id}`); await fetch(); } catch (e: any) { setMsg(e.message); }
   };
 
@@ -77,6 +79,7 @@ export default function Devices() {
 
   return (
     <div className="page">
+      {confirmNode}
       <div className="page-header">
         <div>
           <h2 className="page-title">Devices &amp; Endpoints</h2>
