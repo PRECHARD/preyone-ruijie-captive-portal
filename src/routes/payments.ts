@@ -1685,7 +1685,12 @@ paymentsRouter.get('/pesepay/status/:intentId', pesepayStatusLimiter, async (req
   const queryToken = typeof req.query.token === 'string' ? req.query.token : null;
   const authHeader = req.headers.authorization;
   const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-  const token = bearerToken || queryToken;
+  // Prefer the explicit per-intent ?token=: authenticated apps (POS till,
+  // admin console) send BOTH their ambient session bearer and the intent
+  // token, and their session token is not a pesepay-status token — preferring
+  // it shadowed the intent token and 401'd every poll. The query token is
+  // still fully verified (signature, type, intent binding) below.
+  const token = queryToken || bearerToken;
 
   if (!token) {
     res.status(401).json({ error: 'A status token is required' });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FiUpload, FiExternalLink } from 'react-icons/fi';
-import { api, subscriptionApi } from '../api/client';
+import { api, paymentsApi, subscriptionApi } from '../api/client';
 import Modal from '../components/Modal';
 import './GlobalSettingsHub.css';
 
@@ -35,12 +35,37 @@ interface InvoiceSettings {
 /** ESC/POS cash-drawer pulse: pin 2 via timer 0. Referenced, never edited. */
 const DRAWER_KICK_BYTES = '\\x1B\\x70\\x00\\x19\\xFA';
 
+/**
+ * Payment rails mirroring the WiFi portal checkout (wifi.preyone.com) and the
+ * POS/invoice Upgrade modal: same three Pesepay rails, same logo artwork
+ * (shipped in admin/public/images/pay), same backend contract. Currency
+ * availability follows PESEPAY_RAILS server-side: EcoCash USD+ZiG, InnBucks
+ * and O'mari USD only. (PayGo was dropped — it is ZiG-only, not offered on
+ * the WiFi portal, and picking it in USD always failed initiation.)
+ */
 const RAILS = [
-  { key: 'ecocash', label: 'EcoCash' },
-  { key: 'innbucks', label: 'InnBucks' },
-  { key: 'paygo', label: 'PayGo' },
-  { key: 'omari', label: 'Omari' },
-];
+  { key: 'ecocash', label: 'EcoCash', logo: '/images/pay/ecocash.png', hint: 'Pay from your EcoCash wallet', currencies: ['USD', 'ZiG'] },
+  { key: 'innbucks', label: 'InnBucks', logo: '/images/pay/innbucks.png', hint: 'Authorise in the InnBucks app', currencies: ['USD'] },
+  { key: 'omari', label: "O'mari", logo: '/images/pay/omari.webp', hint: 'Approve with your phone PIN', currencies: ['USD'] },
+] as const;
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+interface CheckoutSession {
+  success: boolean;
+  tier: string;
+  name: string;
+  amount: number;
+  currencyCode: string;
+  paymentMethod: string;
+  reference: string;
+  invoiceNumber?: string;
+  clientEmail?: string;
+  intentId?: string | null;
+  statusToken?: string | null;
+  redirectUrl?: string;
+  instructions?: string;
+}
 
 export default function GlobalSettingsHub() {
   const [tab, setTab] = useState<Tab>('general');
@@ -573,6 +598,9 @@ export default function GlobalSettingsHub() {
         <UpgradeModal
           tiers={catalogue?.planTiers ?? []}
           currentPlan={plan?.plan_type ?? null}
+          initialFullName={name}
+          initialEmail={email}
+          initialPhone={supportPhone}
           onClose={() => setShowUpgrade(false)}
           onUpgraded={() => { setShowUpgrade(false); void load(); }}
         />
@@ -581,11 +609,17 @@ export default function GlobalSettingsHub() {
   );
 }
 
-/* ── Upgrade modal (ported from pos/src/components/UpgradeModal.tsx, admin edition:
-   Bearer-token client, no QR dependency — opens the Pesepay hosted page.) ── */
-function UpgradeModal({ tiers, currentPlan, onClose, onUpgraded }: {
+/* ── Upgrade modal: same Pesepay rail + design as the WiFi portal checkout
+   (wifi.preyone.com pay-method tiles) and the POS Upgrade modal — logo rail
+   tiles, name/email/phone fields (required by the subscription checkout
+   contract; the old admin modal sent none and every attempt 400'd),
+   hosted-page hand-off, intent-status polling with failed/success/cancel. ── */
+export function UpgradeModal({ tiers, currentPlan, initialFullName = '', initialEmail = '', initialPhone = '', onClose, onUpgraded }: {
   tiers: Array<{ id: string; name: string; price: number; devices: number; tagline: string }>;
   currentPlan: string | null;
+  initialFullName?: string;
+  initialEmail?: string;
+  initialPhone?: string;
   onClose: () => void;
   onUpgraded: () => void;
 }) {
@@ -594,44 +628,81 @@ function UpgradeModal({ tiers, currentPlan, onClose, onUpgraded }: {
     return idx >= 0 ? tiers[Math.min(idx + 1, tiers.length - 1)].id : (tiers[1]?.id ?? tiers[0]?.id ?? '');
   });
   const [currencyCode, setCurrencyCode] = useState<'USD' | 'ZiG'>('USD');
-  const [rail, setRail] = useState('ecocash');
+  const [rail, setRail] = useState<string>('ecocash');
+  const [fullName, setFullName] = useState(initialFullName);
+  const [email, setEmail] = useState(initialEmail);
+  const [phone, setPhone] = useState(initialPhone);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
-  const [reference, setReference] = useState('');
+  const [session, setSession] = useState<CheckoutSession | null>(null);
+  const [phase, setPhase] = useState<'form' | 'awaiting' | 'failed' | 'success'>('form');
   const pollRef = useRef<number | null>(null);
-  const notified = useRef(false);
+
+  const selected = tiers.find((t) => t.id === tier);
+  const selectedRail = RAILS.find((r) => r.key === rail) ?? RAILS[0];
+  const amountLabel = `${currencyCode === 'ZiG' ? 'ZiG ' : '$'}${selected?.price ?? 0}`;
+
+  const selectCurrency = (c: 'USD' | 'ZiG') => {
+    setCurrencyCode(c);
+    // InnBucks/O'mari are USD-only server-side; ZiG falls back to EcoCash.
+    const current = RAILS.find((r) => r.key === rail);
+    if (current && !(current.currencies as readonly string[]).includes(c)) setRail('ecocash');
+  };
 
   useEffect(() => () => { if (pollRef.current) window.clearInterval(pollRef.current); }, []);
 
   useEffect(() => {
-    if (!redirectUrl) return;
+    if (!session || phase !== 'awaiting') return;
     const started = Date.now();
-    pollRef.current = window.setInterval(() => {
-      if (Date.now() - started > 180_000) {
-        if (pollRef.current) window.clearInterval(pollRef.current);
-        pollRef.current = null;
+    const poll = async () => {
+      if (Date.now() - started > 300_000) {
+        setError('Still waiting for confirmation. If you were charged, contact support with the reference.');
         return;
       }
-      subscriptionApi.get<any>('/plans').then((fresh) => {
-        if (fresh?.current?.plan_type === tier && !notified.current) {
-          notified.current = true;
-          if (pollRef.current) window.clearInterval(pollRef.current);
-          pollRef.current = null;
-          onUpgraded();
+      try {
+        if (session.intentId && session.statusToken) {
+          const status = await paymentsApi.get<{ status: string }>(
+            `/pesepay/status/${encodeURIComponent(session.intentId)}?token=${encodeURIComponent(session.statusToken)}`
+          );
+          if (status.status === 'FAILED') {
+            setPhase('failed');
+            setError('Payment was unsuccessful. No money was taken — please try again.');
+            return;
+          }
+          if (status.status === 'SUCCESS') {
+            setPhase('success');
+            return;
+          }
         }
-      }).catch(() => { /* transient */ });
-    }, 8000);
+        const fresh = await subscriptionApi.get<any>('/plans');
+        if (fresh?.current?.plan_type === session.tier) {
+          setPhase('success');
+        }
+      } catch { /* transient poll failure — keep waiting */ }
+    };
+    pollRef.current = window.setInterval(() => { void poll(); }, 4000);
     return () => { if (pollRef.current) window.clearInterval(pollRef.current); pollRef.current = null; };
-  }, [redirectUrl, tier, onUpgraded]);
+  }, [session, phase]);
 
   const start = async () => {
+    if (!selected) { setError('Select a plan first.'); return; }
+    if (!fullName.trim()) { setError('Enter the client or company name for the invoice.'); return; }
+    if (!EMAIL_RE.test(email.trim())) { setError('Enter a valid email address — the payment invoice is sent there.'); return; }
+    if (!/^\+?\d{9,15}$/.test(phone.replace(/[\s-]/g, ''))) { setError('Enter a valid phone number for the payment.'); return; }
     setBusy(true);
     setError('');
     try {
-      const s = await subscriptionApi.post<any>('/checkout', { tier, currencyCode, paymentMethod: rail });
-      setRedirectUrl(s.redirectUrl ?? null);
-      setReference(s.reference ?? '');
+      const s = await subscriptionApi.post<CheckoutSession>('/checkout', {
+        tier,
+        currencyCode,
+        paymentMethod: rail,
+        fullName: fullName.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+      });
+      setSession(s);
+      setPhase('awaiting');
+      if (s.redirectUrl) window.open(s.redirectUrl, '_blank', 'noopener');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Checkout failed');
     } finally {
@@ -639,9 +710,25 @@ function UpgradeModal({ tiers, currentPlan, onClose, onUpgraded }: {
     }
   };
 
+  const cancel = async () => {
+    if (session?.intentId && session?.statusToken) {
+      try {
+        await paymentsApi.post('/pesepay/cancel', { intentId: session.intentId, token: session.statusToken });
+      } catch { /* best effort */ }
+    }
+    setPhase('failed');
+    setError('Payment was cancelled. No money was taken — retry when ready.');
+  };
+
+  const title = phase === 'success'
+    ? 'Payment received'
+    : phase === 'failed'
+      ? 'Payment was unsuccessful'
+      : 'Upgrade my plan';
+
   return (
-    <Modal open onClose={onClose} title="Upgrade my plan" wide>
-      {!redirectUrl ? (
+    <Modal open onClose={onClose} title={title} wide>
+      {phase === 'form' && (
         <>
           <div className="gsh-tier-grid">
             {tiers.map((t) => (
@@ -654,40 +741,113 @@ function UpgradeModal({ tiers, currentPlan, onClose, onUpgraded }: {
               </button>
             ))}
           </div>
+
+          <div className="gsh-pay-label">Where should we send the invoice?</div>
           <div className="auth-field">
-            <label>Pay with</label>
-            <div className="method-tabs" style={{ display: 'flex', gap: 6 }}>
-              {RAILS.map((r) => (
-                <button key={r.key} className={`btn-secondary ${rail === r.key ? 'active' : ''}`} onClick={() => setRail(r.key)}>
-                  {r.label}
-                </button>
-              ))}
-            </div>
+            <label>Client / company name</label>
+            <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Company name" />
           </div>
+          <div className="auth-field">
+            <label>Email address</label>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="billing@company.com" />
+          </div>
+          <div className="auth-field">
+            <label>Phone number</label>
+            <input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+263 77 123 4567" />
+          </div>
+
+          <div className="gsh-pay-label">Choose a payment method</div>
+          <div className="gsh-pay-rails">
+            {RAILS.map((r) => {
+              const available = (r.currencies as readonly string[]).includes(currencyCode);
+              return (
+                <button
+                  key={r.key}
+                  type="button"
+                  disabled={!available}
+                  title={available ? r.hint : `${r.label} is USD only`}
+                  className={`gsh-pay-rail${rail === r.key ? ' selected' : ''}${available ? '' : ' disabled'}`}
+                  onClick={() => setRail(r.key)}
+                >
+                  <img
+                    className="gsh-pay-rail-logo"
+                    src={r.logo}
+                    alt={r.label}
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).remove(); }}
+                  />
+                  <strong>{r.label}</strong>
+                  <small>{available ? r.hint : 'USD only'}</small>
+                  <span className="gsh-pay-rail-check" aria-hidden>✓</span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="auth-field">
             <label>Currency</label>
             <div className="method-tabs" style={{ display: 'flex', gap: 6 }}>
               {(['USD', 'ZiG'] as const).map((c) => (
-                <button key={c} className={`btn-secondary ${currencyCode === c ? 'active' : ''}`} onClick={() => setCurrencyCode(c)}>
+                <button key={c} className={`btn-secondary ${currencyCode === c ? 'active' : ''}`} onClick={() => selectCurrency(c)}>
                   {c}
                 </button>
               ))}
             </div>
           </div>
+
           {error && <div className="form-status form-status--error">{error}</div>}
+          <div className="gsh-pay-summary">
+            <span>{selected?.name || 'Plan'} · {selectedRail.label}</span>
+            <strong>{amountLabel}</strong>
+          </div>
           <button className="btn-primary" disabled={busy || tiers.length === 0} onClick={() => void start()}>
-            {busy ? 'Starting checkout…' : 'Pay with Pesepay'}
+            {busy ? 'Starting secure payment…' : `Pay ${amountLabel} with ${selectedRail.label}`}
           </button>
+          <p className="hint" style={{ marginTop: 8 }}>
+            Secure payment by Preyone Payment. Your invoice is emailed as soon as the payment settles.
+          </p>
         </>
-      ) : (
-        <>
-          <div className="hint">Scan the QR on your phone or open the Pesepay payment page to complete payment.</div>
-          {reference && <div className="hint">Reference: {reference}</div>}
-          <button className="btn-primary" onClick={() => window.open(redirectUrl, '_blank', 'noopener')}>
-            <FiExternalLink /> Open payment page
-          </button>
-          <div className="hint" style={{ marginTop: 8 }}>This page watches for confirmation automatically.</div>
-        </>
+      )}
+
+      {phase === 'awaiting' && session && (
+        <div className="gsh-pay-stage">
+          <h4>Check your {selectedRail.label} phone</h4>
+          <p>Approve the payment request to activate {session.name}. Keep this window open.</p>
+          {session.instructions && <p className="gsh-pay-instructions">{session.instructions}</p>}
+          <div className="gsh-pay-ref"><span>Reference</span><strong>{session.reference}</strong></div>
+          {session.invoiceNumber && (
+            <div className="gsh-pay-ref"><span>Invoice</span><strong>{session.invoiceNumber}</strong></div>
+          )}
+          {error && <div className="form-status form-status--error">{error}</div>}
+          {session.redirectUrl && (
+            <button className="btn-primary" onClick={() => window.open(session.redirectUrl, '_blank', 'noopener')}>
+              <FiExternalLink /> Reopen payment page
+            </button>
+          )}
+          <button className="btn-secondary" onClick={() => void cancel()}>Cancel payment</button>
+        </div>
+      )}
+
+      {(phase === 'failed' || phase === 'success') && session && (
+        <div className="gsh-pay-stage">
+          <div className={phase === 'success' ? 'gsh-pay-mark ok' : 'gsh-pay-mark fail'} aria-hidden>
+            {phase === 'success' ? '✓' : '!'}
+          </div>
+          <h4>{phase === 'success' ? 'Payment received' : 'Payment was unsuccessful'}</h4>
+          <p>
+            {phase === 'success'
+              ? `${session.name} is now active. The receipt and invoice were sent to ${session.clientEmail || email}.`
+              : error || 'No money has been taken for this attempt — you can retry with the same or another payment method.'}
+          </p>
+          <div className="gsh-pay-ref"><span>Reference</span><strong>{session.reference}</strong></div>
+          <div className="gsh-pay-actions">
+            {phase === 'failed' && (
+              <button className="btn-primary" onClick={() => { setPhase('form'); setSession(null); setError(''); }}>
+                Try again
+              </button>
+            )}
+            <button className="btn-secondary" onClick={onUpgraded}>Close</button>
+          </div>
+        </div>
       )}
     </Modal>
   );

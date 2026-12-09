@@ -101,6 +101,8 @@ export const ruijieApi = createClient('/api/ruijie');
 export const currencyApi = createClient('/api/currency');
 /** Subscription plans & Pesepay checkout (admin auth required). */
 export const subscriptionApi = createClient('/api/subscription');
+/** Pesepay intent status/cancel (intent status token, not admin session). */
+export const paymentsApi = createClient('/api/payments');
 /** Enterprise accounting ledger (admin auth + company scoped). */
 export const accountingApi = createClient('/api/accounting');
 /** Central AI support knowledge base. Chat is public; record CRUD is admin-auth. */

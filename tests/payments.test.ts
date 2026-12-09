@@ -1246,6 +1246,23 @@ describe('Payments routes', () => {
       }
     });
 
+    it('prefers the explicit intent token over an ambient Authorization bearer', async () => {
+      // POS/admin pollers send their session bearer (not a pesepay-status
+      // token) alongside ?token=<intent token>. The ambient bearer must not
+      // shadow the intent token, or every authenticated poll 401s forever.
+      const ambient = jwt.sign({ intentId: INTENT, type: 'admin-session' }, 'test-jwt-secret', {
+        algorithm: 'HS256',
+        expiresIn: '2h',
+      });
+      const res = await request(createApp())
+        .get(`/api/payments/pesepay/status/${INTENT}`)
+        .set('Authorization', `Bearer ${ambient}`)
+        .query({ token: statusToken(INTENT) });
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('PENDING');
+    });
+
     it('rejects a request with no token', async () => {
       const res = await request(createApp()).get(`/api/payments/pesepay/status/${INTENT}`);
       expect(res.status).toBe(401);
