@@ -1232,9 +1232,13 @@
   line-height: 1.45;
 }
 
+/* Three stacked rows — Row 1 lifecycle/Ruijie, Row 2 share/output,
+   Row 3 status & destructive (visually separated). One line per row, never
+   a cramped wrap: groups stretch full width, buttons keep one height. */
 .vd-actionbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  flex-wrap: nowrap;
   align-items: stretch;
   gap: 8px;
   padding-top: 0.9rem;
@@ -1245,25 +1249,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  padding-right: 8px;
+  gap: 8px;
 }
 
-.vd-actionbar__group + .vd-actionbar__group {
-  padding-left: 8px;
-  border-left: 1px solid rgba(148, 163, 184, 0.14);
-}
-
-.vd-actionbar__group--primary {
-  flex: 1 1 auto;
-}
-
+.vd-actionbar__group--primary,
 .vd-actionbar__group--share {
-  flex: 1 1 auto;
+  flex: none;
 }
 
 .vd-actionbar__group--danger {
-  margin-left: auto;
+  margin-left: 0;
+  padding-top: 8px;
+  border-top: 1px solid rgba(251, 113, 133, 0.18);
 }
 
 .vd-actionbar .vd-action {
@@ -1271,7 +1268,9 @@
   align-items: center;
   gap: 6px;
   white-space: nowrap;
-  padding: 7px 10px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 12px;
   border-radius: 7px;
   font-size: 0.68rem;
   font-weight: 600;

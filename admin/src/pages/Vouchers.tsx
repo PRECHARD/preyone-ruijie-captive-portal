@@ -344,9 +344,13 @@ export default function Vouchers() {
     const sync = async () => {
       try {
         const all: Voucher[] = [];
+        // The server-side status filter decides the working set (the default
+        // query excludes archived rows entirely), so switching tabs re-walks
+        // THAT set instead of filtering whatever happened to be loaded.
+        const suffix = listStatus === 'all' ? '' : `&status=${encodeURIComponent(listStatus)}`;
         // 200 is the server's cap; loop until a short page ends the walk.
         for (let page = 1; page <= 20; page++) {
-          const data = await api.get<{ vouchers: Voucher[] }>(`/vouchers?pageSize=200&page=${page}`);
+          const data = await api.get<{ vouchers: Voucher[] }>(`/vouchers?pageSize=200&page=${page}${suffix}`);
           const rows = data?.vouchers ?? [];
           all.push(...rows);
           if (rows.length < 200) break;
@@ -364,7 +368,7 @@ export default function Vouchers() {
     sync();
     const interval = setInterval(sync, 10000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, []);
+  }, [listStatus]);
 
   // Poll myApprovals to detect newly-approved items and show card/bulk results
   useEffect(() => {
@@ -583,7 +587,8 @@ const codes = a.voucher_data?.codes;
 
   // ── Disable / re-enable + extend expiry (POST /vouchers/:id/…) ──
   const reloadVouchers = () => {
-    api.get<{ vouchers: Voucher[] }>('/vouchers').then(data => setVouchers(data.vouchers)).catch(() => {});
+    const suffix = listStatus === 'all' ? '' : `?status=${encodeURIComponent(listStatus)}`;
+    api.get<{ vouchers: Voucher[] }>(`/vouchers${suffix}`).then(data => setVouchers(data.vouchers)).catch(() => {});
   };
 
   const handleToggleDisable = async (v: Voucher) => {
@@ -922,8 +927,9 @@ const codes = a.voucher_data?.codes;
       const result = await api.post<any>('/vouchers/sync-status');
       if (result?.errors?.length) throw new Error(result.errors[0]);
       const all: Voucher[] = [];
+      const suffix = listStatus === 'all' ? '' : `&status=${encodeURIComponent(listStatus)}`;
       for (let page = 1; page <= 20; page++) {
-        const data = await api.get<{ vouchers: Voucher[] }>(`/vouchers?pageSize=200&page=${page}`);
+        const data = await api.get<{ vouchers: Voucher[] }>(`/vouchers?pageSize=200&page=${page}${suffix}`);
         const rows = data?.vouchers ?? [];
         all.push(...rows);
         if (rows.length < 200) break;
@@ -1391,7 +1397,10 @@ const codes = a.voucher_data?.codes;
   const compactSearch = searchTerm.replace(/\s+/g, '');
   const compactPhoneSearch = searchTerm.replace(/[\s-]/g, '');
   const filteredVouchers = vouchers.filter(v => {
-    if (listStatus !== 'all' && (v.status || 'Unknown') !== listStatus) return false;
+    // Archived rows carry derived status 'Disabled' server-side; the tab's
+    // effective status comes from deleted_at so the filter can ever match.
+    const effectiveStatus = v.deleted_at ? 'Archived' : (v.status || 'Unknown');
+    if (listStatus !== 'all' && effectiveStatus !== listStatus) return false;
     if (!searchTerm) return true;
 
     const code = String(v.code || '').toUpperCase();
@@ -1939,7 +1948,7 @@ const codes = a.voucher_data?.codes;
                   <td><span className="code-cell" onClick={() => copyCode(lc(v.code))} title="Click to copy">{lc(v.code)}</span></td>
                   <td>
                     <span className="cell-badges">
-                      <span className={`badge badge--${statusTone(v.status)}`}>{v.status || 'Unknown'}</span>
+                      <span className={`badge badge--${statusTone(v.deleted_at ? 'Archived' : v.status)}`}>{v.deleted_at ? 'Archived' : (v.status || 'Unknown')}</span>
                       {bound && (
                         <span className="badge badge--live" title="Bound to at least one device right now">
                           <span className="live-dot" />In use
@@ -2186,7 +2195,7 @@ const codes = a.voucher_data?.codes;
                   <div className={`vd-code${copiedPin === lc(v.code) ? ' is-copied' : ''}`} onClick={() => copyCode(lc(v.code))} title="Click to copy">{lc(v.code)}{copiedPin === lc(v.code) ? ' ✓' : ''}</div>
                 </div>
                 <div className="vd-head__meta">
-                  <span className={`badge badge--${statusTone(v.status)}`}>{v.status || 'Unknown'}</span>
+                  <span className={`badge badge--${statusTone(v.deleted_at ? 'Archived' : v.status)}`}>{v.deleted_at ? 'Archived' : (v.status || 'Unknown')}</span>
                   {activeDevices > 0 && (
                     <span className="badge badge--live"><span className="live-dot" />In use</span>
                   )}
@@ -2348,17 +2357,6 @@ const codes = a.voucher_data?.codes;
                       {voucherActionBusy === v.id ? 'Working…' : 'Extend Expiry'}
                     </button>
                     <button
-                      className={`btn-sm vd-action ${v.status === 'Disabled' ? 'vd-action--enable' : 'vd-action--disable'}${voucherActionBusy === v.id ? ' is-busy' : ''}`}
-                      disabled={voucherActionBusy === v.id}
-                      onClick={() => handleToggleDisable(v)}
-                    >
-                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                        <path d="M10 2.5v6" />
-                        <path d="M5.6 4.7a7 7 0 1 0 8.8 0" />
-                      </svg>
-                      {voucherActionBusy === v.id ? 'Working…' : v.status === 'Disabled' ? 'Enable' : 'Disable'}
-                    </button>
-                    <button
                       className="btn-sm vd-action"
                       onClick={() => handleReleaseMac(v)}
                       disabled={releasingMac || activeDevices === 0}
@@ -2417,9 +2415,22 @@ const codes = a.voucher_data?.codes;
                   </button>
                 </div>
 
-                {isMgmt && (
+                {(canManageVoucher || isMgmt) && (
                   <div className="vd-actionbar__group vd-actionbar__group--danger">
-                    {!v.voided_at ? (
+                    {canManageVoucher && !v.voided_at && !v.deleted_at && (
+                      <button
+                        className={`btn-sm vd-action ${v.status === 'Disabled' ? 'vd-action--enable' : 'vd-action--disable'}${voucherActionBusy === v.id ? ' is-busy' : ''}`}
+                        disabled={voucherActionBusy === v.id}
+                        onClick={() => handleToggleDisable(v)}
+                      >
+                        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                          <path d="M10 2.5v6" />
+                          <path d="M5.6 4.7a7 7 0 1 0 8.8 0" />
+                        </svg>
+                        {voucherActionBusy === v.id ? 'Working…' : v.status === 'Disabled' ? 'Enable' : 'Disable'}
+                      </button>
+                    )}
+                    {isMgmt && (!v.voided_at ? (
                       <button
                         className="btn-sm vd-action vd-action--danger"
                         disabled={voucherActionBusy === v.id}
@@ -2445,8 +2456,9 @@ const codes = a.voucher_data?.codes;
                         </svg>
                         Unvoid
                       </button>
-                    )}
-                    {v.deleted_at ? (
+                    ))}
+
+                    {isMgmt && (v.deleted_at ? (
                       <button className="btn-sm vd-action vd-action--enable" disabled={voucherActionBusy === v.id} onClick={() => handleRestore(v)} title="Restore this archived voucher">
                         <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                           <path d="M4 9h8a5 5 0 0 1 0 10H7" />
@@ -2471,7 +2483,7 @@ const codes = a.voucher_data?.codes;
                           Delete
                         </button>
                       </>
-                    )}
+                    ))}
                   </div>
                 )}
               </div>

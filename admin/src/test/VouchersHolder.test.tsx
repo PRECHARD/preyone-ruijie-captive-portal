@@ -492,3 +492,40 @@ describe('Bulk voucher quantity controls', () => {
     expect(input.value).toBe('2');
   });
 });
+
+describe('Voucher list status filters (Voided / Archived) + detail action rows', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.role = 'Manager';
+    authState.permissions = [];
+  });
+
+  it('offers Voided and Archived filters and fetches the archived set from the server', async () => {
+    render(<Vouchers />);
+    const select = await screen.findByLabelText('Filter vouchers by status') as HTMLSelectElement;
+    const values = [...select.options].map(o => o.value);
+    expect(values).toContain('Voided');
+    expect(values).toContain('Archived');
+
+    fireEvent.change(select, { target: { value: 'Archived' } });
+    await waitFor(() => {
+      const calls = (api.get as any).mock.calls.map((c: any[]) => String(c[0]));
+      expect(calls.some((p: string) => p.includes('status=Archived'))).toBe(true);
+    });
+  });
+
+  it('detail modal groups actions into lifecycle, share, then destructive order', async () => {
+    render(<Vouchers />);
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for voucher prec-oldcode' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('button', { name: 'Renew / Resell' });
+
+    const labels = ['Renew / Resell', 'Extend Expiry', 'Release Bindings', 'Reset Ruijie', 'Copy PIN', 'Download JPEG', 'Print', 'WhatsApp', 'Disable', 'Void', 'Archive', 'Delete'];
+    const buttons = [...dialog.querySelectorAll('button')];
+    const idx = labels.map(l => buttons.findIndex(b => (b.textContent || '').trim() === l));
+    idx.forEach(i => expect(i).toBeGreaterThanOrEqual(0));
+    for (let i = 1; i < idx.length; i++) {
+      expect(idx[i]).toBeGreaterThan(idx[i - 1]);
+    }
+  });
+});
