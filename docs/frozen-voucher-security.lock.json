@@ -1,0 +1,15 @@
+{
+  "lock": "voucher-security",
+  "lockedAt": "2026-12-09T09:52:46.088Z",
+  "reason": "User-approved freeze of voucher security after deployment and production verification: signed serials, 90-day redeem-by shelf life, signed read-only verification on wifi.preyone.com, bulk-batch integrity digest, and first-device lock with audited admin unbind.",
+  "unlock": "Explicit user approval required. Update this manifest with the new SHA-256 hashes when unlocking.",
+  "files": {
+    "src/services/voucherSecurity.ts": "9ecb33e0e48c49e972348c4c9b64792d15ee44bd82c6021750abf3a0bec67591",
+    "src/services/deviceBinding.ts": "4256530d2b0516b1e7a769558b0cc0896a3a54819fd6b9d83c6ed6b183a39ebf",
+    "src/routes/publicVerify.ts": "8d84f91408e314223f412f2c0a9777f539562c067bd389a1b01c651ca4c0e6d5",
+    "src/services/voucherPngRenderer.ts": "b5613e24c6d1b1e5f8275a0cd7207d62bea111ad5c0e45cb62b123f9c7c612c8",
+    "admin/src/utils/voucherCard.ts": "bcb00ff00160d391fb4d307a134601743b894fe1198fd15cfebea97a1e6020b0",
+    "tests/voucherSecurity.test.ts": "217ed7818e12c459e727570cdef188131e69d69c5043719c88e648761034c7ec",
+    "admin/src/test/voucherCardSecurity.test.ts": "c236f57a9335990bf7fa592be15ecc26fb8286d6c91c731de4551cb4a53c61ed"
+  }
+}

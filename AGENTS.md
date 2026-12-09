@@ -73,6 +73,32 @@ SHA-256 hashes in the same change. Do not silently bypass this lock.
 > was broken. Unlock only with explicit user approval, updating the manifest with
 > the new SHA-256 hashes in the same change.
 
+## SCOPE LOCK — Voucher security FROZEN (2026-12-09)
+
+> **DO NOT MODIFY** the files listed in `docs/frozen-voucher-security.lock.json` without
+> **explicit user approval**. The user locked this feature on 2026-12-09 after the
+> signed-serials, shelf-life, verify-link and device-lock work was committed,
+> pushed, deployed and verified in production (470/470 vouchers backfilled,
+> signed verify 200, forged signature 403 with no detail leak).
+>
+> Frozen scope:
+> - core logic (`src/services/voucherSecurity.ts`) — serials, HMAC signatures, shelf life, batch digest
+> - device binding (`src/services/deviceBinding.ts`) — first-device primary lock, audited unbind
+> - public verification (`src/routes/publicVerify.ts`) — signed voucher verify JSON + HTML on `wifi.preyone.com`
+> - card painters (`src/services/voucherPngRenderer.ts`, `admin/src/utils/voucherCard.ts`) — persisted serial + verification QR
+> - the lock/contract tests (`tests/voucherSecurity.test.ts`, `admin/src/test/voucherCardSecurity.test.ts`)
+>
+> Shared wiring (`src/db/migrate.ts`, `src/routes/admin.ts`, `src/routes/payments.ts`,
+> `src/routes/auth.ts`, `src/index.ts`) is **not** in this lock, but changes there
+> must preserve the contracts these files define — issued signatures depend on the
+> exact signed payload, and `VOUCHER_SECURITY_SECRET` must not be introduced/rotated
+> against already-issued vouchers (see `.env.example`).
+>
+> Verify the freeze at any time with `npm run verify:voucher-security-lock`. A hash
+> mismatch means the lock was broken. To unlock, the user must explicitly approve
+> it, then update `docs/frozen-voucher-security.lock.json` with the new SHA-256
+> hashes in the same change. Do not silently bypass this lock.
+
 ## SCOPE LOCK — Admin console UNLOCKED for Global Settings Hub (2026-10-15)
 
 > **Status change (2026-10-15):** The admin console was permanently frozen at the 12:00 2026-10-13

@@ -20,7 +20,8 @@
     "verify:data-lock": "node scripts/verify-data-pwa-lock.mjs",
     "verify:receipt-lock": "node scripts/verify-pos-receipt-lock.mjs",
     "verify:invoice-lock": "node scripts/verify-invoice-a4-lock.mjs",
-    "verify:invoice-workspace-lock": "node scripts/verify-invoice-workspace-lock.mjs"
+    "verify:invoice-workspace-lock": "node scripts/verify-invoice-workspace-lock.mjs",
+    "verify:voucher-security-lock": "node scripts/verify-voucher-security-lock.mjs"
   },
   "dependencies": {
     "axios": "^1.18.1",
