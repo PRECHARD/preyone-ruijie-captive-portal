@@ -201,8 +201,19 @@
   }
 
   // Stack above an existing floating WhatsApp button instead of colliding with it.
+  function viewportSize() {
+    // clientWidth/clientHeight exclude the scrollbar; rect coordinates live in
+    // that same space. innerWidth would push the widget a scrollbar-width left.
+    var rootEl = document.documentElement;
+    return {
+      width: (rootEl && rootEl.clientWidth) || window.innerWidth,
+      height: (rootEl && rootEl.clientHeight) || window.innerHeight
+    };
+  }
+
   function findWhatsAppFab() {
     if (typeof document === 'undefined' || !document.querySelectorAll) return null;
+    var vp = viewportSize();
     var nodes = document.querySelectorAll('.whatsapp-fab, a[href*="wa.me"], a[href*="api.whatsapp.com"]');
     var best = null;
     for (var i = 0; i < nodes.length; i++) {
@@ -210,8 +221,8 @@
       var rect = el.getBoundingClientRect();
       if (!rect || rect.width < 32 || rect.height < 32) continue;
       if (window.getComputedStyle(el).position !== 'fixed') continue;
-      if (rect.top < window.innerHeight * 0.5) continue;
-      if (rect.left < window.innerWidth * 0.5) continue;
+      if (rect.top < vp.height * 0.5) continue;
+      if (rect.left < vp.width * 0.5) continue;
       if (!best || rect.bottom > best.bottom) best = rect;
     }
     return best;
@@ -225,8 +236,9 @@
         host.style.right = '';
         return;
       }
-      host.style.bottom = Math.round(window.innerHeight - fab.top + 14) + 'px';
-      host.style.right = Math.max(0, Math.round(window.innerWidth - fab.right)) + 'px';
+      var vp = viewportSize();
+      host.style.bottom = Math.round(vp.height - fab.top + 14) + 'px';
+      host.style.right = Math.max(0, Math.round(vp.width - fab.right)) + 'px';
     } catch (err) { /* page torn down — nothing to place */ }
   }
 
