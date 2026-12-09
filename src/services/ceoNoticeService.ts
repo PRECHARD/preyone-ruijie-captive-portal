@@ -851,7 +851,7 @@ export async function getCeoLedger(query: CeoLedgerQuery): Promise<{
   const startAt = settings.startAt ?? new Date(0);
   const page = Math.max(1, Math.trunc(Number(query.page) || 1));
   const pageSize = Math.min(100, Math.max(10, Math.trunc(Number(query.pageSize) || 25)));
-  const params: any[] = [query.from, query.to, settings.threshold, startAt];
+  const params: any[] = [query.from, query.to];
   const where: string[] = ['s.sold_at >= $1::timestamptz', 's.sold_at < $2::timestamptz'];
 
   const status = String(query.status || 'all');
@@ -859,8 +859,14 @@ export async function getCeoLedger(query: CeoLedgerQuery): Promise<{
   else if (status === 'pending') where.push(`n.status IN ('pending', 'sending')`);
   else if (status === 'failed') where.push(`n.status = 'failed'`);
   else if (status === 'missing') {
-    where.push(`ns.notice_id IS NULL`, `s.amount >= $3::numeric`, `s.sold_at >= $4::timestamptz`);
-  } else if (status === 'below') where.push(`s.amount < $3::numeric`);
+    params.push(settings.threshold);
+    where.push(`ns.notice_id IS NULL`, `s.amount >= $${params.length}::numeric`);
+    params.push(startAt);
+    where.push(`s.sold_at >= $${params.length}::timestamptz`);
+  } else if (status === 'below') {
+    params.push(settings.threshold);
+    where.push(`s.amount < $${params.length}::numeric`);
+  }
 
   const search = String(query.q || '').trim();
   if (search) {
