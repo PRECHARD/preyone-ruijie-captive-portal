@@ -41,6 +41,7 @@ vi.mock('../api/client', () => {
         return Promise.resolve(null);
       }),
       post: vi.fn(() => Promise.resolve({ code: 'prec-abc123', id: 'v-new' })),
+      del: vi.fn(() => Promise.resolve({ message: 'Voucher deleted' })),
       patch: vi.fn(() => Promise.resolve({ id: 'v-1', code: 'prec-oldcode' })),
       getToken: vi.fn(() => 'bearer-test'),
     },
@@ -527,5 +528,58 @@ describe('Voucher list status filters (Voided / Archived) + detail action rows',
     for (let i = 1; i < idx.length; i++) {
       expect(idx[i]).toBeGreaterThan(idx[i - 1]);
     }
+  });
+});
+
+describe('Voucher action modals + bulk selection', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.role = 'Manager';
+    authState.permissions = [];
+  });
+
+  it('Disable opens a styled confirm modal (no window.confirm) and posts on confirm', async () => {
+    render(<Vouchers />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable voucher prec-oldcode' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelector('.modal-title')?.textContent).toContain('Disable prec-oldcode');
+    const postPaths = () => (api.post as any).mock.calls.map((c: any[]) => String(c[0]));
+    expect(postPaths().some((p: string) => p.includes('/disable'))).toBe(false);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disable' }));
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/vouchers/v-1/disable', { disabled: true });
+    });
+  });
+
+  it('Extend opens a minutes modal with presets and posts the entered minutes', async () => {
+    render(<Vouchers />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Extend voucher prec-oldcode' }));
+
+    const dialog = await screen.findByRole('dialog');
+    const input = await within(dialog).findByLabelText('Extension minutes') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '720' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Extend validity' }));
+
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/vouchers/v-1/extend', { minutes: 720 });
+    });
+  });
+
+  it('marking a row shows the bulk bar and Archive runs per-voucher deletes', async () => {
+    render(<Vouchers />);
+    const box = await screen.findByLabelText('Select voucher prec-oldcode');
+    fireEvent.click(box);
+    expect(await screen.findByText('1 selected')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getAllByText(/Archive 1 voucher\(s\)/).length).toBeGreaterThan(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Archive 1 voucher/ }));
+
+    await waitFor(() => {
+      expect((api as any).del).toHaveBeenCalledWith('/vouchers/v-1');
+    });
   });
 });

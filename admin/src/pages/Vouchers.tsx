@@ -261,6 +261,7 @@ export default function Vouchers() {
   // operator can tell at a glance whether what they are reading is current.
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [listStatus, setListStatus] = useState('all');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [voucherSearch, setVoucherSearch] = useState('');
   const voucherSearchRef = useRef<HTMLInputElement | null>(null);
   const [syncingStatuses, setSyncingStatuses] = useState(false);
@@ -269,6 +270,20 @@ export default function Vouchers() {
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   // Void/unvoid (Manager/CEO): nullify + full sale reversal, reversible.
+  // Styled confirm modal for single-voucher actions (replaces window.confirm/prompt).
+  const [actionModal, setActionModal] = useState<null | {
+    kind: 'disable' | 'extend' | 'reset' | 'archive' | 'restore';
+    voucher: Voucher;
+    minutes?: string;
+  }>(null);
+  const [actionError, setActionError] = useState('');
+
+  // Bulk selection actions (Void / Archive / Delete over marked rows).
+  const [bulkAction, setBulkAction] = useState<null | { kind: 'void' | 'archive' | 'delete' }>(null);
+  const [bulkReason, setBulkReason] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState(0);
+
   const [voidTarget, setVoidTarget] = useState<Voucher | null>(null);
   const [voidMode, setVoidMode] = useState<'void' | 'unvoid'>('void');
   const [voidReason, setVoidReason] = useState('');
@@ -591,14 +606,13 @@ const codes = a.voucher_data?.codes;
     api.get<{ vouchers: Voucher[] }>(`/vouchers${suffix}`).then(data => setVouchers(data.vouchers)).catch(() => {});
   };
 
-  const handleToggleDisable = async (v: Voucher) => {
+  const handleToggleDisable = (v: Voucher) => {
+    setActionError('');
+    setActionModal({ kind: 'disable', voucher: v });
+  };
+
+  const doToggleDisable = async (v: Voucher): Promise<boolean> => {
     const disable = v.status !== 'Disabled';
-    const ok = window.confirm(
-      disable
-        ? `Disable voucher ${lc(v.code)}? It can no longer be redeemed.`
-        : `Re-enable voucher ${lc(v.code)}?`
-    );
-    if (!ok) return;
     setVoucherActionBusy(v.id);
     try {
       const data = await api.post<any>(`/vouchers/${v.id}/disable`, { disabled: disable });
@@ -611,24 +625,21 @@ const codes = a.voucher_data?.codes;
       });
       reloadVouchers();
       setDetailVoucher(prev => (prev && prev.id === v.id ? { ...prev, status: disable ? 'Disabled' : undefined } : prev));
+      return true;
     } catch (err: any) {
       showToast({ title: 'Failed', message: err.message || 'Could not update voucher', type: 'error' });
+      return false;
     } finally {
       setVoucherActionBusy(null);
     }
   };
 
-  const handleExtend = async (v: Voucher) => {
-    const input = window.prompt(
-      'Extend validity by how many minutes?\n(e.g. 60 = 1 hour, 1440 = 1 day, 10080 = 1 week)',
-      '1440'
-    );
-    if (!input) return;
-    const minutes = parseInt(input, 10);
-    if (!Number.isFinite(minutes) || minutes <= 0) {
-      showToast({ title: 'Invalid', message: 'Minutes must be a positive whole number', type: 'error' });
-      return;
-    }
+  const handleExtend = (v: Voucher) => {
+    setActionError('');
+    setActionModal({ kind: 'extend', voucher: v, minutes: '1440' });
+  };
+
+  const doExtend = async (v: Voucher, minutes: number): Promise<boolean> => {
     setVoucherActionBusy(v.id);
     try {
       const data = await api.post<{ expires_at: string | null; ruijie_sync?: any }>(`/vouchers/${v.id}/extend`, { minutes });
@@ -641,8 +652,10 @@ const codes = a.voucher_data?.codes;
       });
       reloadVouchers();
       setDetailVoucher(prev => (prev && prev.id === v.id ? { ...prev, expires_at: data.expires_at ?? prev.expires_at } : prev));
+      return true;
     } catch (err: any) {
       showToast({ title: 'Failed', message: err.message || 'Could not extend voucher', type: 'error' });
+      return false;
     } finally {
       setVoucherActionBusy(null);
     }
@@ -652,11 +665,12 @@ const codes = a.voucher_data?.codes;
   // Clears the cloud usage/expiry counters without touching local history or
   // booking a sale. Use this when the gateway still says an expired PIN is
   // expired after the local record has been renewed/extended.
-  const handleResetRuijie = async (v: Voucher) => {
-    const ok = window.confirm(
-      `Reset voucher ${lc(v.code)} in Ruijie Cloud? This clears its cloud usage and expiry counters so the same PIN can be redeemed again. Local sales history is not changed.`
-    );
-    if (!ok) return;
+  const handleResetRuijie = (v: Voucher) => {
+    setActionError('');
+    setActionModal({ kind: 'reset', voucher: v });
+  };
+
+  const doResetRuijie = async (v: Voucher): Promise<boolean> => {
     setVoucherActionBusy(v.id);
     try {
       const data = await api.post<any>(`/vouchers/${v.id}/reset-ruijie`);
@@ -666,27 +680,32 @@ const codes = a.voucher_data?.codes;
         type: 'success',
       });
       refreshVouchers();
+      return true;
     } catch (err: any) {
       showToast({ title: 'Ruijie reset failed', message: err.message || 'Could not reset the Ruijie voucher.', type: 'error' });
+      return false;
     } finally {
       setVoucherActionBusy(null);
     }
   };
 
   // ── Archive (soft-delete) — DELETE /vouchers/:id (management only) ──
-  const handleArchive = async (v: Voucher) => {
-    const ok = window.confirm(
-      `Archive voucher ${lc(v.code)}? It will be soft-deleted (disabled + hidden from lists). Redemption history is preserved.`
-    );
-    if (!ok) return;
+  const handleArchive = (v: Voucher) => {
+    setActionError('');
+    setActionModal({ kind: 'archive', voucher: v });
+  };
+
+  const doArchive = async (v: Voucher): Promise<boolean> => {
     setVoucherActionBusy(v.id);
     try {
       await api.del(`/vouchers/${v.id}`);
       showToast({ title: 'Voucher Archived', message: `"${lc(v.code)}" archived`, type: 'success' });
       reloadVouchers();
       setDetailVoucher(null);
+      return true;
     } catch (err: any) {
       showToast({ title: 'Failed', message: err.message || 'Could not archive voucher', type: 'error' });
+      return false;
     } finally {
       setVoucherActionBusy(null);
     }
@@ -748,22 +767,101 @@ const codes = a.voucher_data?.codes;
   };
 
   // ── Restore archived (soft-deleted) voucher — POST /vouchers/:id/restore ──
-  const handleRestore = async (v: Voucher) => {
-    const ok = window.confirm(
-      `Restore archived voucher ${lc(v.code)}? It becomes redeemable again${v.voided_at ? ' once unvoided (it stays voided/disabled until then)' : ''}.`
-    );
-    if (!ok) return;
+  const handleRestore = (v: Voucher) => {
+    setActionError('');
+    setActionModal({ kind: 'restore', voucher: v });
+  };
+
+  const doRestore = async (v: Voucher): Promise<boolean> => {
     setVoucherActionBusy(v.id);
     try {
       const data = await api.post<any>(`/vouchers/${v.id}/restore`, {});
       showToast({ title: 'Voucher Restored', message: `"${lc(v.code)}" restored from archive`, type: 'success' });
       setDetailVoucher(prev => (prev && prev.id === v.id ? { ...prev, deleted_at: null, is_disabled: data.is_disabled } : prev));
       reloadVouchers();
+      return true;
     } catch (err: any) {
       showToast({ title: 'Failed', message: err.message || 'Could not restore voucher', type: 'error' });
+      return false;
     } finally {
       setVoucherActionBusy(null);
     }
+  };
+
+  const closeActionModal = () => {
+    if (voucherActionBusy) return;
+    setActionModal(null);
+    setActionError('');
+  };
+
+  const confirmAction = async () => {
+    if (!actionModal || voucherActionBusy) return;
+    const { kind, voucher } = actionModal;
+    let ok = false;
+    if (kind === 'disable') ok = await doToggleDisable(voucher);
+    else if (kind === 'reset') ok = await doResetRuijie(voucher);
+    else if (kind === 'archive') ok = await doArchive(voucher);
+    else if (kind === 'restore') ok = await doRestore(voucher);
+    else if (kind === 'extend') {
+      const minutes = parseInt(actionModal.minutes ?? '', 10);
+      if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 525600) {
+        setActionError('Enter minutes between 1 and 525600 (1 year).');
+        return;
+      }
+      ok = await doExtend(voucher, minutes);
+    }
+    if (ok) {
+      setActionModal(null);
+      setActionError('');
+    }
+  };
+
+  // ── Bulk actions over marked rows (same per-voucher endpoints, sequential) ──
+  const confirmBulkAction = async () => {
+    if (!bulkAction || bulkBusy) return;
+    const kind = bulkAction.kind;
+    const targets = selectedVouchers.filter(v => (kind === 'void' ? !v.voided_at : !v.deleted_at));
+    const skipped = selectedVouchers.length - targets.length;
+    if (kind === 'void' && bulkReason.trim().length < 3) {
+      showToast({ title: 'Reason required', message: 'Enter a void reason (at least 3 characters).', type: 'error' });
+      return;
+    }
+    if (targets.length === 0) {
+      setBulkAction(null);
+      showToast({
+        title: 'Nothing to do',
+        message: skipped > 0 ? `${skipped} selected voucher(s) already ${kind === 'void' ? 'voided' : 'archived'}.` : 'Select at least one voucher.',
+        type: 'warning',
+      });
+      return;
+    }
+    setBulkBusy(true);
+    setBulkProgress(0);
+    let done = 0;
+    const failed: string[] = [];
+    for (let i = 0; i < targets.length; i++) {
+      setBulkProgress(i + 1);
+      const t = targets[i];
+      try {
+        if (kind === 'void') await api.post(`/vouchers/${t.id}/void`, { reason: bulkReason.trim() });
+        else await api.del(`/vouchers/${t.id}`);
+        done++;
+      } catch {
+        failed.push(lc(t.code));
+      }
+    }
+    setBulkBusy(false);
+    setBulkAction(null);
+    setBulkReason('');
+    setSelectedIds(new Set());
+    reloadVouchers();
+    showToast({
+      title: `Bulk ${kind} complete`,
+      message: `${done} of ${targets.length} voucher(s) ${kind === 'void' ? 'voided' : kind === 'archive' ? 'archived' : 'deleted'}` +
+        (skipped ? ` · ${skipped} skipped (already ${kind === 'void' ? 'voided' : 'archived'})` : '') +
+        (failed.length ? ` · failed: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ` +${failed.length - 3} more` : ''}` : ''),
+      type: failed.length ? 'error' : 'success',
+    });
   };
 
   const handleApprovalRequest = async () => {
@@ -1416,6 +1514,17 @@ const codes = a.voucher_data?.codes;
     return phone.includes(compactPhoneSearch);
   });
 
+  const selectedVouchers = filteredVouchers.filter(v => selectedIds.has(v.id));
+  const allFilteredSelected = filteredVouchers.length > 0 && filteredVouchers.every(v => selectedIds.has(v.id));
+  const toggleSelectOne = (id: string) => setSelectedIds(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const toggleSelectAll = () => {
+    setSelectedIds(allFilteredSelected ? new Set() : new Set(filteredVouchers.map(v => v.id)));
+  };
+
   return (
     <div className="vouchers-page">
       <div className="section-head">
@@ -1898,7 +2007,7 @@ const codes = a.voucher_data?.codes;
             className="form-select"
             aria-label="Filter vouchers by status"
             value={listStatus}
-            onChange={e => setListStatus(e.target.value)}
+            onChange={e => { setListStatus(e.target.value); setSelectedIds(new Set()); }}
             style={{ width: 140, padding: '0.35rem 0.5rem', fontSize: '0.8rem' }}
           >
             {listStatuses.map(status => (
@@ -1926,6 +2035,15 @@ const codes = a.voucher_data?.codes;
           </span>
         </div>
       </div>
+      {isMgmt && selectedVouchers.length > 0 && (
+        <div className="bulk-action-bar" role="region" aria-label="Bulk voucher actions">
+          <span className="bulk-action-bar__count">{selectedVouchers.length} selected</span>
+          <button type="button" className="btn-sm btn-danger" onClick={() => { setBulkReason(''); setBulkAction({ kind: 'void' }); }}>Void</button>
+          <button type="button" className="btn-sm" onClick={() => setBulkAction({ kind: 'archive' })}>Archive</button>
+          <button type="button" className="btn-sm btn-danger" onClick={() => setBulkAction({ kind: 'delete' })}>Delete</button>
+          <button type="button" className="btn-sm" onClick={() => setSelectedIds(new Set())}>Clear</button>
+        </div>
+      )}
       <div className="card card-table">
         {vouchers.length === 0 ? (
           <div className="table-empty"><p>No vouchers created yet.</p></div>
@@ -1935,7 +2053,7 @@ const codes = a.voucher_data?.codes;
           </div>
         ) : (
           <table className="data-table">
-            <thead><tr><th>Code</th><th>Status</th><th>Price</th><th>Duration</th><th>Bandwidth</th><th>Data</th><th>Max Uses</th><th>Used</th><th>Devices</th><th>Package</th><th>Created</th><th>Actions</th></tr></thead>
+            <thead><tr><th style={{ width: 36 }}><input type="checkbox" className="voucher-check" aria-label="Select all vouchers" checked={allFilteredSelected} onChange={toggleSelectAll} /></th><th>Code</th><th>Status</th><th>Price</th><th>Duration</th><th>Bandwidth</th><th>Data</th><th>Max Uses</th><th>Used</th><th>Devices</th><th>Package</th><th>Created</th><th>Actions</th></tr></thead>
             <tbody>
               {filteredVouchers.map(v => {
                 const bound = (v.device_count ?? 0) > 0;
@@ -1945,6 +2063,7 @@ const codes = a.voucher_data?.codes;
                 const usedPct = Math.min(100, Math.round((uses / maxUses) * 100));
                 return (
                 <tr key={v.id}>
+                  <td><input type="checkbox" className="voucher-check" aria-label={`Select voucher ${lc(v.code)}`} checked={selectedIds.has(v.id)} onChange={() => toggleSelectOne(v.id)} /></td>
                   <td><span className="code-cell" onClick={() => copyCode(lc(v.code))} title="Click to copy">{lc(v.code)}</span></td>
                   <td>
                     <span className="cell-badges">
@@ -2618,6 +2737,137 @@ const codes = a.voucher_data?.codes;
               <button className="btn-sm" onClick={() => setRenewTarget(null)} disabled={renewSaving}>Cancel</button>
               <button className="btn-action btn-action--download" onClick={submitRenew} disabled={renewSaving}>
                 {renewSaving ? 'Recording…' : `Renew for $${(parseFloat(renewPrice) || 0).toFixed(2)}`}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* ── Single-voucher action confirm (Disable / Extend / Reset / Archive / Restore) ── */}
+      {actionModal && (
+        <Modal
+          open
+          onClose={closeActionModal}
+          title={
+            actionModal.kind === 'disable'
+              ? `${actionModal.voucher.status !== 'Disabled' ? 'Disable' : 'Enable'} ${lc(actionModal.voucher.code)}?`
+              : actionModal.kind === 'extend'
+                ? `Extend ${lc(actionModal.voucher.code)}`
+                : actionModal.kind === 'reset'
+                  ? `Reset Ruijie — ${lc(actionModal.voucher.code)}?`
+                  : actionModal.kind === 'archive'
+                    ? `Archive ${lc(actionModal.voucher.code)}?`
+                    : `Restore ${lc(actionModal.voucher.code)}?`
+          }
+        >
+          <div className="holder-capture">
+            <p className="holder-capture__lead">
+              {actionModal.kind === 'disable'
+                ? (actionModal.voucher.status !== 'Disabled'
+                  ? <>Disable voucher <strong>{lc(actionModal.voucher.code)}</strong>? It can no longer be redeemed — locally or in Ruijie Cloud. You can re-enable it any time.</>
+                  : <>Re-enable voucher <strong>{lc(actionModal.voucher.code)}</strong>? It becomes redeemable again.</>)
+                : actionModal.kind === 'extend'
+                  ? <>Extend validity of <strong>{lc(actionModal.voucher.code)}</strong>. The extension adds to the current expiry when it is still in the future.</>
+                  : actionModal.kind === 'reset'
+                    ? <>Reset voucher <strong>{lc(actionModal.voucher.code)}</strong> in Ruijie Cloud? This clears its cloud usage and expiry counters so the same PIN can be redeemed again. Local sales history is not changed.</>
+                    : actionModal.kind === 'archive'
+                      ? <>Archive voucher <strong>{lc(actionModal.voucher.code)}</strong>? It will be soft-deleted (disabled + hidden from working lists). Redemption history is preserved and it stays traceable under the Archived filter.</>
+                      : <>Restore archived voucher <strong>{lc(actionModal.voucher.code)}</strong>? It becomes redeemable again{actionModal.voucher.voided_at ? ' once unvoided (it stays voided/disabled until then)' : ''}.</>}
+            </p>
+            {actionModal.kind === 'extend' && (
+              <>
+                <label className="holder-capture__label" htmlFor="vd-extend-minutes">Extend by (minutes)</label>
+                <input
+                  id="vd-extend-minutes"
+                  aria-label="Extension minutes"
+                  type="number"
+                  min={1}
+                  max={525600}
+                  className="holder-capture__input"
+                  value={actionModal.minutes ?? '1440'}
+                  onChange={e => setActionModal({ ...actionModal, minutes: e.target.value })}
+                  disabled={!!voucherActionBusy}
+                />
+                <div className="extend-presets">
+                  {[{ m: '60', l: '1 hour' }, { m: '1440', l: '1 day' }, { m: '10080', l: '1 week' }, { m: '43200', l: '30 days' }].map(p => (
+                    <button
+                      key={p.m}
+                      type="button"
+                      className={`btn-sm${actionModal.minutes === p.m ? ' btn-primary' : ''}`}
+                      onClick={() => setActionModal({ ...actionModal, minutes: p.m })}
+                      disabled={!!voucherActionBusy}
+                    >
+                      {p.l}
+                    </button>
+                  ))}
+                </div>
+                {actionError && <p className="holder-capture__error" role="alert">{actionError}</p>}
+              </>
+            )}
+            <div className="holder-capture__actions">
+              <button className="btn-sm" onClick={closeActionModal} disabled={!!voucherActionBusy}>Keep voucher</button>
+              <button
+                className={`btn-sm ${actionModal.kind === 'disable' && actionModal.voucher.status !== 'Disabled' ? 'btn-danger' : actionModal.kind === 'archive' ? 'btn-danger' : 'btn-primary'}`}
+                onClick={() => void confirmAction()}
+                disabled={!!voucherActionBusy}
+              >
+                {voucherActionBusy
+                  ? 'Working…'
+                  : actionModal.kind === 'disable'
+                    ? (actionModal.voucher.status !== 'Disabled' ? 'Disable' : 'Enable')
+                    : actionModal.kind === 'extend'
+                      ? 'Extend validity'
+                      : actionModal.kind === 'reset'
+                        ? 'Reset Ruijie'
+                        : actionModal.kind === 'archive'
+                          ? 'Archive voucher'
+                          : 'Restore voucher'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* ── Bulk actions over marked rows (Void / Archive / Delete) ── */}
+      {bulkAction && (
+        <Modal
+          open
+          onClose={() => { if (!bulkBusy) setBulkAction(null); }}
+          title={bulkAction.kind === 'void' ? `Void ${selectedVouchers.length} voucher(s)?` : bulkAction.kind === 'archive' ? `Archive ${selectedVouchers.length} voucher(s)?` : `Delete ${selectedVouchers.length} voucher(s)?`}
+        >
+          <div className="holder-capture">
+            <p className="holder-capture__lead">
+              {bulkAction.kind === 'void'
+                ? <>This <strong>nullifies {selectedVouchers.length} voucher(s)</strong>: disabled locally and in Ruijie Cloud, live sessions ended, and <strong>every recorded sale reversed in full</strong> (including handed-over amounts). Each voucher can be unvoided individually later.</>
+                : bulkAction.kind === 'archive'
+                  ? <>This <strong>archives {selectedVouchers.length} voucher(s)</strong>: soft-deleted (disabled + hidden from working lists). History is preserved — find them under the Archived filter and restore any time. Sales are <strong>not</strong> reversed; use Void for that.</>
+                  : <>This <strong>deletes {selectedVouchers.length} voucher(s)</strong>: soft-deleted and hidden from working lists (restorable from the Archived filter). Sales are <strong>not</strong> reversed — use Void to reverse the money.</>}
+            </p>
+            {bulkAction.kind === 'void' && (
+              <div className="auth-field">
+                <label>Void reason (required)</label>
+                <input
+                  value={bulkReason}
+                  onChange={e => setBulkReason(e.target.value)}
+                  placeholder="e.g. Batch sold at wrong price, fraud"
+                  disabled={bulkBusy}
+                />
+              </div>
+            )}
+            <div className="holder-capture__actions">
+              <button className="btn-sm" onClick={() => { if (!bulkBusy) setBulkAction(null); }} disabled={bulkBusy}>Keep vouchers</button>
+              <button
+                className={`btn-sm ${bulkAction.kind === 'archive' ? 'btn-primary' : 'btn-danger'}`}
+                onClick={() => void confirmBulkAction()}
+                disabled={bulkBusy || (bulkAction.kind === 'void' && bulkReason.trim().length < 3)}
+              >
+                {bulkBusy
+                  ? `Working ${bulkProgress}/${selectedVouchers.length}…`
+                  : bulkAction.kind === 'void'
+                    ? `Void ${selectedVouchers.length} voucher(s)`
+                    : bulkAction.kind === 'archive'
+                      ? `Archive ${selectedVouchers.length} voucher(s)`
+                      : `Delete ${selectedVouchers.length} voucher(s)`}
               </button>
             </div>
           </div>
