@@ -1,15 +1,15 @@
 {
   "lock": "voucher-security",
-  "lockedAt": "2026-12-09T09:52:46.088Z",
-  "reason": "User-approved freeze of voucher security after deployment and production verification: signed serials, 90-day redeem-by shelf life, signed read-only verification on wifi.preyone.com, bulk-batch integrity digest, and first-device lock with audited admin unbind.",
+  "lockedAt": "2026-12-09T11:57:15.958Z",
+  "reason": "User-approved freeze of voucher security after deployment and production verification: signed serials, 90-day redeem-by shelf life, signed read-only verification on wifi.preyone.com, bulk-batch integrity digest, and first-device lock with audited admin unbind. Hashes refreshed 2026-12-09 for the user-approved QR fix (module-drawn QR dropped near the foot of the card; short 128-bit link signature so phone cameras reliably scan regenerated vouchers; legacy full-length links still verify).",
   "unlock": "Explicit user approval required. Update this manifest with the new SHA-256 hashes when unlocking.",
   "files": {
-    "src/services/voucherSecurity.ts": "9ecb33e0e48c49e972348c4c9b64792d15ee44bd82c6021750abf3a0bec67591",
+    "src/services/voucherSecurity.ts": "fc959fe3f62ea6ec16ca7a9e221dd964521a79ee57f65dc634d8a47f5c63b69f",
     "src/services/deviceBinding.ts": "4256530d2b0516b1e7a769558b0cc0896a3a54819fd6b9d83c6ed6b183a39ebf",
-    "src/routes/publicVerify.ts": "8d84f91408e314223f412f2c0a9777f539562c067bd389a1b01c651ca4c0e6d5",
-    "src/services/voucherPngRenderer.ts": "b5613e24c6d1b1e5f8275a0cd7207d62bea111ad5c0e45cb62b123f9c7c612c8",
-    "admin/src/utils/voucherCard.ts": "bcb00ff00160d391fb4d307a134601743b894fe1198fd15cfebea97a1e6020b0",
-    "tests/voucherSecurity.test.ts": "217ed7818e12c459e727570cdef188131e69d69c5043719c88e648761034c7ec",
-    "admin/src/test/voucherCardSecurity.test.ts": "c236f57a9335990bf7fa592be15ecc26fb8286d6c91c731de4551cb4a53c61ed"
+    "src/routes/publicVerify.ts": "7604c1ab597ec5af480b8b6e98c88c8fafe9facf840520e316b2690bdc63bc25",
+    "src/services/voucherPngRenderer.ts": "bc441600923e36150554c74532b469e214042174639b200115d657d169cb55ec",
+    "admin/src/utils/voucherCard.ts": "6e8491ef10432293be867bcb519b8fb3c3fcdccef2959af52fd63358c93088f4",
+    "tests/voucherSecurity.test.ts": "3dc4e3ffab4257327f9eeb000639e4e550e41695e1ed45bfe37780500e0d1dfd",
+    "admin/src/test/voucherCardSecurity.test.ts": "ab2f71c0df4c110d23bd8bcebaba419f374f38dd03ed2ff1ac1354d6cf1c1e3e"
   }
 }

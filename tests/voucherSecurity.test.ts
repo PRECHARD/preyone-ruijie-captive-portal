@@ -19,6 +19,7 @@ import {
   parseExplicitExpiry,
   prepareVoucherSecurity,
   signVoucher,
+  verifyVoucherLinkSignature,
   verifyVoucherSignature,
   voucherSecurityStatus,
 } from '../src/services/voucherSecurity';
@@ -105,10 +106,35 @@ describe('signVoucher / verifyVoucherSignature', () => {
 });
 
 describe('verify URLs', () => {
-  it('defaults to the wifi.preyone.com host', () => {
+  it('defaults to the wifi.preyone.com host with a short scannable link', () => {
     expect(getVoucherVerifyBaseUrl()).toBe('https://wifi.preyone.com');
     const url = buildVoucherVerifyUrl({ code: 'AB12CD', serialNo: 'ABC20261201-12345678', signature: 'sig123' });
-    expect(url).toBe('https://wifi.preyone.com/verify/voucher/ab12cd?s=ABC20261201-12345678&sig=sig123');
+    // Short by design (128-bit signature prefix, no serial param) so the QR
+    // stays low-density enough for phone cameras to lock onto.
+    expect(url).toBe('https://wifi.preyone.com/verify/voucher/ab12cd?sig=sig123');
+    expect(url).not.toContain('s=');
+  });
+
+  it('truncates a full signature to 32 hex chars in the link', () => {
+    const full = 'a'.repeat(64);
+    const url = buildVoucherVerifyUrl({ code: 'ab12cd', serialNo: 'ABC20261201-12345678', signature: full });
+    expect(url).toContain(`?sig=${'a'.repeat(32)}`);
+    expect(url).not.toContain('a'.repeat(33));
+  });
+
+  it('accepts truncated and legacy full-length link signatures, rejects shorter', () => {
+    const input = {
+      code: 'ab12cd',
+      serialNo: generateVoucherSerial('ab12cd', ISSUED),
+      packageTier: 'PreLite',
+      shelfExpiresAt: '2027-03-01T08:00:00.000Z',
+    };
+    const full = signVoucher(input);
+    expect(verifyVoucherLinkSignature(input, full.slice(0, 32))).toBe(true);
+    expect(verifyVoucherLinkSignature(input, full)).toBe(true); // legacy printed links
+    expect(verifyVoucherLinkSignature(input, full.slice(0, 31))).toBe(false);
+    expect(verifyVoucherLinkSignature(input, '0'.repeat(32))).toBe(false);
+    expect(verifyVoucherLinkSignature({ ...input, code: 'ab12ce' }, full.slice(0, 32))).toBe(false);
   });
 
   it('honours VOUCHER_VERIFY_BASE_URL without a trailing slash', () => {
@@ -228,8 +254,9 @@ describe('attachVoucherVerifyUrl', () => {
       code: 'ab12cd', serial_no: prepared.serial_no, signature: prepared.signature,
       package_tier: 'PreLite', shelf_expires_at: prepared.shelf_expires_at,
     });
-    expect(row.verify_url).toContain('https://wifi.preyone.com/verify/voucher/ab12cd?s=');
-    expect(row.verify_url).toContain(`sig=${prepared.signature}`);
+    expect(row.verify_url).toContain('https://wifi.preyone.com/verify/voucher/ab12cd?sig=');
+    expect(row.verify_url).toContain(`sig=${prepared.signature.slice(0, 32)}`);
+    expect(row.verify_url).not.toContain(`sig=${prepared.signature}`);
   });
 
   it('leaves rows without a serial untouched', () => {
@@ -310,6 +337,16 @@ describe('GET /api/verify/voucher/:code', () => {
     expect(res.body.voucher.shelfExpiresAt).toBe(row.shelf_expires_at);
     expect(JSON.stringify(res.body)).not.toContain('holder');
     expect(JSON.stringify(res.body)).not.toContain('mac');
+  });
+
+  it('verifies the short QR link format (32-char signature, no serial param)', async () => {
+    const row = voucherRows.ab12cd;
+    const res = await request(createVerifyApp())
+      .get(`/api/verify/voucher/ab12cd?sig=${row.signature.slice(0, 32)}`);
+    expect(res.status).toBe(200);
+    expect(res.body.valid).toBe(true);
+    expect(res.body.verifyUrl).toContain(`?sig=${row.signature.slice(0, 32)}`);
+    expect(res.body.verifyUrl).not.toContain('s=');
   });
 
   it('refuses an unsigned or badly-signed link and reveals no voucher details', async () => {

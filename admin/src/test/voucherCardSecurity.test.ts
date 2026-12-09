@@ -2,6 +2,10 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 
 vi.mock('qrcode', () => ({
   default: {
+    // Module-grid painter: a 3x3 grid with 5 dark modules (corners + centre).
+    create: vi.fn(() => ({
+      modules: { size: 3, data: new Uint8Array([1, 0, 1, 0, 1, 0, 1, 0, 1]) },
+    })),
     toDataURL: vi.fn(async () => 'data:image/png;base64,qr'),
   },
 }));
@@ -23,6 +27,7 @@ import { drawVoucherCanvas, voucherSerial, type VoucherCardData } from '../utils
 
 const fillTextCalls: string[] = [];
 const drawImageCalls: unknown[][] = [];
+const fillRectCalls: number[][] = [];
 
 beforeAll(() => {
   // jsdom has no canvas backend: stub just enough for drawVoucherCanvas
@@ -32,7 +37,7 @@ beforeAll(() => {
     beginPath: vi.fn(), closePath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
     moveTo: vi.fn(), lineTo: vi.fn(), quadraticCurveTo: vi.fn(), bezierCurveTo: vi.fn(),
     arc: vi.fn(), arcTo: vi.fn(), ellipse: vi.fn(),
-    fill: vi.fn(), stroke: vi.fn(), fillRect: vi.fn(), strokeRect: vi.fn(), clearRect: vi.fn(),
+    fill: vi.fn(), stroke: vi.fn(), fillRect: vi.fn((...args: number[]) => { fillRectCalls.push(args); }), strokeRect: vi.fn(), clearRect: vi.fn(),
     fillText: vi.fn((text: string) => { fillTextCalls.push(String(text)); }),
     strokeText: vi.fn(),
     drawImage: vi.fn((...args: unknown[]) => { drawImageCalls.push(args); }),
@@ -61,6 +66,7 @@ beforeAll(() => {
 beforeEach(() => {
   fillTextCalls.length = 0;
   drawImageCalls.length = 0;
+  fillRectCalls.length = 0;
   vi.clearAllMocks();
 });
 
@@ -91,19 +97,30 @@ describe('voucherSerial', () => {
 });
 
 describe('drawVoucherCanvas verification QR', () => {
-  it('draws a QR encoding the signed verify URL', async () => {
-    const verifyUrl = 'https://wifi.preyone.com/verify/voucher/ab12cd?s=ABC20261201-12345678&sig=abc123';
+  it('draws a QR encoding the signed verify URL, low on the card', async () => {
+    const verifyUrl = 'https://wifi.preyone.com/verify/voucher/ab12cd?sig=abc123abc123abc123abc123abc123ab';
     await drawVoucherCanvas(document.createElement('canvas'), {
       ...baseData,
       serial_no: 'ABC20261201-12345678',
       verify_url: verifyUrl,
     }, 'Tester');
 
-    expect(QRCode.toDataURL).toHaveBeenCalledWith(verifyUrl, expect.anything());
+    // Module-grid encoding of exactly the signed (short) verify link.
+    expect(QRCode.create).toHaveBeenCalledWith(verifyUrl, expect.objectContaining({ errorCorrectionLevel: 'M' }));
     expect(fillTextCalls).toContain('SN: ABC20261201-12345678');
     expect(fillTextCalls).toContain('SCAN TO VERIFY');
-    // Logo image + QR image at minimum.
-    expect(drawImageCalls.length).toBeGreaterThanOrEqual(2);
+    expect(fillTextCalls).toContain('wifi.preyone.com/verify');
+    // All 5 dark modules of the mocked grid are drawn directly (no image
+    // downscale), inside the QR box dropped near the foot of the card
+    // (y 322..398) — clear of the Sold By value above it. (The decorative
+    // left barcode strip also uses fillRect at x=0, hence the x filter.)
+    const qrRects = fillRectCalls.filter(([x, y]) => x >= 30 && y >= 322);
+    expect(qrRects).toHaveLength(5);
+    for (const [, y] of qrRects) {
+      expect(y).toBeLessThan(398);
+    }
+    // Only the logo goes through drawImage now; the QR is module-drawn.
+    expect(drawImageCalls.length).toBe(1);
   });
 
   it('draws no QR when the voucher has no signed verify URL', async () => {
@@ -112,7 +129,8 @@ describe('drawVoucherCanvas verification QR', () => {
       serial_no: 'ABC20261201-87654321',
     }, 'Tester');
 
-    expect(QRCode.toDataURL).not.toHaveBeenCalled();
+    expect(QRCode.create).not.toHaveBeenCalled();
+    expect(fillRectCalls.filter(([x, y]) => x >= 30 && y >= 322)).toHaveLength(0);
     expect(fillTextCalls).not.toContain('SCAN TO VERIFY');
     expect(fillTextCalls).toContain('SN: ABC20261201-87654321');
   });

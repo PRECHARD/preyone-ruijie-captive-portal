@@ -7,7 +7,7 @@ import {
 } from '../utils/documentVerifyCode';
 import {
   buildVoucherVerifyUrl,
-  verifyVoucherSignature,
+  verifyVoucherLinkSignature,
   voucherSecurityStatus,
   type VoucherSecurityStatus,
 } from '../services/voucherSecurity';
@@ -321,13 +321,15 @@ async function evaluateVoucher(
     !serial || (row.serial_no != null && serial.toUpperCase() === String(row.serial_no).toUpperCase());
   const signatureMatches =
     row.serial_no != null &&
-    verifyVoucherSignature({
-      code: row.code,
-      serialNo: row.serial_no,
-      packageTier: row.package_tier,
-      shelfExpiresAt: row.shelf_expires_at,
-      signature: signature ?? null,
-    });
+    verifyVoucherLinkSignature(
+      {
+        code: row.code,
+        serialNo: row.serial_no,
+        packageTier: row.package_tier,
+        shelfExpiresAt: row.shelf_expires_at,
+      },
+      signature ?? null
+    );
 
   if (!serialMatches || !signatureMatches) return { kind: 'invalid_signature' };
   return { kind: 'ok', row, status: voucherSecurityStatus(row) };

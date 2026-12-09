@@ -1,6 +1,7 @@
 import { createCanvas, registerFont, loadImage } from 'canvas';
 import path from 'path';
 import fs from 'fs';
+import QRCode from 'qrcode';
 import { generateVoucherSerial } from './voucherSecurity';
 
 interface VoucherData {
@@ -249,27 +250,32 @@ export async function drawVoucherPng(data: VoucherData): Promise<Buffer> {
   ctx.textAlign = 'right';
   ctx.fillText('SN: ' + serial, W - 14, H - 10);
 
-  // Verification QR (signed link) — bottom-left, in the empty band below the
-  // Sold By / Location values. Best-effort: a QR failure must never fail the
-  // whole voucher image, and the package stays unresolvable when the optional
-  // `qrcode` dependency is absent.
+  // Verification QR (signed link) — bottom-left, dropped below the Issued By
+  // row near the foot of the card. Drawn module-by-module (no intermediate
+  // image downscale) so modules stay crisp for phone cameras; a 2-module
+  // quiet zone is included. Best-effort: a QR failure must never fail the
+  // whole voucher image, and the PIN + serial remain authoritative.
   if (data.verifyUrl) {
     try {
-      const qrModule: any = await import('qrcode').catch(() => null);
-      const QRCode = qrModule?.default || qrModule;
-      if (QRCode?.toDataURL) {
-        const qrDataUrl: string = await QRCode.toDataURL(data.verifyUrl, {
-          margin: 1,
-          width: 256,
-          color: { dark: '#0f172a', light: '#ffffff' },
-        });
-        const qrImg = await loadImage(qrDataUrl);
-        ctx.fillStyle = '#ffffff';
-        roundRect(ctx, 34, 316, 72, 72, 8); ctx.fill();
-        ctx.drawImage(qrImg, 38, 320, 64, 64);
-        ctx.fillStyle = '#71ff2f'; ctx.font = '600 8px ' + font; ctx.textAlign = 'left';
-        ctx.fillText('SCAN TO VERIFY', 114, 352);
+      const qr = QRCode.create(data.verifyUrl, { errorCorrectionLevel: 'M' });
+      const { size, data: modules } = qr.modules;
+      const quiet = 2;
+      const box = 76, qx = 30, qy = 322;
+      const cell = box / (size + quiet * 2);
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, qx, qy, box, box, 8); ctx.fill();
+      ctx.fillStyle = '#0a0f1d';
+      for (let row = 0; row < size; row++) {
+        for (let col = 0; col < size; col++) {
+          if (modules[row * size + col]) {
+            ctx.fillRect(qx + (col + quiet) * cell, qy + (row + quiet) * cell, cell + 0.6, cell + 0.6);
+          }
+        }
       }
+      ctx.fillStyle = '#71ff2f'; ctx.font = '600 8px ' + font; ctx.textAlign = 'left';
+      ctx.fillText('SCAN TO VERIFY', 118, 352);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '600 7px ' + font;
+      ctx.fillText('wifi.preyone.com/verify', 118, 366);
     } catch { /* QR is decorative here — the PIN + serial remain authoritative */ }
   }
 

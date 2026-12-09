@@ -186,6 +186,30 @@ export function verifyVoucherSignature(
   }
 }
 
+/**
+ * Verify a signature carried by a printed/scanable link. Links emit a
+ * truncated 32-hex (128-bit) prefix of the full HMAC — short enough for a
+ * camera-reliable QR density — while the stored signature stays full-length.
+ * Accepts any provided length 32..64 that matches the expected prefix, so
+ * previously printed full-length links keep verifying.
+ */
+export function verifyVoucherLinkSignature(
+  input: VoucherSignatureInput,
+  providedSignature?: string | null
+): boolean {
+  const provided = String(providedSignature || '').trim().toLowerCase();
+  if (provided.length < 32 || provided.length > 64) return false;
+  const expected = signVoucher(input).slice(0, provided.length);
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(provided, 'utf8');
+  if (a.length !== b.length) return false;
+  try {
+    return timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
 export function getVoucherVerifyBaseUrl(): string {
   const raw = process.env.VOUCHER_VERIFY_BASE_URL?.trim().replace(/\/+$/, '');
   if (raw && /^https?:\/\/[^/]+/i.test(raw)) return raw;
@@ -197,10 +221,12 @@ export function buildVoucherVerifyUrl(input: {
   serialNo: string;
   signature: string;
 }): string {
+  // Short link by design: the serial travels inside the signature payload,
+  // so the URL needs only the code + a 128-bit signature prefix. Fewer
+  // characters = a lower-density QR that phone cameras actually lock onto.
   const code = encodeURIComponent(String(input.code || '').toLowerCase());
-  const serial = encodeURIComponent(String(input.serialNo || '').toUpperCase());
-  const sig = encodeURIComponent(String(input.signature || ''));
-  return `${getVoucherVerifyBaseUrl()}/verify/voucher/${code}?s=${serial}&sig=${sig}`;
+  const sig = encodeURIComponent(String(input.signature || '').slice(0, 32));
+  return `${getVoucherVerifyBaseUrl()}/verify/voucher/${code}?sig=${sig}`;
 }
 
 // ── Issuance ───────────────────────────────────────────────────────────────

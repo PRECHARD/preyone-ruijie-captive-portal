@@ -95,6 +95,39 @@ export function calcValidUntil(data: VoucherCardData): string {
   });
 }
 
+/**
+ * Draw a QR code module-by-module straight onto the card canvas.
+ *
+ * Rendering via an intermediate image and then downscaling it (the previous
+ * approach) blurred the modules — at card size each module ended up ~1.3px
+ * and phone cameras simply would not lock on, especially after JPEG
+ * compression. Drawing the QRCode.create() module grid directly keeps every
+ * module crisp at the printed size. A 2-module quiet zone is included as
+ * cameras require it.
+ */
+function drawVerifyQrModules(
+  ctx: CanvasRenderingContext2D,
+  url: string,
+  x: number,
+  y: number,
+  box: number
+): void {
+  const qr = QRCode.create(url, { errorCorrectionLevel: 'M' });
+  const { size, data } = qr.modules;
+  const quiet = 2;
+  const cell = box / (size + quiet * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.roundRect(x, y, box, box, 8); ctx.fill();
+  ctx.fillStyle = '#0a0f1d';
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
+      if (data[row * size + col]) {
+        ctx.fillRect(x + (col + quiet) * cell, y + (row + quiet) * cell, cell + 0.6, cell + 0.6);
+      }
+    }
+  }
+}
+
 export const drawVoucherCanvas = async (c: HTMLCanvasElement, data: VoucherCardData, issuedByName: string) => {
   const code = (data.code || 'PREYONE-XXXX').toLowerCase();
   const tierText = data.package_tier || 'Custom';
@@ -307,30 +340,18 @@ export const drawVoucherCanvas = async (c: HTMLCanvasElement, data: VoucherCardD
   ctx.fillText('SN: ' + serial, W - 14, H - 10);
 
   // ── Verification QR (signed link) ──
-  // Bottom-left, in the empty band below Sold By / Location. Encodes the
+  // Bottom-left, dropped below the Sold By / Location row near the foot of
+  // the card (top edge y=322, clear of the value text above it). Encodes the
   // signed wifi.preyone.com verify URL stamped by the server, so a customer
   // can confirm the voucher is genuine before paying or connecting. Entirely
   // additive: any QR failure leaves the PIN + serial authoritative.
   if (data.verify_url) {
     try {
-      const qrDataUrl = await QRCode.toDataURL(data.verify_url, {
-        margin: 1,
-        width: 256,
-        color: { dark: '#0f172a', light: '#ffffff' },
-      });
-      const qrImg = new Image();
-      await new Promise<void>((resolve) => {
-        qrImg.onload = () => resolve();
-        qrImg.onerror = () => resolve();
-        qrImg.src = qrDataUrl;
-      });
-      if (qrImg.naturalWidth) {
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.roundRect(34, 316, 72, 72, 8); ctx.fill();
-        ctx.drawImage(qrImg, 38, 320, 64, 64);
-        ctx.fillStyle = '#71ff2f'; ctx.font = '600 8px Montserrat, sans-serif'; ctx.textAlign = 'left';
-        ctx.fillText('SCAN TO VERIFY', 114, 352);
-      }
+      drawVerifyQrModules(ctx, data.verify_url, 30, 322, 76);
+      ctx.fillStyle = '#71ff2f'; ctx.font = '600 8px Montserrat, sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('SCAN TO VERIFY', 118, 352);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '600 7px Montserrat, sans-serif';
+      ctx.fillText('wifi.preyone.com/verify', 118, 366);
     } catch { /* keep the card valid without a QR */ }
   }
 };

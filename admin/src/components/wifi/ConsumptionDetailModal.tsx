@@ -50,6 +50,8 @@ interface VoucherSaleDetail {
   status?: string | null;
   first_redeemed_at?: string | null;
   activated_at?: string | null;
+  serial_no?: string | null;
+  verify_url?: string | null;
   max_devices?: number | null;
   effective_max_devices?: number | null;
   device_count?: number;
@@ -301,6 +303,8 @@ export default function ConsumptionDetailModal({ code, row, onClose }: Props) {
           bandwidth_mbps_up: sale?.bandwidth_mbps_up ?? null,
           bandwidth_mbps_down: sale?.bandwidth_mbps_down ?? null,
           holder_name: holderName,
+          serial_no: sale?.serial_no ?? null,
+          verify_url: sale?.verify_url ?? null,
           expires_at: sale?.expires_at ?? row?.expiryTime ?? null,
           activated_at: sale?.activated_at ?? null,
           created_at: sale?.created_at ?? null,
