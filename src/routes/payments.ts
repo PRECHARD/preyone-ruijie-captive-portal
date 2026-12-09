@@ -36,6 +36,7 @@ import { canonicalPlanId, planNameFor, syncPlanModules } from '../plans/entitlem
 import { sendPaymentFailedEmail, sendSubscriptionPaymentReceiptEmail } from '../services/notificationService';
 import { dispatchStarlinkPaymentReceipt } from '../services/starlinkPaymentNotices';
 import { queueSaleNoticeInTransaction } from '../services/ceoNoticeService';
+import { computeBatchDigest, loadShelfDays, prepareVoucherSecurity } from '../services/voucherSecurity';
 import { reconcileStarlinkIntentsOnce } from '../services/starlinkPaymentReconcile';
 import { buildSubscriptionInvoicePdf } from '../services/subscriptionInvoicePdf';
 import { TIER_CATALOG } from '../plans/entitlements';
@@ -235,19 +236,27 @@ interface LegacyMintContext {
 // Retries on the rare unique-code collision via savepoints so an aborted insert
 // does not poison the transaction.
 async function mintLegacyVoucher(client: PoolClient, pay: LegacyMintContext): Promise<string> {
+  const shelfDays = await loadShelfDays(client);
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       await client.query('SAVEPOINT mint_voucher');
+      const candidateCode = uniqueVoucherCode();
+      const security = prepareVoucherSecurity({
+        code: candidateCode,
+        packageTier: pay.tier_name,
+        shelfDays,
+      });
       const voucher = await client.query(
         `INSERT INTO vouchers
           (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped,
            bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices,
-           holder_name, holder_phone)
+           holder_name, holder_phone, serial_no, signature, shelf_expires_at, batch_count, batch_digest)
          VALUES ($1::text, $2::int, 1, NULL, $3::numeric, $4::boolean,
-                 $5::int, $6::int, NULL, $7::numeric, $8::text, $9::int, $10::text, $11::text)
+                 $5::int, $6::int, NULL, $7::numeric, $8::text, $9::int, $10::text, $11::text,
+                 $12::text, $13::text, $14::timestamptz, 1, $15::text)
          RETURNING id, code`,
         [
-          uniqueVoucherCode(),
+          candidateCode,
           pay.duration_min,
           pay.data_limit_gb,
           pay.is_uncapped,
@@ -258,6 +267,10 @@ async function mintLegacyVoucher(client: PoolClient, pay: LegacyMintContext): Pr
           pay.max_devices,
           (pay.customer_name && String(pay.customer_name).trim()) || null,
           pay.phone_number || null,
+          security.serial_no,
+          security.signature,
+          security.shelf_expires_at,
+          computeBatchDigest([{ code: candidateCode, serialNo: security.serial_no }]),
         ]
       );
       const code = voucher.rows[0].code;
@@ -520,14 +533,27 @@ async function completePayment(paymentId: string): Promise<string> {
     // payment is always attributed to a seller.
     const owner = await resolveOnlineSaleOwner(client);
 
+    // Security stamps are issued at completion time: the shelf clock starts
+    // when the customer receives the code, not when Ruijie pre-minted it into
+    // the pool. (The legacy local path already inserted its row with stamps;
+    // the NOT EXISTS guard below then skips this insert entirely.)
+    const onlineSecurity = prepareVoucherSecurity({
+      code,
+      packageTier: pay.tier_name,
+      issuedAt: completedAt instanceof Date ? completedAt : new Date(completedAt),
+      shelfDays: await loadShelfDays(client),
+    });
+
     await client.query(
       `INSERT INTO vouchers
          (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped,
           bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier,
-          max_devices, holder_name, holder_phone, created_at)
+          max_devices, holder_name, holder_phone, created_at,
+          serial_no, signature, shelf_expires_at, batch_count, batch_digest)
        SELECT $1::text, $2::int, 1, NULL, $3::numeric, $4::boolean,
               $5::int, $6::int, $7::uuid, $8::numeric, $9::text, $10::int,
-              $11::text, $12::text, $13::timestamptz
+              $11::text, $12::text, $13::timestamptz,
+              $14::text, $15::text, $16::timestamptz, 1, $17::text
        WHERE NOT EXISTS (SELECT 1 FROM vouchers WHERE code = $1)`,
       [
         code,
@@ -543,6 +569,10 @@ async function completePayment(paymentId: string): Promise<string> {
         (pay.customer_name && String(pay.customer_name).trim()) || null,
         pay.phone_number || null,
         completedAt,
+        onlineSecurity.serial_no,
+        onlineSecurity.signature,
+        onlineSecurity.shelf_expires_at,
+        computeBatchDigest([{ code, serialNo: onlineSecurity.serial_no }]),
       ]
     );
 

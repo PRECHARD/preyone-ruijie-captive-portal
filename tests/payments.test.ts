@@ -401,16 +401,18 @@ describe('Payments routes', () => {
             },
           ],
         })                                                                   // 2: SELECT payment FOR UPDATE
-        .mockResolvedValueOnce(undefined)                                    // 3: SAVEPOINT mint_voucher
-        .mockResolvedValueOnce({ rows: [{ id: 'v-1', code: 'CT-TESTCODE1' }] }) // 4: INSERT INTO vouchers
-        .mockResolvedValueOnce(undefined)                                    // 5: RELEASE SAVEPOINT
-        .mockResolvedValueOnce({ rows: [{ completed_at: new Date('2026-10-09T00:00:00Z') }] }) // 6: UPDATE payments RETURNING
-        .mockResolvedValueOnce(undefined)                                    // 7: INSERT INTO transactions
-        .mockResolvedValueOnce({ rows: [] })                                 // 8: resolveOnlineSaleOwner (CEO lookup)
-        .mockResolvedValueOnce({ rows: [] })                                 // 9: INSERT INTO vouchers (sale accounting)
-        .mockResolvedValueOnce({ rows: [] })                                 // 10: UPDATE vouchers SET sold_by
-        .mockResolvedValueOnce({ rows: [] })                                 // 11: INSERT INTO sales
-        .mockResolvedValueOnce(undefined);                                   // 12: COMMIT
+        .mockResolvedValueOnce({ rows: [] })                                 // 3: voucher shelf-life settings (mintLegacyVoucher)
+        .mockResolvedValueOnce(undefined)                                    // 4: SAVEPOINT mint_voucher
+        .mockResolvedValueOnce({ rows: [{ id: 'v-1', code: 'CT-TESTCODE1' }] }) // 5: INSERT INTO vouchers
+        .mockResolvedValueOnce(undefined)                                    // 6: RELEASE SAVEPOINT
+        .mockResolvedValueOnce({ rows: [{ completed_at: new Date('2026-10-09T00:00:00Z') }] }) // 7: UPDATE payments RETURNING
+        .mockResolvedValueOnce(undefined)                                    // 8: INSERT INTO transactions
+        .mockResolvedValueOnce({ rows: [] })                                 // 9: resolveOnlineSaleOwner (CEO lookup)
+        .mockResolvedValueOnce({ rows: [] })                                 // 10: voucher shelf-life settings (online stamps)
+        .mockResolvedValueOnce({ rows: [] })                                 // 11: INSERT INTO vouchers (sale accounting)
+        .mockResolvedValueOnce({ rows: [] })                                 // 12: UPDATE vouchers SET sold_by
+        .mockResolvedValueOnce({ rows: [] })                                 // 13: INSERT INTO sales
+        .mockResolvedValueOnce(undefined);                                   // 14: COMMIT
 
       const res = await request(createApp())
         .post('/api/payments/webhook')
@@ -464,16 +466,18 @@ describe('Payments routes', () => {
             },
           ],
         })                                                                   // 2: SELECT payment FOR UPDATE
-        .mockResolvedValueOnce(undefined)                                    // 3: SAVEPOINT mint_voucher
-        .mockResolvedValueOnce({ rows: [{ id: 'v-late', code: 'CT-LATECODE1' }] }) // 4: INSERT INTO vouchers
-        .mockResolvedValueOnce(undefined)                                    // 5: RELEASE SAVEPOINT
-        .mockResolvedValueOnce({ rows: [{ completed_at: new Date('2026-11-17T00:00:00Z') }] }) // 6: UPDATE payments RETURNING
-        .mockResolvedValueOnce(undefined)                                    // 7: INSERT INTO transactions
-        .mockResolvedValueOnce({ rows: [] })                                 // 8: resolveOnlineSaleOwner (CEO lookup)
-        .mockResolvedValueOnce({ rows: [] })                                 // 9: INSERT INTO vouchers (sale accounting)
-        .mockResolvedValueOnce({ rows: [] })                                 // 10: UPDATE vouchers SET sold_by
-        .mockResolvedValueOnce({ rows: [] })                                 // 11: INSERT INTO sales
-        .mockResolvedValueOnce(undefined);                                   // 12: COMMIT
+        .mockResolvedValueOnce({ rows: [] })                                 // 3: voucher shelf-life settings (mintLegacyVoucher)
+        .mockResolvedValueOnce(undefined)                                    // 4: SAVEPOINT mint_voucher
+        .mockResolvedValueOnce({ rows: [{ id: 'v-late', code: 'CT-LATECODE1' }] }) // 5: INSERT INTO vouchers
+        .mockResolvedValueOnce(undefined)                                    // 6: RELEASE SAVEPOINT
+        .mockResolvedValueOnce({ rows: [{ completed_at: new Date('2026-11-17T00:00:00Z') }] }) // 7: UPDATE payments RETURNING
+        .mockResolvedValueOnce(undefined)                                    // 8: INSERT INTO transactions
+        .mockResolvedValueOnce({ rows: [] })                                 // 9: resolveOnlineSaleOwner (CEO lookup)
+        .mockResolvedValueOnce({ rows: [] })                                 // 10: voucher shelf-life settings (online stamps)
+        .mockResolvedValueOnce({ rows: [] })                                 // 11: INSERT INTO vouchers (sale accounting)
+        .mockResolvedValueOnce({ rows: [] })                                 // 12: UPDATE vouchers SET sold_by
+        .mockResolvedValueOnce({ rows: [] })                                 // 13: INSERT INTO sales
+        .mockResolvedValueOnce(undefined);                                   // 14: COMMIT
 
       const res = await request(createApp())
         .post('/api/payments/webhook')
@@ -1349,17 +1353,19 @@ describe('reconcilePendingPaymentsOnce', () => {
           },
         ],
       })                                                                          // 3: SELECT FOR UPDATE
-      .mockResolvedValueOnce(undefined)                                           // 4: SAVEPOINT
-      .mockResolvedValueOnce({ rows: [{ id: 'v-late', code: 'CT-LATESWEEP' }] })  // 5: INSERT vouchers
-      .mockResolvedValueOnce(undefined)                                           // 6: RELEASE
-      .mockResolvedValueOnce({ rows: [{ completed_at: new Date('2026-11-17T00:00:00Z') }] }) // 7: UPDATE payments
-      .mockResolvedValueOnce(undefined)                                           // 8: INSERT transactions
-      .mockResolvedValueOnce({ rows: [] })                                        // 9: resolveOnlineSaleOwner
-      .mockResolvedValueOnce({ rows: [] })                                        // 10: INSERT vouchers (sale)
-      .mockResolvedValueOnce({ rows: [] })                                        // 11: UPDATE vouchers sold_by
-      .mockResolvedValueOnce({ rows: [] })                                        // 12: INSERT sales
-      .mockResolvedValueOnce(undefined)                                           // 13: COMMIT
-      .mockResolvedValueOnce({ rows: [] });                                       // 14: advisory unlock
+      .mockResolvedValueOnce({ rows: [] })                                        // 4: voucher shelf-life settings (mintLegacyVoucher)
+      .mockResolvedValueOnce(undefined)                                           // 5: SAVEPOINT
+      .mockResolvedValueOnce({ rows: [{ id: 'v-late', code: 'CT-LATESWEEP' }] })  // 6: INSERT vouchers
+      .mockResolvedValueOnce(undefined)                                           // 7: RELEASE
+      .mockResolvedValueOnce({ rows: [{ completed_at: new Date('2026-11-17T00:00:00Z') }] }) // 8: UPDATE payments
+      .mockResolvedValueOnce(undefined)                                           // 9: INSERT transactions
+      .mockResolvedValueOnce({ rows: [] })                                        // 10: resolveOnlineSaleOwner
+      .mockResolvedValueOnce({ rows: [] })                                        // 11: voucher shelf-life settings (online stamps)
+      .mockResolvedValueOnce({ rows: [] })                                        // 12: INSERT vouchers (sale)
+      .mockResolvedValueOnce({ rows: [] })                                        // 13: UPDATE vouchers sold_by
+      .mockResolvedValueOnce({ rows: [] })                                        // 14: INSERT sales
+      .mockResolvedValueOnce(undefined)                                           // 15: COMMIT
+      .mockResolvedValueOnce({ rows: [] });                                       // 16: advisory unlock
 
     const result = await reconcilePendingPaymentsOnce();
 

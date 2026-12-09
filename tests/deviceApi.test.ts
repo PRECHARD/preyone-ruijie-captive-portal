@@ -162,8 +162,10 @@ describe('DELETE /api/auth/devices', () => {
       String(c[0]).includes('SET is_active = FALSE')
     );
     expect(update).toBeDefined();
-    // [voucherId, macNorm] — a caller cannot reach another voucher's device.
-    expect(update[1]).toEqual(['v-1', 'AABBCCDDEEFF']);
+    // [voucherId, macNorm, unboundBy, unboundReason] — a caller cannot reach
+    // another voucher's device. Self-service passes null audit stamps; the
+    // admin unbind route supplies its admin id + reason instead.
+    expect(update[1]).toEqual(['v-1', 'AABBCCDDEEFF', null, null]);
   });
 
   it('rejects a malformed mac before touching the database', async () => {

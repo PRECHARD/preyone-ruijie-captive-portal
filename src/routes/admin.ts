@@ -7,6 +7,15 @@ import { requireAdminAuth, requireRole } from '../middleware/adminAuth';
 import { houseCompanyId, requireHouseCeo } from '../middleware/houseCeo';
 import { isPlanTier, syncPlanModules, tierById } from '../plans/entitlements';
 import { syncSaleToLedgerAndStock } from '../db/accounting';
+import { listDevices, normalizeMac, unbindDevice } from '../services/deviceBinding';
+import {
+  attachVoucherVerifyUrl,
+  computeBatchDigest,
+  loadShelfDays,
+  parseExplicitExpiry,
+  prepareVoucherSecurity,
+  verifyVoucherSignature,
+} from '../services/voucherSecurity';
 import { generateDocumentVerifyCode } from '../utils/documentVerifyCode';
 import { PERMISSIONS, requirePermission, scopeUserVoucherCodeCondition, scopeVoucherCondition } from '../middleware/rbac';
 import { recordAuditLog } from './adminAuth';
@@ -282,6 +291,12 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
 
   if (!code) { res.status(422).json({ error: 'code is required' }); return; }
 
+  // Voucher security: never issue a voucher that is already expired. An
+  // explicit expiresAt overrides the default shelf window; an absent one
+  // gets the shelf deadline (redeem-by) stamped below instead of NULL.
+  const explicitExpiry = parseExplicitExpiry(expiresAt);
+  if (!explicitExpiry.ok) { res.status(422).json({ error: explicitExpiry.error }); return; }
+
   // Staff and Manager must be clocked in to sell vouchers
   if (req.adminUser!.role !== 'CEO') {
     const clockedIn = await requireClockedIn(req.adminUser!.id);
@@ -334,11 +349,20 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
   // admin lists and copy-PIN all presenting the same lowercase PIN.
   const voucherCode = ruijieMint ? ruijieMint.code : String(code).trim().toLowerCase();
 
+  const security = prepareVoucherSecurity({
+    code: voucherCode,
+    packageTier: resolvedPackageTier,
+    shelfDays: await loadShelfDays(),
+    explicitExpiresAt: explicitExpiry.expiresAt,
+  });
+
   const { rows } = await pool.query(
-    `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, holder_name, holder_phone, ruijie_sync_status, ruijie_voucher_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING *`,
-    [voucherCode, durationMin, maxUses, expiresAt ?? null, dataLimitGb, isUncapped, bandwidthUp, bandwidthDown, soldBy, priceAmount ?? null, resolvedPackageTier, maxDevices,
-     holderNameValue, holderPhoneValue, ruijieMint ? 'synced' : null, ruijieMint ? ruijieMint.code : null]
+    `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, holder_name, holder_phone, ruijie_sync_status, ruijie_voucher_id, serial_no, signature, shelf_expires_at, batch_count, batch_digest)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, 1, $20) RETURNING *`,
+    [voucherCode, durationMin, maxUses, security.expires_at, dataLimitGb, isUncapped, bandwidthUp, bandwidthDown, soldBy, priceAmount ?? null, resolvedPackageTier, maxDevices,
+     holderNameValue, holderPhoneValue, ruijieMint ? 'synced' : null, ruijieMint ? ruijieMint.code : null,
+     security.serial_no, security.signature, security.shelf_expires_at,
+     computeBatchDigest([{ code: voucherCode, serialNo: security.serial_no }])]
   );
 
   if (ruijieMint) {
@@ -361,7 +385,7 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
     }
   }
 
-  res.status(201).json({ ...rows[0], package_tier: resolvedPackageTier });
+  res.status(201).json(attachVoucherVerifyUrl({ ...rows[0], package_tier: resolvedPackageTier }));
 });
 
 // ── Voucher list: server-side search / filter / sort / pagination ──
@@ -464,9 +488,12 @@ adminRouter.get('/vouchers', async (req: Request, res: Response) => {
                  'mac_address', vd.mac_address,
                  'label', vd.label,
                  'is_active', vd.is_active,
+                 'is_primary', vd.is_primary,
                  'bound_at', vd.bound_at,
                  'last_seen_at', vd.last_seen_at,
-                 'unbound_at', vd.unbound_at
+                 'unbound_at', vd.unbound_at,
+                 'unbound_by', vd.unbound_by,
+                 'unbound_reason', vd.unbound_reason
                ) ORDER BY vd.bound_at) FILTER (WHERE vd.is_active),
                '[]'::json
              ) AS devices
@@ -545,7 +572,7 @@ adminRouter.get('/vouchers', async (req: Request, res: Response) => {
     params
   );
 
-  res.json({ vouchers: rows, total, page, pageSize });
+  res.json({ vouchers: rows.map((r: any) => attachVoucherVerifyUrl(r)), total, page, pageSize });
 });
 
 // Pull the latest Ruijie lifecycle counters for every local voucher matched by
@@ -572,7 +599,8 @@ async function loadScopedVoucher(
   const params: any[] = [voucherId];
   let sql = `SELECT id, code, package_tier, expires_at, is_disabled, deleted_at, used_count, max_uses,
                     price_amount, duration_min, data_limit_gb, is_uncapped,
-                    bandwidth_mbps_up, bandwidth_mbps_down, max_devices, activated_at
+                    bandwidth_mbps_up, bandwidth_mbps_down, max_devices, activated_at,
+                    serial_no, signature, shelf_expires_at, batch_id, batch_index, batch_count, batch_digest
              FROM vouchers v WHERE v.id = $1 AND v.deleted_at IS NULL`;
   if (role === 'Staff') {
     params.push(adminUserId);
@@ -1084,10 +1112,11 @@ adminRouter.post('/vouchers/:id/reset-mac', requirePermission(PERMISSIONS.COMPAN
   // survives and re-binding the same MAC later stays idempotent.
   const { rows } = await pool.query(
     `UPDATE voucher_devices
-     SET is_active = FALSE, unbound_at = NOW()
+     SET is_active = FALSE, is_primary = FALSE, unbound_at = NOW(),
+         unbound_by = $2, unbound_reason = 'Admin released all device slots (reset-mac)'
      WHERE voucher_id = $1 AND is_active
      RETURNING mac_address`,
-    [voucher.id]
+    [voucher.id, req.adminUser!.id]
   );
   await recordAuditLog(
     req.adminUser!.id,
@@ -1098,6 +1127,113 @@ adminRouter.post('/vouchers/:id/reset-mac', requirePermission(PERMISSIONS.COMPAN
     `Released ${rows.length} device slot(s) on voucher ${voucher.code}`
   );
   res.json({ message: `Released ${rows.length} device slot(s)`, released: rows.length });
+});
+
+// ── Voucher security surfaces ──────────────────────────────────────────────
+// Read-only security snapshot, audited single-device unbind, and bulk-batch
+// integrity re-audit. All additive: none of these change redemption, RADIUS
+// or Ruijie behaviour. COMPANY_ADMIN mirrors reset-mac (Staff is scoped to
+// own sales by loadScopedVoucher anyway, but releasing devices is a
+// management action).
+
+adminRouter.get('/vouchers/:id/security', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
+  if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+
+  const signatureValid = voucher.serial_no && voucher.signature
+    ? verifyVoucherSignature({
+        code: voucher.code,
+        serialNo: voucher.serial_no,
+        packageTier: voucher.package_tier,
+        shelfExpiresAt: voucher.shelf_expires_at,
+        signature: voucher.signature,
+      })
+    : false;
+
+  res.json(attachVoucherVerifyUrl({
+    voucher_id: voucher.id,
+    code: voucher.code,
+    serial_no: voucher.serial_no,
+    signature: voucher.signature,
+    signature_valid: signatureValid,
+    package_tier: voucher.package_tier,
+    shelf_expires_at: voucher.shelf_expires_at,
+    expires_at: voucher.expires_at,
+    activated_at: voucher.activated_at,
+    used_count: voucher.used_count,
+    max_uses: voucher.max_uses,
+    batch: {
+      batch_id: voucher.batch_id,
+      batch_index: voucher.batch_index,
+      batch_count: voucher.batch_count,
+      batch_digest: voucher.batch_digest,
+    },
+    devices: await listDevices(voucher.id),
+  }));
+});
+
+// Release ONE bound device (the customer-facing self-service DELETE keeps
+// working independently). Stamps who released the slot and why, on top of the
+// admin_audit_log row, so a device change is always traceable to a person.
+adminRouter.post('/vouchers/:id/unbind-device', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
+  if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+
+  const macNorm = normalizeMac(typeof req.body?.mac === 'string' ? req.body.mac : null);
+  if (!macNorm) { res.status(422).json({ error: 'A valid device MAC is required' }); return; }
+  const reason = typeof req.body?.reason === 'string' && req.body.reason.trim()
+    ? req.body.reason.trim().slice(0, 200)
+    : 'Admin unbind';
+
+  const removed = await unbindDevice(voucher.id, macNorm, {
+    unboundBy: req.adminUser!.id,
+    unboundReason: reason,
+  });
+  if (!removed) {
+    res.status(404).json({ error: 'No active device with that MAC is bound to this voucher' });
+    return;
+  }
+
+  await recordAuditLog(
+    req.adminUser!.id,
+    req.adminUser!.fullName,
+    'voucher_device_unbind',
+    'voucher',
+    voucher.id,
+    `Unbound device ${macNorm} from voucher ${voucher.code} — ${reason}`
+  );
+  res.json({ message: `Device ${macNorm} unbound from voucher ${voucher.code}`, mac_address: macNorm });
+});
+
+// Recompute a bulk batch's digest from the stored rows and compare it with
+// the digest stamped at issuance. Any code added, removed or edited after
+// the batch was created shows up as digest_valid=false.
+adminRouter.get('/vouchers/batch/:batchId/integrity', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const batchId = req.params.batchId;
+  const { rows } = await pool.query(
+    `SELECT code, serial_no, batch_digest, batch_count
+       FROM vouchers
+      WHERE batch_id = $1
+      ORDER BY batch_index ASC, code ASC`,
+    [batchId]
+  );
+  if (rows.length === 0) { res.status(404).json({ error: 'Batch not found' }); return; }
+
+  const computed = computeBatchDigest(rows.map((r: any) => ({
+    code: String(r.code || ''),
+    serialNo: String(r.serial_no || ''),
+  })));
+  const stored = rows[0].batch_digest ? String(rows[0].batch_digest) : null;
+  const consistent = rows.every((r: any) => (r.batch_digest ? String(r.batch_digest) : null) === stored);
+
+  res.json({
+    batch_id: batchId,
+    count: rows.length,
+    expected_count: rows[0].batch_count ?? null,
+    digest_valid: consistent && stored !== null && stored === computed,
+    stored_digest: stored,
+    computed_digest: computed,
+  });
 });
 
 adminRouter.delete('/vouchers/:id', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
@@ -2676,6 +2812,10 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
   if (!packageTier) { res.status(422).json({ error: 'packageTier required' }); return; }
   if (count < 1 || count > 100) { res.status(422).json({ error: 'count must be between 1 and 100' }); return; }
 
+  // Voucher security: a bulk batch must not be born expired (see POST /vouchers).
+  const explicitExpiry = parseExplicitExpiry(expiresAt);
+  if (!explicitExpiry.ok) { res.status(422).json({ error: explicitExpiry.error }); return; }
+
   // Staff cannot create bulk vouchers at all — must request approval
   if (req.adminUser!.role === 'Staff') {
     res.status(403).json({
@@ -2719,6 +2859,7 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
   const ceoBatchId = crypto.randomUUID();
   const ceoSaleIds: string[] = [];
+  const shelfDays = await loadShelfDays();
 
   const client = await pool.connect();
   try {
@@ -2729,10 +2870,18 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
       for (let j = 0; j < 4; j++) rand += chars[bytes[j] % chars.length];
       const code = ruijieMints.length > i ? ruijieMints[i].code : `${slug}-${rand}`.toLowerCase();
 
+      const security = prepareVoucherSecurity({
+        code,
+        packageTier,
+        shelfDays,
+        explicitExpiresAt: explicitExpiry.expiresAt,
+      });
+
       const { rows } = await client.query(
-        `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, holder_name, holder_phone)
-         VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
-        [code, pkg.duration_min, expiresAt || null, pkg.data_limit_gb, pkg.is_uncapped, pkg.bandwidth_mbps_up, pkg.bandwidth_mbps_down, req.adminUser!.id, priceAmount || null, packageTier, pkg.max_devices, holderNameValue, holderPhoneValue]
+        `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, holder_name, holder_phone, serial_no, signature, shelf_expires_at, batch_id, batch_index, batch_count)
+         VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING *`,
+        [code, pkg.duration_min, security.expires_at, pkg.data_limit_gb, pkg.is_uncapped, pkg.bandwidth_mbps_up, pkg.bandwidth_mbps_down, req.adminUser!.id, priceAmount || null, packageTier, pkg.max_devices, holderNameValue, holderPhoneValue,
+         security.serial_no, security.signature, security.shelf_expires_at, ceoBatchId, i, count]
       );
 
       if (ruijieMints.length > i) {
@@ -2755,6 +2904,19 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
       created.push(rows[0]);
     }
 
+    // Batch integrity: stamp the HMAC digest of every (code, serial) pair on
+    // the whole batch, inside the same transaction, so the batch can be
+    // re-audited later (GET /vouchers/batch/:batchId/integrity).
+    const batchDigest = computeBatchDigest(created.map((v: any) => ({
+      code: String(v.code || ''),
+      serialNo: String(v.serial_no || ''),
+    })));
+    await client.query(
+      'UPDATE vouchers SET batch_digest = $1 WHERE batch_id = $2',
+      [batchDigest, ceoBatchId]
+    );
+    for (const v of created) v.batch_digest = batchDigest;
+
     if (ceoSaleIds.length > 0 && priceAmount && priceAmount > 0) {
       await queueBulkSaleNoticeInTransaction(client, {
         batchId: ceoBatchId,
@@ -2769,7 +2931,7 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
 
     await client.query('COMMIT');
     await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'bulk_voucher_create', 'voucher', undefined, `Created ${count} vouchers for ${packageTier}`);
-    res.status(201).json({ message: `${count} voucher(s) created`, count, vouchers: created });
+    res.status(201).json({ message: `${count} voucher(s) created`, count, batch_id: ceoBatchId, vouchers: created.map((v: any) => attachVoucherVerifyUrl(v)) });
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
@@ -2896,6 +3058,8 @@ adminRouter.post('/vouchers/approvals/:id/approve', requirePermission(PERMISSION
   const count = approval.voucher_count || 1;
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
   const ceoSaleIds: string[] = [];
+  const batchId = crypto.randomUUID();
+  const shelfDays = await loadShelfDays();
 
   // Ruijie Cloud: mint all codes up front so HTTP work happens before BEGIN.
   let ruijieMints: StaffRuijieMint[] = [];
@@ -2921,11 +3085,18 @@ adminRouter.post('/vouchers/approvals/:id/approve', requirePermission(PERMISSION
           ? String(approval.voucher_data.code || '').trim().toLowerCase()
           : `${slug}-${rand}`);
 
+      const security = prepareVoucherSecurity({
+        code: voucherCode,
+        packageTier: approval.package_tier,
+        shelfDays,
+      });
+
       const { rows: vrows } = await client.query(
-        `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices)
-         VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+        `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, serial_no, signature, shelf_expires_at, batch_id, batch_index, batch_count)
+         VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *`,
          [voucherCode, pkg.duration_min, approval.max_uses || 1, pkg.data_limit_gb, pkg.is_uncapped, pkg.bandwidth_mbps_up, pkg.bandwidth_mbps_down,
-          approval.requested_by, approval.price_amount || null, approval.package_tier, pkg.max_devices]
+          approval.requested_by, approval.price_amount || null, approval.package_tier, pkg.max_devices,
+          security.serial_no, security.signature, security.shelf_expires_at, batchId, i, count]
       );
 
       if (ruijieMints.length > i) {
@@ -2947,6 +3118,14 @@ adminRouter.post('/vouchers/approvals/:id/approve', requirePermission(PERMISSION
       }
       created.push(vrows[0]);
     }
+
+    // Batch integrity digest, stamped in-transaction (see bulk route).
+    const batchDigest = computeBatchDigest(created.map((v: any) => ({
+      code: String(v.code || ''),
+      serialNo: String(v.serial_no || ''),
+    })));
+    await client.query('UPDATE vouchers SET batch_digest = $1 WHERE batch_id = $2', [batchDigest, batchId]);
+    for (const v of created) v.batch_digest = batchDigest;
 
     if (ceoSaleIds.length > 0 && approval.price_amount && approval.price_amount > 0) {
       await queueBulkSaleNoticeInTransaction(client, {
@@ -2978,7 +3157,7 @@ adminRouter.post('/vouchers/approvals/:id/approve', requirePermission(PERMISSION
       `Your ${approval.request_type} voucher request for ${approval.package_tier} was approved by ${req.adminUser!.fullName}. You can now download the vouchers.`,
       'voucher_approval', id, approval.requested_by);
 
-    res.json({ message: `${count} voucher(s) approved and created`, count, vouchers: created });
+    res.json({ message: `${count} voucher(s) approved and created`, count, batch_id: batchId, vouchers: created.map((v: any) => attachVoucherVerifyUrl(v)) });
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;

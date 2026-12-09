@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import { pool } from './pool';
 import { formatZimPhone } from '../utils/phone';
 import { generateDocumentVerifyCode } from '../utils/documentVerifyCode';
+import { generateVoucherSerial, signVoucher } from '../services/voucherSecurity';
 
 const SQL = `
   CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -1708,6 +1709,58 @@ const SQL = `
   CREATE INDEX IF NOT EXISTS idx_vouchers_activated_at  ON vouchers (activated_at);
   CREATE INDEX IF NOT EXISTS idx_vouchers_lifecycle     ON vouchers (is_disabled, deleted_at);
 
+  -- ── Voucher security: serial, signature, shelf life, batch integrity ─────────
+  -- Additive facts stamped at issuance (src/services/voucherSecurity.ts):
+  --   serial_no        persistent printed serial (replaces per-render random SN)
+  --   signature        HMAC over code|serial|tier|shelf expiry; powers the
+  --                    signed public verify link/QR on wifi.preyone.com
+  --   shelf_expires_at "redeem by" deadline for never-redeemed stock. The
+  --                    package duration still runs from first redemption;
+  --                    an explicit staff expires_at overrides the shelf.
+  --   batch_*          bulk batches: id + position + count + HMAC digest of
+  --                    every (code, serial) pair for later integrity audits.
+  ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS serial_no        TEXT;
+  ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS signature        TEXT;
+  ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS shelf_expires_at TIMESTAMPTZ;
+  ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS batch_id         TEXT;
+  ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS batch_index      INTEGER;
+  ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS batch_count      INTEGER;
+  ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS batch_digest     TEXT;
+
+  INSERT INTO settings (key, value) VALUES ('voucher_shelf_life_days', '90') ON CONFLICT (key) DO NOTHING;
+
+  -- Legacy shelf backfill. Unused codes minted long ago under the old
+  -- "never expires" convention get a fresh shelf window from deploy day
+  -- instead of being mass-expired by a deadline computed from a creation
+  -- date nobody was watching; already-redeemed codes keep their historical
+  -- deadline (it no longer applies to them).
+  UPDATE vouchers
+     SET shelf_expires_at = CASE
+           WHEN used_count = 0 AND created_at + INTERVAL '90 days' <= NOW()
+             THEN NOW() + INTERVAL '90 days'
+           ELSE created_at + INTERVAL '90 days'
+         END
+   WHERE shelf_expires_at IS NULL;
+
+  CREATE INDEX IF NOT EXISTS idx_vouchers_batch_id ON vouchers (batch_id) WHERE batch_id IS NOT NULL;
+
+  -- First-device lock facts on voucher_devices: the earliest active binding
+  -- is the primary device. unbound_by/reason capture WHO released a slot and
+  -- why, so an admin unbind is auditable (the row itself is kept, as before).
+  ALTER TABLE voucher_devices ADD COLUMN IF NOT EXISTS is_primary     BOOLEAN NOT NULL DEFAULT FALSE;
+  ALTER TABLE voucher_devices ADD COLUMN IF NOT EXISTS unbound_by     UUID REFERENCES admin_users(id) ON DELETE SET NULL;
+  ALTER TABLE voucher_devices ADD COLUMN IF NOT EXISTS unbound_reason TEXT;
+
+  UPDATE voucher_devices vd
+     SET is_primary = TRUE
+    FROM (
+      SELECT DISTINCT ON (voucher_id) id
+        FROM voucher_devices
+       WHERE is_active
+       ORDER BY voucher_id, bound_at ASC, id ASC
+    ) first_device
+   WHERE vd.id = first_device.id AND NOT vd.is_primary;
+
   -- Derived status. Recomputed by Postgres on every read, so it can never disagree
   -- with used_count/expires_at. Precedence: a disabled or deleted code is Disabled
   -- regardless of how it was used; then expiry; then whether it has been redeemed.
@@ -1719,6 +1772,11 @@ const SQL = `
     CASE
       WHEN v.is_disabled OR v.deleted_at IS NOT NULL              THEN 'Disabled'
       WHEN v.expires_at IS NOT NULL AND v.expires_at <= NOW()    THEN 'Expired'
+      -- Shelf expiry only bites stock that was never redeemed: once a code is
+      -- used, its validity clock is the package duration from first use, not
+      -- the redeem-by deadline it was printed with.
+      WHEN v.activated_at IS NULL AND v.used_count = 0
+           AND v.shelf_expires_at IS NOT NULL AND v.shelf_expires_at <= NOW() THEN 'Expired'
       WHEN v.used_count > 0                                       THEN 'Active'
       ELSE 'Unused'
     END AS status
@@ -1729,6 +1787,51 @@ const SQL = `
   const client = await pool.connect();
   try {
     await client.query(SQL);
+
+    // Backfill serials + signatures for legacy vouchers. Serial derivation is
+    // the same deterministic function issuance uses, so a legacy code gets
+    // exactly the serial its card would print today — and, once persisted,
+    // never changes again. The unique index is created only after every row
+    // carries a serial.
+    const missingSecurity = await client.query<{
+      id: string; code: string; created_at: string | Date;
+      serial_no: string | null; package_tier: string | null;
+      shelf_expires_at: string | Date | null; signature: string | null;
+    }>(
+      `SELECT id, code, created_at, serial_no, package_tier, shelf_expires_at, signature
+         FROM vouchers
+        WHERE serial_no IS NULL OR signature IS NULL`
+    );
+    for (const row of missingSecurity.rows) {
+      const issuedAt = row.created_at instanceof Date ? row.created_at : new Date(row.created_at);
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const serialNo = row.serial_no || generateVoucherSerial(row.code, issuedAt, attempt);
+        const signature = row.signature || signVoucher({
+          code: row.code,
+          serialNo,
+          packageTier: row.package_tier,
+          shelfExpiresAt: row.shelf_expires_at,
+        });
+        try {
+          await client.query(
+            `UPDATE vouchers
+                SET serial_no = $1, signature = $2
+              WHERE id = $3 AND (serial_no IS NULL OR signature IS NULL)`,
+            [serialNo, signature, row.id]
+          );
+          break;
+        } catch (err) {
+          // Serial collision with another legacy row: re-derive with the next
+          // attempt salt. Rethrow anything else, and a collision on the last
+          // attempt, so a broken backfill fails loudly instead of silently.
+          if ((err as { code?: string })?.code !== '23505' || attempt === 4) throw err;
+        }
+      }
+    }
+    await client.query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_vouchers_serial_no
+         ON vouchers (serial_no) WHERE serial_no IS NOT NULL`
+    );
 
     // Backfill the public document identifier for every legacy document.
     const missingVerify = await client.query<{ id: string }>(

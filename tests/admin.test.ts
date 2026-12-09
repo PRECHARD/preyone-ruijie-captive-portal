@@ -260,10 +260,11 @@ describe('Admin routes', () => {
 
       expect(res.status).toBe(201);
       expect(res.body).toEqual({ ...fakeVoucher, package_tier: null });
-      // The insert carries 16 columns: code, duration, max_uses, expires_at,
+      // The insert carries 20 columns: code, duration, max_uses, expires_at,
       // data_limit, is_uncapped, bandwidth up/down, sold_by, price, tier,
       // max_devices, holder_name, holder_phone, ruijie_sync_status,
-      // ruijie_voucher_id. Defaults come from the handler (60 min, uncapped,
+      // ruijie_voucher_id, serial_no, signature, shelf_expires_at,
+      // batch_digest. Defaults come from the handler (60 min, uncapped,
       // 2/5 Mbps). sold_by is null for a non-Staff sale with no price: the
       // handler only attributes a seller when the voucher was actually paid
       // for, which is what makes Staff's own-sales scoping sound.
@@ -273,6 +274,8 @@ describe('Admin routes', () => {
       // uppercase. Authentication is case-insensitive, and every output path
       // (preview, JPEG, PDF, print, share, admin lists, copy-PIN) renders the
       // stored code — one case at the source keeps all of them consistent.
+      // Voucher security stamps (serial/signature/shelf/digest) are computed
+      // server-side at issuance, so only their shapes are asserted here.
       const insertCall = (pool.query as any).mock.calls.find(
         (c: any[]) => typeof c[0] === 'string' && c[0].includes('INSERT INTO vouchers')
       );
@@ -280,7 +283,12 @@ describe('Admin routes', () => {
       expect(insertCall[1]).toEqual([
         'test50', 60, 1, null, null, true, 2, 5, null, null, null, null,
         'Jane Doe', '+263771000111', null, null,
+        expect.any(String), expect.any(String), expect.any(String), expect.any(String),
       ]);
+      expect(insertCall[1][16]).toMatch(/^[A-Z]{3}\d{8}-\d{8}$/); // serial_no
+      expect(insertCall[1][17]).toMatch(/^[0-9a-f]{64}$/);          // signature (HMAC-SHA256 hex)
+      expect(new Date(insertCall[1][18]).getTime()).toBeGreaterThan(Date.now()); // shelf_expires_at
+      expect(insertCall[1][19]).toMatch(/^[0-9a-f]{64}$/);          // batch_digest
     });
 
     it('normalises the PIN to lowercase even for mixed/uppercase input', async () => {

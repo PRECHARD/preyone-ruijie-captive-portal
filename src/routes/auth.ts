@@ -88,13 +88,14 @@ authRouter.post('/signup', signupLimiter, signupValidators, async (req: Request,
 
     const { rows } = await client.query<{
       id: string; code: string; duration_min: number; max_uses: number; used_count: number; expires_at: string | null;
+      shelf_expires_at: string | null; activated_at: string | null;
       data_limit_gb: number | null; is_uncapped: boolean; bandwidth_mbps_up: number; bandwidth_mbps_down: number;
       package_tier: string;
     // Match case-insensitively: Ruijie mints lowercase codes ('e7wj7w') while legacy
     // Preyone codes are uppercase. The canonical stored casing is read back from
     // the row and used downstream, because Ruijie's gateway must receive the exact
     // code it issued.
-    }>('SELECT id, code, duration_min, max_uses, used_count, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, package_tier FROM vouchers WHERE UPPER(code) = $1 FOR UPDATE', [voucherCode.trim().toUpperCase()]);
+    }>('SELECT id, code, duration_min, max_uses, used_count, expires_at, shelf_expires_at, activated_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, package_tier FROM vouchers WHERE UPPER(code) = $1 FOR UPDATE', [voucherCode.trim().toUpperCase()]);
 
     if (rows.length === 0) {
       await client.query('ROLLBACK');
@@ -113,6 +114,19 @@ authRouter.post('/signup', signupLimiter, signupValidators, async (req: Request,
       return;
     }
     if (v.expires_at && new Date(v.expires_at) < new Date()) {
+      await client.query('ROLLBACK');
+      if (isForm) { formErrorRedirect('Voucher has expired.'); return; }
+      res.status(400).json({ error: 'Voucher has expired.' });
+      return;
+    }
+    // Shelf life (voucher security): stock that was never redeemed must be
+    // redeemed before its redeem-by deadline. Once a code has been used at
+    // least once, this no longer applies — the package duration runs from
+    // first use. Same user-facing message as a normal expiry.
+    if (
+      v.used_count === 0 && !v.activated_at && v.shelf_expires_at &&
+      new Date(v.shelf_expires_at) < new Date()
+    ) {
       await client.query('ROLLBACK');
       if (isForm) { formErrorRedirect('Voucher has expired.'); return; }
       res.status(400).json({ error: 'Voucher has expired.' });

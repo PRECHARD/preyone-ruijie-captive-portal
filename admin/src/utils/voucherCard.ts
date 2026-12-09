@@ -2,6 +2,7 @@
 // and the Consumption tab's detail modal. Extracted verbatim from Vouchers.tsx
 // so both surfaces render byte-identical JPEG cards.
 
+import QRCode from 'qrcode';
 import { voucherExpiryIsoDate, type VoucherDateInput } from './voucherExpiry';
 
 /** The subset of a voucher row the canvas reads. All optional so partial
@@ -22,11 +23,48 @@ export interface VoucherCardData {
   expires_at?: VoucherDateInput;
   activated_at?: VoucherDateInput;
   created_at?: VoucherDateInput;
+  /** Voucher-security stamps persisted server-side (src/services/voucherSecurity.ts). */
+  serial_no?: string | null;
+  signature?: string | null;
+  shelf_expires_at?: VoucherDateInput;
+  /** Signed public verify link (wifi.preyone.com) — rendered as the card QR. */
+  verify_url?: string | null;
+  batch_id?: string | null;
+  batch_index?: number | null;
+  batch_count?: number | null;
+  batch_digest?: string | null;
 }
 
-export function voucherSerial(code: string) {
-  const d = new Date();
-  return (code || 'PREYONE').slice(0, 3).toUpperCase() + d.getFullYear() + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2) + '-' + String(Math.floor(Math.random() * 9000) + 1000);
+/**
+ * The serial printed on the card.
+ *
+ * Prefers the server-persisted `serial_no` so every reprint of one voucher
+ * shows the SAME serial. The old implementation rolled a random suffix on
+ * every render, so two prints of one voucher disagreed. The fallback only
+ * serves rows minted before serials were persisted (or in-memory previews);
+ * it is deterministic in code + issue date, mirroring the server derivation.
+ */
+export function voucherSerial(
+  code: string,
+  serialNo?: string | null,
+  createdAt?: VoucherDateInput
+): string {
+  if (serialNo) return serialNo;
+  const letters = String(code || '').replace(/[^a-zA-Z]/g, '').toUpperCase();
+  const prefix = (letters.slice(0, 3) || 'PYN').padEnd(3, 'N');
+  const parsed = createdAt instanceof Date ? createdAt : createdAt != null ? new Date(createdAt as any) : null;
+  const base = parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date();
+  const yyyymmdd =
+    String(base.getFullYear()).padStart(4, '0') +
+    String(base.getMonth() + 1).padStart(2, '0') +
+    String(base.getDate()).padStart(2, '0');
+  let hash = 5381;
+  const seed = `${String(code || '').toLowerCase()}|${yyyymmdd}|0`;
+  for (let i = 0; i < seed.length; i++) {
+    hash = ((hash << 5) + hash + seed.charCodeAt(i)) >>> 0;
+  }
+  const suffix = (hash % 90_000_000) + 10_000_000;
+  return `${prefix}${yyyymmdd}-${suffix}`;
 }
 
 export function fmtDurShort(m: number): string {
@@ -65,7 +103,7 @@ export const drawVoucherCanvas = async (c: HTMLCanvasElement, data: VoucherCardD
   const validUntil = calcValidUntil(data);
   const dataVal = data.is_uncapped ? 'UNCAPPED DATA' : (data.data_limit_gb != null ? data.data_limit_gb + ' GB' : 'UNLIMITED');
   const bwVal = data.bandwidth_mbps_up ? data.bandwidth_mbps_up + ' Mbps' : '—';
-  const serial = voucherSerial(code);
+  const serial = voucherSerial(code, data.serial_no, data.created_at);
   const soldByName = String(data.sold_by_name || issuedByName || 'Prechard Muvirimi');
 
   const W = 800, H = 450;
@@ -267,4 +305,32 @@ export const drawVoucherCanvas = async (c: HTMLCanvasElement, data: VoucherCardD
   ctx.font = '600 10px Montserrat, sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText('SN: ' + serial, W - 14, H - 10);
+
+  // ── Verification QR (signed link) ──
+  // Bottom-left, in the empty band below Sold By / Location. Encodes the
+  // signed wifi.preyone.com verify URL stamped by the server, so a customer
+  // can confirm the voucher is genuine before paying or connecting. Entirely
+  // additive: any QR failure leaves the PIN + serial authoritative.
+  if (data.verify_url) {
+    try {
+      const qrDataUrl = await QRCode.toDataURL(data.verify_url, {
+        margin: 1,
+        width: 256,
+        color: { dark: '#0f172a', light: '#ffffff' },
+      });
+      const qrImg = new Image();
+      await new Promise<void>((resolve) => {
+        qrImg.onload = () => resolve();
+        qrImg.onerror = () => resolve();
+        qrImg.src = qrDataUrl;
+      });
+      if (qrImg.naturalWidth) {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.roundRect(34, 316, 72, 72, 8); ctx.fill();
+        ctx.drawImage(qrImg, 38, 320, 64, 64);
+        ctx.fillStyle = '#71ff2f'; ctx.font = '600 8px Montserrat, sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText('SCAN TO VERIFY', 114, 352);
+      }
+    } catch { /* keep the card valid without a QR */ }
+  }
 };

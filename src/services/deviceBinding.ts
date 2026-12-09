@@ -29,8 +29,12 @@ export interface VoucherDevice {
   macAddress: string;
   label: string | null;
   isActive: boolean;
+  /** The first device ever bound to this voucher (auto-locked at RADIUS auth). */
+  isPrimary: boolean;
   boundAt: string;
   lastSeenAt: string | null;
+  unboundBy: string | null;
+  unboundReason: string | null;
 }
 
 /**
@@ -114,13 +118,23 @@ export async function bindDevice(input: {
 
     if (existing.rows.length > 0) {
       // Reconnect of a known device: reactivate if it had been unbound, but do
-      // not consume another slot.
+      // not consume another slot. If this device was the primary and was
+      // unbound earlier, and no other active primary exists, it retakes the
+      // primary flag — a device that comes back is still the voucher's owner
+      // device. (Parameter numbering fixed alongside: this UPDATE previously
+      // referenced $3 while only two params were bound, which real Postgres
+      // rejects outright.)
       await client.query(
         `UPDATE voucher_devices
          SET is_active = TRUE, last_seen_at = NOW(), unbound_at = NULL,
-             user_id = COALESCE($3, user_id)
+             unbound_by = NULL, unbound_reason = NULL,
+             user_id = COALESCE($2, user_id),
+             is_primary = is_primary OR NOT EXISTS (
+               SELECT 1 FROM voucher_devices pd
+                WHERE pd.voucher_id = $3 AND pd.is_primary AND pd.is_active AND pd.id <> $1
+             )
          WHERE id = $1`,
-        [existing.rows[0].id, input.userId ?? null]
+        [existing.rows[0].id, input.userId ?? null, input.voucherId]
       );
       const count = await countActiveDevices(client, input.voucherId);
       await client.query('COMMIT');
@@ -133,10 +147,12 @@ export async function bindDevice(input: {
       return { ok: false, reason: 'device_limit_reached', activeDevices: count, limit };
     }
 
+    // The first device to bind locks the voucher: it is marked primary, and
+    // any later device simply follows the voucher's device limit as before.
     await client.query(
       `INSERT INTO voucher_devices
-         (voucher_id, voucher_code, user_id, mac_address, mac_norm, label, last_seen_at)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
+         (voucher_id, voucher_code, user_id, mac_address, mac_norm, label, last_seen_at, is_primary)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7)`,
       [
         input.voucherId,
         input.voucherCode,
@@ -144,6 +160,7 @@ export async function bindDevice(input: {
         input.mac,
         macNorm,
         input.label ?? null,
+        count === 0,
       ]
     );
     await client.query('COMMIT');
@@ -169,11 +186,11 @@ async function countActiveDevices(
 
 export async function listDevices(voucherId: string): Promise<VoucherDevice[]> {
   const { rows } = await pool.query(
-    `SELECT id, voucher_id, voucher_code, user_id, mac_address, label, is_active,
-            bound_at, last_seen_at
-     FROM voucher_devices
-     WHERE voucher_id = $1
-     ORDER BY is_active DESC, bound_at ASC`,
+    `SELECT id, voucher_id, voucher_code, user_id, mac_address, label, is_active, is_primary,
+            bound_at, last_seen_at, unbound_by, unbound_reason
+       FROM voucher_devices
+      WHERE voucher_id = $1
+      ORDER BY is_active DESC, is_primary DESC, bound_at ASC`,
     [voucherId]
   );
   // Map snake_case columns to the camelCase shape VoucherDevice promises, so
@@ -186,23 +203,36 @@ export async function listDevices(voucherId: string): Promise<VoucherDevice[]> {
     macAddress: r.mac_address,
     label: r.label,
     isActive: r.is_active,
+    isPrimary: r.is_primary ?? false,
     boundAt: r.bound_at,
     lastSeenAt: r.last_seen_at,
+    unboundBy: r.unbound_by ?? null,
+    unboundReason: r.unbound_reason ?? null,
   }));
 }
 
 /**
  * Release a device slot. The row is kept (deactivated) rather than deleted so
  * the audit trail survives and re-binding stays idempotent.
+ *
+ * `opts` records WHO released the slot: customer self-service leaves them
+ * empty, while the admin unbind stamps the acting admin so a released device
+ * can always be traced back to a person (the route also writes an
+ * admin_audit_log entry).
  */
-export async function unbindDevice(voucherId: string, mac: string): Promise<boolean> {
+export async function unbindDevice(
+  voucherId: string,
+  mac: string,
+  opts: { unboundBy?: string | null; unboundReason?: string | null } = {}
+): Promise<boolean> {
   const macNorm = normalizeMac(mac);
   if (!macNorm) return false;
   const { rowCount } = await pool.query(
     `UPDATE voucher_devices
-     SET is_active = FALSE, unbound_at = NOW()
+     SET is_active = FALSE, is_primary = FALSE, unbound_at = NOW(),
+         unbound_by = $3, unbound_reason = $4
      WHERE voucher_id = $1 AND mac_norm = $2 AND is_active`,
-    [voucherId, macNorm]
+    [voucherId, macNorm, opts.unboundBy ?? null, opts.unboundReason ?? null]
   );
   return (rowCount ?? 0) > 0;
 }

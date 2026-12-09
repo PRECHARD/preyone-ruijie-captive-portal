@@ -1,6 +1,7 @@
 import { createCanvas, registerFont, loadImage } from 'canvas';
 import path from 'path';
 import fs from 'fs';
+import { generateVoucherSerial } from './voucherSecurity';
 
 interface VoucherData {
   code: string;
@@ -16,13 +17,18 @@ interface VoucherData {
   validUntil: string;
   durShort: string;
   dataText: string;
+  /** Persisted serial from the vouchers row; falls back to the deterministic derivation. */
+  serialNo?: string | null;
+  /** Signed public verify link; rendered as a QR when present. */
+  verifyUrl?: string | null;
 }
 
-function voucherSerial(code: string) {
-  const d = new Date();
-  return code.slice(0, 3).toUpperCase() + d.getFullYear() +
-    ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2) + '-' +
-    String(Math.floor(Math.random() * 9000) + 1000);
+function voucherSerial(code: string, serialNo?: string | null) {
+  // Persisted serial wins; otherwise the shared deterministic derivation.
+  // (This previously minted a RANDOM suffix per render, so reprinting one
+  // voucher produced contradictory serials.)
+  if (serialNo) return serialNo;
+  return generateVoucherSerial(code);
 }
 
 export async function drawVoucherPng(data: VoucherData): Promise<Buffer> {
@@ -46,7 +52,7 @@ export async function drawVoucherPng(data: VoucherData): Promise<Buffer> {
   const validUntil = data.validUntil;
   const dataVal = data.isUncapped ? 'UNCAPPED DATA' : (data.dataLimitGb != null ? data.dataLimitGb + ' GB' : 'UNLIMITED');
   const bwVal = data.bandwidthDown ? data.bandwidthDown + ' Mbps' : '—';
-  const serial = voucherSerial(code);
+  const serial = voucherSerial(code, data.serialNo);
   const issuedByName = data.issuedBy;
 
   const font = 'Montserrat, sans-serif';
@@ -242,6 +248,30 @@ export async function drawVoucherPng(data: VoucherData): Promise<Buffer> {
   ctx.font = '600 10px ' + font;
   ctx.textAlign = 'right';
   ctx.fillText('SN: ' + serial, W - 14, H - 10);
+
+  // Verification QR (signed link) — bottom-left, in the empty band below the
+  // Sold By / Location values. Best-effort: a QR failure must never fail the
+  // whole voucher image, and the package stays unresolvable when the optional
+  // `qrcode` dependency is absent.
+  if (data.verifyUrl) {
+    try {
+      const qrModule: any = await import('qrcode').catch(() => null);
+      const QRCode = qrModule?.default || qrModule;
+      if (QRCode?.toDataURL) {
+        const qrDataUrl: string = await QRCode.toDataURL(data.verifyUrl, {
+          margin: 1,
+          width: 256,
+          color: { dark: '#0f172a', light: '#ffffff' },
+        });
+        const qrImg = await loadImage(qrDataUrl);
+        ctx.fillStyle = '#ffffff';
+        roundRect(ctx, 34, 316, 72, 72, 8); ctx.fill();
+        ctx.drawImage(qrImg, 38, 320, 64, 64);
+        ctx.fillStyle = '#71ff2f'; ctx.font = '600 8px ' + font; ctx.textAlign = 'left';
+        ctx.fillText('SCAN TO VERIFY', 114, 352);
+      }
+    } catch { /* QR is decorative here — the PIN + serial remain authoritative */ }
+  }
 
   return canvas.toBuffer('image/png');
 }

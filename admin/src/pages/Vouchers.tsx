@@ -57,10 +57,23 @@ interface Package {
       mac_address: string;
       label: string | null;
       is_active: boolean;
+      is_primary?: boolean | null;
       bound_at: string | null;
       last_seen_at: string | null;
       unbound_at: string | null;
+      unbound_by?: string | null;
+      unbound_reason?: string | null;
     }> | null;
+    // Voucher-security stamps (server: voucherSecurity.ts). Persisted at
+    // issuance; verify_url is the signed public link rendered as the card QR.
+    serial_no?: string | null;
+    signature?: string | null;
+    shelf_expires_at?: string | null;
+    verify_url?: string | null;
+    batch_id?: string | null;
+    batch_index?: number | null;
+    batch_count?: number | null;
+    batch_digest?: string | null;
     phone?: string | null;
     mac_address?: string | null;
     first_name?: string | null;
@@ -1112,7 +1125,7 @@ const codes = a.voucher_data?.codes;
     return bars;
   }
 
-  const voucherSerialNum = voucherCardData ? voucherSerial(voucherCardData.code) : '';
+  const voucherSerialNum = voucherCardData ? voucherSerial(voucherCardData.code, voucherCardData.serial_no, voucherCardData.created_at) : '';
 
   const isRestrictedTier = selectedPkg && APPROVAL_TIERS.includes(selectedPkg.tier_name);
   const createDisabled = creating || (needsClockIn && !isClockedIn && !isRestrictedTier);
@@ -1888,14 +1901,18 @@ const codes = a.voucher_data?.codes;
         const theRedemptions = Array.isArray(v.redemptions) ? v.redemptions : [];
         const devices = (Array.isArray(v.devices) && v.devices.length > 0)
           ? v.devices
-          : macs.map(m => ({ mac_address: m, label: null, is_active: true, bound_at: null, last_seen_at: null, unbound_at: null }));
+          : macs.map(m => ({ mac_address: m, label: null, is_active: true, is_primary: false, bound_at: null, last_seen_at: null, unbound_at: null, unbound_by: null, unbound_reason: null }));
         const activeDevices = v.device_count ?? devices.length;
         const maxUses = Math.max(1, v.max_uses || 1);
         const usedUses = v.used_count || 0;
         const usedPct = Math.min(100, Math.round((usedUses / maxUses) * 100));
         const dataLabel = v.is_uncapped || v.data_limit_gb == null ? 'Unlimited' : `${v.data_limit_gb} GB`;
         const trafficLabel = trafficUsed ? `${trafficUsed}${trafficTotal ? ' / ' + trafficTotal : ''}` : 'No usage recorded';
-        const expiryLabel = v.expires_at ? fmtDate(v.expires_at) : 'Never expires';
+        const expiryLabel = v.expires_at
+          ? fmtDate(v.expires_at)
+          : v.shelf_expires_at && !(v.used_count > 0)
+            ? fmtDate(v.shelf_expires_at)
+            : 'Never expires';
         const sessionLabel = redemptionMac || 'No MAC captured';
         const sessionMeta = redemptionAt
           ? `Redeemed ${fmtDate(redemptionAt)}`
@@ -1962,6 +1979,34 @@ const codes = a.voucher_data?.codes;
                   <span className="vd-tile__value vd-mono">{sessionLabel}</span>
                   <span className="vd-tile__meta">{sessionMeta}</span>
                 </div>
+
+                {(v.serial_no || v.verify_url) && (
+                  <div className="vd-tile">
+                    <span className="vd-label">Serial &amp; Verification</span>
+                    <span className="vd-tile__value vd-mono">{v.serial_no || '—'}</span>
+                    <span className="vd-tile__meta">
+                      {v.shelf_expires_at && !(v.used_count > 0)
+                        ? `Redeem by ${fmtDate(v.shelf_expires_at)}`
+                        : 'Service time runs from first use'}
+                    </span>
+                    {v.verify_url && (
+                      <a
+                        className="vd-tile__meta"
+                        href={v.verify_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ color: '#00F0FF', textDecoration: 'none' }}
+                      >
+                        Open signed verify link
+                      </a>
+                    )}
+                    {v.batch_id && (
+                      <span className="vd-tile__meta">
+                        Batch {v.batch_index != null ? `${v.batch_index + 1}/${v.batch_count ?? '?'}` : ''}{v.batch_digest ? ` · digest ${String(v.batch_digest).slice(0, 10)}…` : ''}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
               <details className="vd-activity">
@@ -1999,6 +2044,7 @@ const codes = a.voucher_data?.codes;
                             {d.label ? ` · ${d.label}` : ''}
                             {d.bound_at ? ` · bound ${fmtDate(d.bound_at)}` : ''}
                             {d.last_seen_at ? ` · last seen ${fmtDate(d.last_seen_at)}` : ''}
+                            {d.is_primary ? ' · primary device' : ''}
                             {!d.is_active ? ' · released' : ''}
                           </li>
                         ))}

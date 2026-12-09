@@ -391,6 +391,7 @@ describe('Restricted tier & bulk guards', () => {
       mockPoolQuery
         .mockResolvedValueOnce({ rows: [{ id: 1 }] }) // clock-in
         .mockResolvedValueOnce({ rows: [{ tier_name: 'PreLITE', duration_min: 60, data_limit_gb: null, is_uncapped: true, bandwidth_mbps_up: 2, bandwidth_mbps_down: 5 }] }) // package lookup
+        .mockResolvedValueOnce({ rows: [] }) // voucher shelf-life settings
         .mockResolvedValueOnce({ rows: [{ id: 'v-1', code: 'TEST123' }] }); // INSERT voucher
 
       const res = await request(createApp())
@@ -404,6 +405,7 @@ describe('Restricted tier & bulk guards', () => {
       mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'CEO' });
       mockPoolQuery
         .mockResolvedValueOnce({ rows: [{ tier_name: 'PreMAX', duration_min: 1440, data_limit_gb: 10, is_uncapped: false, bandwidth_mbps_up: 5, bandwidth_mbps_down: 10 }] })
+        .mockResolvedValueOnce({ rows: [] }) // voucher shelf-life settings
         .mockResolvedValueOnce({ rows: [{ id: 'v-1', code: 'VIP001' }] })
         .mockResolvedValueOnce(undefined); // sales insert
 

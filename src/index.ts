@@ -34,7 +34,7 @@ import { alertsRouter } from './routes/alerts';
 import { usageRouter } from './routes/usage';
 import { voucherAnalyticsRouter } from './routes/voucherAnalytics';
 import { reportsRouter } from './routes/reports';
-import { publicVerifyRouter, renderDocumentVerifyPage } from './routes/publicVerify';
+import { publicVerifyRouter, renderDocumentVerifyPage, renderVoucherVerifyPage, voucherPageLimiter } from './routes/publicVerify';
 import { aiSupportRouter } from './routes/aiSupport';
 import { ensureKnowledgeSchema } from './db/knowledge';
 import { startVoucherMonitor } from './services/voucherMonitorService';
@@ -418,6 +418,10 @@ app.use('/images', (_req, res) => {
 // ── Public document verification ──
 // Registered before the subdomain router so the same URL works on every
 // Preyone host (and on the canonical preyone.com domain printed on documents).
+// Signed WiFi voucher verification — registered FIRST so /verify/voucher/…
+// never resolves as a document code, and before host routing so the printed
+// wifi.preyone.com links work on every host. Read-only (see publicVerify.ts).
+app.get('/verify/voucher/:code', voucherPageLimiter, renderVoucherVerifyPage);
 app.get('/verify/:code', renderDocumentVerifyPage);
 
 // Embeddable support widget. Registered before host routing so app.preyone.com
