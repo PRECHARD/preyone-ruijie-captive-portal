@@ -1395,6 +1395,103 @@ adminRouter.delete('/vouchers/:id', requirePermission(PERMISSIONS.COMPANY_ADMIN)
   res.json({ message: `Voucher ${rows[0].code} deleted`, code: rows[0].code });
 });
 
+// ── Voucher activity: activations, bindings, portal account, WISPr session ──
+// Everything the detail drawer’s “Activity & bindings” section renders, in one
+// call: every redemption (name/MAC/IP/time), every device binding ever made
+// (active slots first-class, released kept for history), the latest portal
+// account, the latest WISPr session, and the live Ruijie Cloud record
+// (best-effort — the roster-cached lookup never fails the endpoint).
+// Staff are scoped to their own sales; archived/voided vouchers included.
+adminRouter.get('/vouchers/:id/activity', async (req: Request, res: Response) => {
+  const params: any[] = [req.params.id];
+  let sql = `SELECT id, code, package_tier, price_amount, duration_min, max_uses, used_count,
+                    data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down,
+                    max_devices, holder_name, holder_phone, activated_at, expires_at,
+                    is_disabled, deleted_at, voided_at, created_at
+             FROM vouchers WHERE id = $1`;
+  if (req.adminUser!.role === 'Staff') {
+    params.push(req.adminUser!.id);
+    sql += ` AND sold_by = $2`;
+  }
+  const { rows: vRows } = await pool.query(sql, params);
+  const voucher = vRows[0];
+  if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+
+  const [activationsRes, bindingsRes, userRes, wisprRes] = await Promise.all([
+    pool.query(
+      `SELECT id, full_name, mac_address, ip_address::text AS ip_address, created_at
+         FROM voucher_redemptions WHERE voucher_id = $1
+        ORDER BY created_at DESC LIMIT 50`,
+      [voucher.id]
+    ),
+    pool.query(
+      `SELECT id, mac_address, mac_norm, label, is_active, is_primary, bound_at, last_seen_at,
+              unbound_at, unbound_reason, user_id
+         FROM voucher_devices WHERE voucher_id = $1
+        ORDER BY bound_at DESC`,
+      [voucher.id]
+    ),
+    pool.query(
+      `SELECT full_name, phone, mac_address, ip_address::text AS ip_address, session_expires_at, created_at
+         FROM users WHERE UPPER(voucher_code) = UPPER($1)
+        ORDER BY created_at DESC LIMIT 1`,
+      [voucher.code]
+    ),
+    pool.query(
+      `SELECT w.mac_address, w.session_start, w.session_end, w.data_used_bytes, w.data_quota_bytes,
+              w.bandwidth_up_kbps, w.bandwidth_down_kbps, w.is_uncapped
+         FROM wispr_profiles w
+         JOIN users u ON u.id = w.user_id
+        WHERE UPPER(u.voucher_code) = UPPER($1)
+        ORDER BY w.session_end DESC NULLS LAST, w.session_start DESC NULLS LAST
+        LIMIT 1`,
+      [voucher.code]
+    ),
+  ]);
+
+  let ruijie: Record<string, unknown> = { found: false };
+  if (isRuijieCloudConfigured()) {
+    try {
+      const remote = await findRuijieVoucherByCode(voucher.code);
+      if (remote) {
+        const iso = (n?: number) => (n && n > 0 ? new Date(n).toISOString() : null);
+        ruijie = {
+          found: true,
+          code: remote.voucherCode || remote.codeNo,
+          status: remote.status ?? null,
+          disableStatus: remote.disableStatus ?? null,
+          onlineStatus: remote.onlineStatus ?? null,
+          expiryTime: iso(remote.expiryTime),
+          firstUseTime: iso(remote.firstUseTime),
+          loginTime: iso(remote.loginTime),
+          usedTimeMin: remote.usedTimeMin ?? null,
+          quotaMb: remote.quotaMb ?? null,
+          usedQuotaMb: remote.usedQuotaMb ?? null,
+          timePeriodMin: remote.timePeriodMin ?? null,
+          currentClients: remote.currentClients ?? null,
+          maxClients: remote.maxClients ?? null,
+          userGroupName: remote.userGroupName ?? null,
+          downloadRateLimit: remote.downloadRateLimit ?? null,
+          uploadRateLimit: remote.uploadRateLimit ?? null,
+        };
+      }
+    } catch {
+      ruijie = { found: false, error: 'unavailable' };
+    }
+  } else {
+    ruijie = { found: false, notConfigured: true };
+  }
+
+  res.json({
+    voucher,
+    activations: activationsRes.rows,
+    bindings: bindingsRes.rows,
+    latestUser: userRes.rows[0] ?? null,
+    wispr: wisprRes.rows[0] ?? null,
+    ruijie,
+  });
+});
+
 // ── Restore archived voucher: clear the soft-delete tombstone ──
 // Archived (DELETE) vouchers stay fully traceable: they appear under the
 // Archived list filter, searchable by code, with this audit trail. Restoring

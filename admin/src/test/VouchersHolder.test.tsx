@@ -520,6 +520,9 @@ describe('Voucher list status filters (Voided / Archived) + detail action rows',
     fireEvent.click(await screen.findByRole('button', { name: 'View details for voucher prec-oldcode' }));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByRole('button', { name: 'Renew / Resell' });
+    expect(within(dialog).getByText('Lifecycle & Ruijie/Session')).toBeInTheDocument();
+    expect(within(dialog).getByText('Share & Output')).toBeInTheDocument();
+    expect(within(dialog).getByText('Status & Destructive')).toBeInTheDocument();
 
     const labels = ['Renew / Resell', 'Extend Expiry', 'Release Bindings', 'Reset Ruijie', 'Copy PIN', 'Download JPEG', 'Print', 'WhatsApp', 'Disable', 'Void', 'Archive', 'Delete'];
     const buttons = [...dialog.querySelectorAll('button')];

@@ -794,6 +794,56 @@ describe('archived vouchers: traceable list + restore', () => {
   });
 });
 
+describe('GET /api/admin/vouchers/:id/activity', () => {
+  const ACT_VOUCHER = { ...VOUCHER_ROW, max_devices: 2, holder_name: 'Tendai Moyo', holder_phone: '+263771234567' };
+
+  function mockActivityQueries() {
+    mockPoolQuery.mockImplementation(async (sql: string) => {
+      const s = String(sql);
+      if (s.includes('FROM vouchers WHERE id = $1')) return { rows: [ACT_VOUCHER], rowCount: 1 };
+      if (s.includes('FROM voucher_redemptions')) {
+        return { rows: [{ id: 7, full_name: 'Tendai Moyo', mac_address: 'AA:BB:CC:DD:EE:01', ip_address: '192.168.1.50', created_at: '2026-12-09T08:00:00Z' }], rowCount: 1 };
+      }
+      if (s.includes('FROM voucher_devices')) {
+        return { rows: [{ id: 'd1', mac_address: 'AA:BB:CC:DD:EE:01', mac_norm: 'AABBCCDDEE01', label: null, is_active: true, is_primary: true, bound_at: '2026-12-09T08:00:00Z', last_seen_at: '2026-12-09T09:00:00Z', unbound_at: null, unbound_reason: null, user_id: 'u-1' }], rowCount: 1 };
+      }
+      if (s.includes('FROM users')) {
+        return { rows: [{ full_name: 'Tendai Moyo', phone: '+263771234567', mac_address: 'AA:BB:CC:DD:EE:01', ip_address: '192.168.1.50', session_expires_at: '2026-12-10T08:00:00Z', created_at: '2026-12-09T08:00:00Z' }], rowCount: 1 };
+      }
+      if (s.includes('FROM wispr_profiles')) {
+        return { rows: [{ mac_address: 'AA:BB:CC:DD:EE:01', session_start: '2026-12-09T08:00:00Z', session_end: '2026-12-10T08:00:00Z', data_used_bytes: 1048576, data_quota_bytes: 5368709120, bandwidth_up_kbps: 5120, bandwidth_down_kbps: 5120, is_uncapped: false }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+  }
+
+  it('returns activations, bindings, latest account and WISPr session for a Manager', async () => {
+    mockAuth({ id: 'mgr-1', role: 'Manager', fullName: 'Lesly' });
+    mockActivityQueries();
+
+    const res = await request(createApp()).get('/api/admin/vouchers/v-1/activity');
+
+    expect(res.status).toBe(200);
+    expect(res.body.voucher.code).toBe('ABC123');
+    expect(res.body.activations).toHaveLength(1);
+    expect(res.body.activations[0].mac_address).toBe('AA:BB:CC:DD:EE:01');
+    expect(res.body.bindings).toHaveLength(1);
+    expect(res.body.bindings[0].is_active).toBe(true);
+    expect(res.body.latestUser.voucher_code).toBeUndefined();
+    expect(res.body.latestUser.mac_address).toBe('AA:BB:CC:DD:EE:01');
+    expect(res.body.wispr.data_used_bytes).toBe(1048576);
+    expect(res.body.ruijie.found).toBe(false); // Ruijie not configured in tests
+  });
+
+  it('404s for an unknown voucher', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    mockPoolQuery.mockResolvedValueOnce({ rows: [] });
+
+    const res = await request(createApp()).get('/api/admin/vouchers/nope/activity');
+    expect(res.status).toBe(404);
+  });
+});
+
 describe('design invariants', () => {
   const adminSrc = readFileSync(resolve(__dirname, '../src/routes/admin.ts'), 'utf8');
 

@@ -217,6 +217,22 @@ export default function Vouchers() {
 
   const [voucherCardData, setVoucherCardData] = useState<any>(null);
 
+  // Detail-drawer activity (activations/bindings/WISPr/Ruijie) — fetched fresh
+  // on open and after Release/Reset so cards + Activity never show stale data.
+  const [activity, setActivity] = useState<any>(null);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const detailIdRef = useRef<string | null>(null);
+
+  const fetchActivity = useCallback(async (voucherId: string) => {
+    setActivityLoading(true);
+    try {
+      const data = await api.get<any>(`/vouchers/${voucherId}/activity`);
+      if (detailIdRef.current === voucherId) setActivity(data);
+    } catch { /* row laterals remain as fallback */ }
+    finally { if (detailIdRef.current === voucherId) setActivityLoading(false); }
+  }, []);
+
+
   // Mobile-money sale awaiting payment: voucher(s) minted disabled, PIN
   // released only when the Pesepay intent settles (poll below).
   const [pendingPay, setPendingPay] = useState<null | {
@@ -234,6 +250,13 @@ export default function Vouchers() {
   const [pendingPayBusy, setPendingPayBusy] = useState(false);
   const [expandedApproval, setExpandedApproval] = useState<string | null>(null);
   const [detailVoucher, setDetailVoucher] = useState<Voucher | null>(null);
+
+  useEffect(() => {
+    detailIdRef.current = detailVoucher?.id ?? null;
+    if (detailVoucher?.id) void fetchActivity(detailVoucher.id);
+    else setActivity(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailVoucher?.id]);
   const [releasingMac, setReleasingMac] = useState(false);
 
   // ── Renew / Resell ──
@@ -679,7 +702,8 @@ const codes = a.voucher_data?.codes;
         message: data?.message || `Voucher ${lc(v.code)} reset in Ruijie Cloud`,
         type: 'success',
       });
-      refreshVouchers();
+      reloadVouchers();
+      void fetchActivity(v.id);
       return true;
     } catch (err: any) {
       showToast({ title: 'Ruijie reset failed', message: err.message || 'Could not reset the Ruijie voucher.', type: 'error' });
@@ -1007,7 +1031,8 @@ const codes = a.voucher_data?.codes;
         type: 'success',
       });
       setDetailVoucher(prev => (prev ? { ...prev, bound_macs: [], device_count: 0, devices: [] } : prev));
-      api.get<{ vouchers: Voucher[] }>('/vouchers').then(data => setVouchers(data.vouchers)).catch(() => {});
+      reloadVouchers();
+      void fetchActivity(voucher.id);
     } catch (err: any) {
       showToast({ title: 'Could not release bindings', message: err.message || 'Please try again.', type: 'error' });
     } finally {
@@ -2269,6 +2294,9 @@ const codes = a.voucher_data?.codes;
 
       {detailVoucher && (() => {
         const v = detailVoucher;
+        const act = activity && activity.voucher?.id === v.id ? activity : null;
+        const actBindings: any[] | null = act?.bindings ?? null;
+        const actActive = actBindings ? actBindings.filter((b: any) => b.is_active) : null;
         const maxDevices = v.effective_max_devices ?? v.max_devices ?? null;
         const macs = Array.isArray(v.bound_macs) ? v.bound_macs : [];
         const gb = (b?: number | null) => (b == null ? null : (b / (1024 ** 3)).toFixed(2) + ' GB');
@@ -2283,11 +2311,11 @@ const codes = a.voucher_data?.codes;
         const redemptionMac = v.redemption_mac || v.mac_address || null;
         const redemptionAt = v.redemption_at || v.first_redeemed_at || null;
         const redemptionPhone = v.holder_phone || v.phone || null;
-        const theRedemptions = Array.isArray(v.redemptions) ? v.redemptions : [];
-        const devices = (Array.isArray(v.devices) && v.devices.length > 0)
+        const theRedemptions = act?.activations ?? (Array.isArray(v.redemptions) ? v.redemptions : []);
+        const devices = actBindings ?? ((Array.isArray(v.devices) && v.devices.length > 0)
           ? v.devices
-          : macs.map(m => ({ mac_address: m, label: null, is_active: true, is_primary: false, bound_at: null, last_seen_at: null, unbound_at: null, unbound_by: null, unbound_reason: null }));
-        const activeDevices = v.device_count ?? devices.length;
+          : macs.map(m => ({ mac_address: m, label: null, is_active: true, is_primary: false, bound_at: null, last_seen_at: null, unbound_at: null, unbound_by: null, unbound_reason: null })));
+        const activeDevices = actActive ? actActive.length : (v.device_count ?? devices.length);
         const maxUses = Math.max(1, v.max_uses || 1);
         const usedUses = v.used_count || 0;
         const usedPct = Math.min(100, Math.round((usedUses / maxUses) * 100));
@@ -2298,12 +2326,14 @@ const codes = a.voucher_data?.codes;
           : v.shelf_expires_at && !(v.used_count > 0)
             ? fmtDate(v.shelf_expires_at)
             : 'Never expires';
-        const sessionLabel = redemptionMac || 'No MAC captured';
-        const sessionMeta = redemptionAt
-          ? `Redeemed ${fmtDate(redemptionAt)}`
-          : v.last_seen_at
-            ? `Last seen ${fmtDate(v.last_seen_at)}`
-            : 'No session yet';
+        const sessionLabel = actActive?.find((b: any) => b.is_primary)?.mac_address || actActive?.[0]?.mac_address || act?.latestUser?.mac_address || redemptionMac || 'No MAC captured';
+        const sessionMeta = act?.latestUser?.session_expires_at
+          ? `Live until ${fmtDate(act.latestUser.session_expires_at)}`
+          : redemptionAt
+            ? `Redeemed ${fmtDate(redemptionAt)}`
+            : v.last_seen_at
+              ? `Last seen ${fmtDate(v.last_seen_at)}`
+              : 'No session yet';
 
         return (
           <Modal open onClose={() => setDetailVoucher(null)} title={`Voucher ${lc(v.code)}`} wide>
@@ -2418,11 +2448,12 @@ const codes = a.voucher_data?.codes;
                   </span>
                 </summary>
                 <div className="vd-activity__body">
+                  {activityLoading && !act && <p className="muted">Loading activity…</p>}
                   <div className="vd-activity__column">
                     <h5 className="vd-activity__title">Activation history</h5>
                     {theRedemptions.length > 0 ? (
                       <ul className="vd-macs vd-macs--stack">
-                        {theRedemptions.map((red, i) => (
+                        {theRedemptions.map((red: any, i: number) => (
                           <li key={i}>
                             {red.full_name || 'Unknown person'}
                             {red.mac_address ? ` · ${red.mac_address}` : ''}
@@ -2432,34 +2463,57 @@ const codes = a.voucher_data?.codes;
                         ))}
                       </ul>
                     ) : (
-                      <p className="muted">No activation history recorded.</p>
+                      <p className="muted">No activations yet — this PIN has never been redeemed.</p>
                     )}
                   </div>
                   <div className="vd-activity__column">
                     <h5 className="vd-activity__title">Bound devices</h5>
                     {devices.length > 0 ? (
                       <ul className="vd-macs vd-macs--stack">
-                        {devices.map(d => (
-                          <li key={d.mac_address}>
-                            <span className="vd-mono">{d.mac_address}</span>
-                            {d.label ? ` · ${d.label}` : ''}
-                            {d.bound_at ? ` · bound ${fmtDate(d.bound_at)}` : ''}
-                            {d.last_seen_at ? ` · last seen ${fmtDate(d.last_seen_at)}` : ''}
-                            {d.is_primary ? ' · primary device' : ''}
-                            {!d.is_active ? ' · released' : ''}
-                          </li>
-                        ))}
+                        {devices.map((d: any, i: number) => {
+                          const macKey = (m: unknown) => String(m || '').replace(/[^0-9a-f]/gi, '').toLowerCase();
+                          const ipFor = (act?.activations ?? theRedemptions).find((a: any) => macKey(a.mac_address) === macKey(d.mac_address))?.ip_address;
+                          const slot = d.is_active
+                            ? ` · device ${actActive ? Math.max(1, actActive.findIndex((b: any) => b.mac_address === d.mac_address) + 1) : i + 1}/${maxDevices ?? '?'}`
+                            : '';
+                          return (
+                            <li key={d.id ?? d.mac_address + String(i)}>
+                              <span className="vd-mono">{d.mac_address}</span>
+                              {d.label ? ` · ${d.label}` : ''}
+                              {slot}
+                              {d.is_primary ? ' · primary device' : ''}
+                              {ipFor ? ` · IP ${ipFor}` : ''}
+                              {d.bound_at ? ` · bound ${fmtDate(d.bound_at)}` : ''}
+                              {d.last_seen_at ? ` · last seen ${fmtDate(d.last_seen_at)}` : ''}
+                              {!d.is_active ? ` · released${d.unbound_at ? ` ${fmtDate(d.unbound_at)}` : ''}${d.unbound_reason ? ` (${d.unbound_reason})` : ''}` : ''}
+                            </li>
+                          );
+                        })}
                       </ul>
                     ) : (
-                      <p className="muted">No devices currently bound.</p>
+                      <p className="muted">No devices bound yet.</p>
                     )}
                   </div>
+                  {act && (
+                    <div className="vd-activity__column" style={{ gridColumn: '1 / -1' }}>
+                      <h5 className="vd-activity__title">Ruijie Cloud record</h5>
+                      {act.ruijie?.found ? (
+                        <p className="muted" style={{ margin: 0 }}>
+                          First used {act.ruijie.firstUseTime ? fmtDate(act.ruijie.firstUseTime) : '—'} · last login {act.ruijie.loginTime ? fmtDate(act.ruijie.loginTime) : '—'} · used {act.ruijie.usedQuotaMb ?? 0}MB of {act.ruijie.quotaMb ? `${act.ruijie.quotaMb}MB` : 'unlimited'} · {act.ruijie.currentClients ?? 0}/{act.ruijie.maxClients ?? '—'} clients{act.ruijie.expiryTime ? ` · expires ${fmtDate(act.ruijie.expiryTime)}` : ''}{Number(act.ruijie.disableStatus) !== 0 ? ' · disabled in Ruijie' : ''}
+                        </p>
+                      ) : act.ruijie?.notConfigured ? null : (
+                        <p className="muted" style={{ margin: 0 }}>No live Ruijie record found for this PIN.</p>
+                      )}
+                    </div>
+                  )}
                 </div>
               </details>
 
               <div className="vd-actionbar">
                 {canManageVoucher && !v.voided_at && !v.deleted_at && (
-                  <div className="vd-actionbar__group vd-actionbar__group--primary">
+                  <div className="vd-actionbar__row">
+                    <span className="vd-actionbar__label">Lifecycle &amp; Ruijie/Session</span>
+                    <div className="vd-actionbar__group vd-actionbar__group--primary">
                     <button className="btn-sm vd-action vd-action--renew" onClick={() => openRenew(v)}>
                       <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                         <path d="M16.5 8.5A6.5 6.5 0 1 0 16 13" />
@@ -2500,10 +2554,13 @@ const codes = a.voucher_data?.codes;
                       </svg>
                       {voucherActionBusy === v.id ? 'Resetting…' : 'Reset Ruijie'}
                     </button>
+                    </div>
                   </div>
                 )}
 
-                <div className="vd-actionbar__group vd-actionbar__group--share">
+                <div className="vd-actionbar__row">
+                  <span className="vd-actionbar__label">Share &amp; Output</span>
+                  <div className="vd-actionbar__group vd-actionbar__group--share">
                   <button className={`btn-sm vd-action${copiedPin === lc(v.code) ? ' is-copied' : ''}`} onClick={() => copyVoucherPin(v.code)} title="Copy the voucher PIN only">
                     <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                       <rect x="6" y="2.5" width="11" height="13" rx="2" />
@@ -2532,10 +2589,13 @@ const codes = a.voucher_data?.codes;
                     </svg>
                     {sharingWa ? 'Preparing…' : 'WhatsApp'}
                   </button>
+                  </div>
                 </div>
 
                 {(canManageVoucher || isMgmt) && (
-                  <div className="vd-actionbar__group vd-actionbar__group--danger">
+                  <div className="vd-actionbar__row vd-actionbar__row--danger">
+                    <span className="vd-actionbar__label">Status &amp; Destructive</span>
+                    <div className="vd-actionbar__group vd-actionbar__group--danger">
                     {canManageVoucher && !v.voided_at && !v.deleted_at && (
                       <button
                         className={`btn-sm vd-action ${v.status === 'Disabled' ? 'vd-action--enable' : 'vd-action--disable'}${voucherActionBusy === v.id ? ' is-busy' : ''}`}
@@ -2603,6 +2663,7 @@ const codes = a.voucher_data?.codes;
                         </button>
                       </>
                     ))}
+                    </div>
                   </div>
                 )}
               </div>

@@ -1240,16 +1240,30 @@
   flex-direction: column;
   flex-wrap: nowrap;
   align-items: stretch;
-  gap: 8px;
+  gap: 12px;
   padding-top: 0.9rem;
   border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.vd-actionbar__row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vd-actionbar__label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-muted, #94a3b8);
 }
 
 .vd-actionbar__group {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .vd-actionbar__group--primary,
@@ -1266,11 +1280,11 @@
 .vd-actionbar .vd-action {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   white-space: nowrap;
-  height: 34px;
-  min-height: 34px;
-  padding: 0 12px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
   border-radius: 7px;
   font-size: 0.68rem;
   font-weight: 600;
@@ -1284,17 +1298,19 @@
 
 .vd-actionbar .vd-action svg {
   flex: none;
+  width: 16px;
+  height: 16px;
 }
 
 .vd-actionbar .vd-action--renew {
-  border-color: rgba(16, 185, 129, 0.45);
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(192, 38, 211, 0.12));
-  color: #a7f3d0;
+  border-color: rgba(0, 240, 255, 0.45);
+  background: linear-gradient(135deg, rgba(0, 240, 255, 0.16), rgba(16, 239, 161, 0.1));
+  color: #8ff7ff;
 }
 
 .vd-actionbar .vd-action--renew:hover {
-  border-color: #10b981;
-  box-shadow: 0 0 16px rgba(16, 185, 129, 0.2);
+  border-color: #00F0FF;
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.28);
 }
 
 .vd-actionbar .vd-action--disable {
