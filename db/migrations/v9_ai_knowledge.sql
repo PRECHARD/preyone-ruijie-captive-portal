@@ -101,3 +101,12 @@ SELECT
   $kb$transit.preyone.com is the staff self-service portal. It uses a staff session, not the admin console at admin.preyone.com. For shift, ticket, or payroll questions, ask a supervisor or contact support on WhatsApp or phone 0771327202.$kb$,
   ARRAY['transit','staff','portal','shift','ticket']::TEXT[]
 WHERE NOT EXISTS (SELECT 1 FROM knowledge_records WHERE title = 'Transit staff portal');
+
+INSERT INTO knowledge_records (title, category, target_sites, content, keywords)
+SELECT
+  'Home Automation dashboard',
+  'Support',
+  ARRAY['homeautomate']::TEXT[],
+  $kb$homeautomate.preyone.com is the Preyone Home Automation dashboard for smart-home devices, scenes and automations. For device, scene, or account help that is not answered here, contact support on WhatsApp or phone 0771327202.$kb$,
+  ARRAY['homeautomate','home','device','scene','automation','smart']::TEXT[]
+WHERE NOT EXISTS (SELECT 1 FROM knowledge_records WHERE title = 'Home Automation dashboard');

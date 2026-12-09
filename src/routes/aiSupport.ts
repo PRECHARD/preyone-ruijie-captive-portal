@@ -117,7 +117,7 @@ aiSupportRouter.post('/chat', chatLimiter, async (req: Request, res: Response) =
   }
   const siteId = normalizeSite(req.body?.site_id);
   if (!siteId || siteId === 'all') {
-    res.status(400).json({ error: 'site_id must be a Preyone site such as wifi, starlink, pos, invoice, app, or preyone.' });
+    res.status(400).json({ error: 'site_id must be a Preyone site such as wifi, starlink, pos, invoice, app, transit, homeautomate, or preyone.' });
     return;
   }
 

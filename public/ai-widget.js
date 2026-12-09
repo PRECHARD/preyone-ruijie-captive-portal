@@ -19,6 +19,7 @@
     invoice: ['How do I sign in to invoices?', 'What payment methods can customers use?', 'How do I contact support?'],
     app: ['What is the Preyone app gateway?', 'I cannot sign in', 'How do I contact support?'],
     transit: ['What is the transit staff portal?', 'How do I contact support?'],
+    homeautomate: ['What is Preyone Home Automation?', 'How do I contact support?'],
     preyone: ['Which Preyone site should I use?', 'How do I buy a Wi-Fi voucher?', 'How do I contact support?'],
     all: ['How do I contact support?', 'Which Preyone site should I use?']
   };

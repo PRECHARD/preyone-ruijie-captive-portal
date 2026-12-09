@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { aiSupportApi } from '../api/client';
 import './KnowledgeBaseManager.css';
 
-const SITES = ['all', 'preyone', 'wifi', 'starlink', 'pos', 'invoice', 'app', 'transit'] as const;
+const SITES = ['all', 'preyone', 'wifi', 'starlink', 'pos', 'invoice', 'app', 'transit', 'homeautomate'] as const;
 const CHAT_SITES = SITES.filter((site) => site !== 'all');
 const CATEGORIES = ['Support', 'WiFi', 'Starlink', 'POS', 'Billing', 'Payments'];
 

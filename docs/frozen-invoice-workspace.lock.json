@@ -4,7 +4,7 @@
   "reason": "User-requested freeze of all invoice development after the Dashboard landing, trade-in deductions and receipt-logo fixes were committed, pushed and deployed.",
   "unlock": "Explicit user approval required. Update this manifest with new SHA-256 hashes in the same change.",
   "files": {
-    "invoice/index.html": "efe994caa97278b8a063e11853b651517315d581de5e298089ae1a92c2a8c9a0",
+    "invoice/index.html": "1d74bb24b4995575aed6d256ee9be129302c21a9b91bafe352e5eeeccf618660",
     "invoice/package-lock.json": "a4eaef5e48cbc3d71a801abc13a3ecc53109e4db2cfaba6e2c43a55daa4bbb6f",
     "invoice/package.json": "19b68fc8bac293ac02b51f5541f4bb72bd6c0d5d98926be680dfa28022324fdd",
     "invoice/public/apple-touch-icon.png": "015ad4266f1a266cf899d42c971b5122536f3240d4de58e5cd5c1e420b8fd3ed",

@@ -32,6 +32,7 @@ describe('normalizeSite', () => {
     expect(normalizeSite('wifi.preyone.com')).toBe('wifi');
     expect(normalizeSite('invoices')).toBe('invoice');
     expect(normalizeSite('https://app.preyone.com/')).toBe('app');
+    expect(normalizeSite('homeautomate.preyone.com')).toBe('homeautomate');
   });
 
   it('rejects unknown sites', () => {

@@ -10,7 +10,7 @@ export const SUPPORT_WHATSAPP_URL = 'https://wa.me/263771327202';
 export const NO_MATCH_REPLY =
   `I don't have that in the Preyone records, so I won't guess. Please contact support on WhatsApp or phone ${SUPPORT_PHONE}.`;
 
-export const SITES = ['all', 'preyone', 'wifi', 'starlink', 'pos', 'invoice', 'app', 'transit'] as const;
+export const SITES = ['all', 'preyone', 'wifi', 'starlink', 'pos', 'invoice', 'app', 'transit', 'homeautomate'] as const;
 export type SiteId = (typeof SITES)[number];
 
 const SITE_ALIASES: Record<string, SiteId> = {
@@ -34,6 +34,8 @@ const SITE_ALIASES: Record<string, SiteId> = {
   'app.preyone.com': 'app',
   transit: 'transit',
   'transit.preyone.com': 'transit',
+  homeautomate: 'homeautomate',
+  'homeautomate.preyone.com': 'homeautomate',
 };
 
 const STOP = new Set([
