@@ -25,6 +25,9 @@ const TIER_TO_GROUP: Record<string, string> = {
   'PreLite': 'preLite_Daily',
   'PreLite Plus': 'preLitePlus_2days',
   'PreLink': 'preLink_Weekly',
+  // Pre-existing console group for the PreLinkPlus tier (created before the
+  // package existed in our DB; policy must match the package — see hard checks).
+  'PreLinkPlus': 'preLinkPlus_Weekly',
   'PreGo': 'preGo_Monthly',
   'PreFlow': 'preFlow_Monthly',
   'PreCore': 'preCore_Monthly',

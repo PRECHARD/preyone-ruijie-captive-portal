@@ -34,6 +34,7 @@ export const PACKAGE_CATALOG: PackageCatalogEntry[] = [
   { tierName: 'PreLite', displayName: 'Daily Basic', priceAmount: 1.00, priceCurrency: 'USD', billingPeriod: 'daily', durationMin: 1440, dataLimitGb: 5, isUncapped: false, bandwidthMbpsUp: 5, bandwidthMbpsDown: 5, maxDevices: 1 },
   { tierName: 'PreLite Plus', displayName: 'Starter', priceAmount: 1.99, priceCurrency: 'USD', billingPeriod: '2days', durationMin: 2880, dataLimitGb: 10, isUncapped: false, bandwidthMbpsUp: 5, bandwidthMbpsDown: 5, maxDevices: 1 },
   { tierName: 'PreLink', displayName: 'Weekly Standard', priceAmount: 4.99, priceCurrency: 'USD', billingPeriod: 'weekly', durationMin: 10080, dataLimitGb: 20, isUncapped: false, bandwidthMbpsUp: 5, bandwidthMbpsDown: 5, maxDevices: 1 },
+  { tierName: 'PreLinkPlus', displayName: 'Weekly Unlimited', priceAmount: 6.99, priceCurrency: 'USD', billingPeriod: 'weekly', durationMin: 10080, dataLimitGb: null, isUncapped: true, bandwidthMbpsUp: 10, bandwidthMbpsDown: 10, maxDevices: 1 },
   // ── Micro + streaming daily passes ─────────────────────────────────
   // The micro pass is the cheapest entry point on the network: a small
   // 2 GB allowance capped at 2 Mbps so one customer cannot saturate an AP.

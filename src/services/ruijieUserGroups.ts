@@ -49,6 +49,34 @@ export interface ProvisionResult {
   userGroupId?: string;
 }
 
+/**
+ * Tier → Ruijie Cloud user-group name for tiers whose group was created in the
+ * Ruijie console under the legacy naming convention (`preLink_Weekly`, …).
+ * Tiers provisioned through this service use their tier name verbatim
+ * (`preMicro_Daily`). Keep in step with TIER_TO_GROUP in
+ * `scripts/seed-ruijie-profiles.ts`.
+ */
+export const TIER_RUIJIE_GROUP_NAMES: Record<string, string> = {
+  PreLite: 'preLite_Daily',
+  'PreLite Plus': 'preLitePlus_2days',
+  PreLink: 'preLink_Weekly',
+  PreLinkPlus: 'preLinkPlus_Weekly',
+  PreGo: 'preGo_Monthly',
+  PreFlow: 'preFlow_Monthly',
+  PreCore: 'preCore_Monthly',
+  PreBizPlus: 'preBizPlus_Monthly',
+  PreFam: 'preFam_Monthly',
+  PreBizPro: 'preBizPro_Monthly',
+  PreMax: 'preMax_Monthly',
+  PreUltra: 'preUltra_Monthly',
+  PreExecutive: 'preExecutive_Monthly',
+};
+
+/** The Ruijie group name that backs a tier (its own name unless aliased above). */
+export function ruijieGroupNameForTier(tierName: string): string {
+  return TIER_RUIJIE_GROUP_NAMES[tierName] ?? tierName;
+}
+
 function mbpsToKbps(value: number | null | undefined): number {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? Math.round(n * 1024) : 0;
@@ -138,11 +166,12 @@ export interface ProvisionOptions {
 interface ActiveMapping {
   ruijie_user_group_id: string;
   ruijie_profile_uuid: string;
+  ruijie_group_name: string | null;
 }
 
 async function getActiveMapping(tierName: string): Promise<ActiveMapping | null> {
   const { rows } = await pool.query(
-    `SELECT ruijie_user_group_id, ruijie_profile_uuid
+    `SELECT ruijie_user_group_id, ruijie_profile_uuid, ruijie_group_name
        FROM voucher_profiles WHERE tier_name = $1 AND active = TRUE LIMIT 1`,
     [tierName]
   );
@@ -150,6 +179,7 @@ async function getActiveMapping(tierName: string): Promise<ActiveMapping | null>
   return {
     ruijie_user_group_id: String(rows[0].ruijie_user_group_id),
     ruijie_profile_uuid: String(rows[0].ruijie_profile_uuid),
+    ruijie_group_name: rows[0].ruijie_group_name ? String(rows[0].ruijie_group_name) : null,
   };
 }
 
@@ -266,8 +296,11 @@ export async function provisionRuijieUserGroupForPackage(
 
     if (existing) {
       // Already sellable: keep the original contract and just push the policy.
+      // Push under the group's actual Ruijie name (legacy groups are not named
+      // after the tier), or the upsert would target/create a different group.
+      const pushPolicy = { ...policy, name: existing.ruijie_group_name ?? ruijieGroupNameForTier(tierName) };
       const applied = await throttledRuijieCall(
-        () => push(policy),
+        () => push(pushPolicy),
         pacing(options, `usergroup:${tierName}`)
       );
       const groupId = applied?.id ?? existing.ruijie_user_group_id;
@@ -280,31 +313,36 @@ export async function provisionRuijieUserGroupForPackage(
     // seeded by migrate (no API save), so reconcile the mapping here: find the
     // group by name, create it only when it is genuinely absent, then copy its
     // id + authProfileId into voucher_profiles.
-    let group = await findGroupByName(tierName, options);
+    const groupName = ruijieGroupNameForTier(tierName);
+    let group = await findGroupByName(groupName, options);
+    if (!group && groupName !== tierName) {
+      group = await findGroupByName(tierName, options);
+    }
     if (!group) {
       await throttledRuijieCall(
-        () => push(policy),
+        () => push({ ...policy, name: groupName }),
         pacing(options, `usergroup:create:${tierName}`)
       );
-      group = await findGroupByName(tierName, options);
+      group = await findGroupByName(groupName, options);
     }
     if (!group || !group.authProfileId) {
       throw new RuijieApiError(
         'unmapped_tier',
-        `Ruijie group "${tierName}" is missing or has no auth profile`
+        `Ruijie group "${groupName}" is missing or has no auth profile`
       );
     }
 
     // The mapping is what makes the tier sellable, so write it before the
     // best-effort policy alignment. A stale policy is a warning, not a blocker.
     await upsertVoucherProfile(tierName, group);
+    const foundGroupName = group.name;
     if (!groupMatchesPolicy(group, policy)) {
       try {
         await throttledRuijieCall(
-          () => push(policy),
+          () => push({ ...policy, name: foundGroupName }),
           pacing(options, `usergroup:align:${tierName}`)
         );
-        group = (await findGroupByName(tierName, options)) ?? group;
+        group = (await findGroupByName(foundGroupName, options)) ?? group;
         await upsertVoucherProfile(tierName, group);
       } catch (alignErr) {
         console.warn(

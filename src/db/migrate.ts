@@ -1926,6 +1926,7 @@ const SQL = `
       ['PreLite', 'Daily Basic', 1.00, 'USD', 'daily', 1440, 5, false, 5, 5, 1],
       ['PreLite Plus', 'Starter', 1.99, 'USD', '2days', 2880, 10, false, 5, 5, 1],
       ['PreLink', 'Weekly Standard', 4.99, 'USD', 'weekly', 10080, 20, false, 5, 5, 1],
+      ['PreLinkPlus', 'Weekly Unlimited', 6.99, 'USD', 'weekly', 10080, null, true, 10, 10, 1],
       // Cyan band
       ['PreGo', 'PreGo', 7.99, 'USD', 'monthly', 43200, 30, false, 5, 5, 1],
       ['PreFlow', 'PreFlow', 9.99, 'USD', 'monthly', 43200, 40, false, 5, 5, 1],
@@ -1948,6 +1949,16 @@ const SQL = `
         pkg
       );
     }
+
+    // PreLinkPlus was created in the admin UI on 2026-12-09 with the form's
+    // 1440min default while its billing period is weekly; the owner confirmed
+    // the intended duration is 7 days (10080min, like PreLink). The seed above
+    // is DO NOTHING on conflict, so correct that one row explicitly. Scoped to
+    // the wrong default so a later deliberate duration edit is not reverted.
+    await client.query(
+      `UPDATE packages SET duration_min = 10080, updated_at = NOW()
+       WHERE tier_name = 'PreLinkPlus' AND duration_min = 1440 AND deleted_at IS NULL`
+    );
 
     // Remove tiers no longer offered (best-effort â€” historical payments may FK-lock them)
     const obsoleteTiers = [

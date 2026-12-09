@@ -45,6 +45,7 @@ import {
   sendCeoTestEmail,
 } from '../services/ceoNoticeService';
 import { findRuijieProfile, isRuijieCloudConfigured, mintRuijieVoucherForTier } from '../services/ruijieMint';
+import { queueRuijieUserGroupProvisioning } from '../services/ruijieUserGroups';
 import {
   findRuijieVoucherByCode,
   isRuijieVoucherExpiredOrDepleted,
@@ -3728,7 +3729,16 @@ adminRouter.post('/bandwidth/snapshot', async (req: Request, res: Response) => {
 // ═══════════════════════════════════════════════════════
 
 adminRouter.get('/packages/manage', requirePermission(PERMISSIONS.SYSTEM_DEVELOPER), async (_req: Request, res: Response) => {
-  const { rows } = await pool.query('SELECT * FROM packages WHERE deleted_at IS NULL ORDER BY price_amount ASC');
+  const { rows } = await pool.query(`
+    SELECT p.*,
+           s.sync_status AS ruijie_sync_status,
+           s.last_error AS ruijie_sync_error,
+           (vp.id IS NOT NULL) AS ruijie_mapped
+      FROM packages p
+      LEFT JOIN ruijie_user_group_sync s ON s.tier_name = p.tier_name
+      LEFT JOIN voucher_profiles vp ON vp.tier_name = p.tier_name AND vp.active = TRUE
+     WHERE p.deleted_at IS NULL
+     ORDER BY p.price_amount ASC`);
   res.json(rows);
 });
 
@@ -3743,7 +3753,11 @@ adminRouter.post('/packages', requirePermission(PERMISSIONS.SYSTEM_DEVELOPER), a
     [tierName, displayName, priceAmount, priceCurrency || 'USD', billingPeriod || 'daily', durationMin || 1440, dataLimitGb ?? null, !!isUncapped, bandwidthUp || 2, bandwidthDown || 2, maxDevices ?? null]
   );
   await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'package_create', 'package', rows[0].id, `Created package ${tierName}`);
-  res.status(201).json(rows[0]);
+  // Provision the Ruijie User Group on a throttled background call so the tier
+  // becomes sellable (voucher_profiles mapping) without blocking/failing the
+  // save on Ruijie quota. The admin UI reads ruijie_user_group_queued.
+  const ruijieUserGroupQueued = queueRuijieUserGroupProvisioning(rows[0].tier_name);
+  res.status(201).json({ ...rows[0], ruijie_user_group_queued: ruijieUserGroupQueued });
 });
 
 adminRouter.put('/packages/:id', requirePermission(PERMISSIONS.SYSTEM_DEVELOPER), async (req: Request, res: Response) => {
@@ -3759,7 +3773,8 @@ adminRouter.put('/packages/:id', requirePermission(PERMISSIONS.SYSTEM_DEVELOPER)
   const { rows } = await pool.query(`UPDATE packages SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${idx} RETURNING *`, vals);
   if (rows.length === 0) { res.status(404).json({ error: 'Package not found' }); return; }
   await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'package_update', 'package', id, `Updated package ${rows[0].tier_name}`);
-  res.json(rows[0]);
+  const ruijieUserGroupQueued = queueRuijieUserGroupProvisioning(rows[0].tier_name);
+  res.json({ ...rows[0], ruijie_user_group_queued: ruijieUserGroupQueued });
 });
 
 adminRouter.delete('/packages/:id', requirePermission(PERMISSIONS.SYSTEM_DEVELOPER), async (req: Request, res: Response) => {

@@ -57,8 +57,10 @@ export default function Packages() {
         maxDevices: form.maxDevices ? Number(form.maxDevices) : undefined,
       };
       if (editing) {
-        await api.put(`/packages/${editing.id}`, body);
-        setMsg('Package updated');
+        const saved: any = await api.put(`/packages/${editing.id}`, body);
+        setMsg(saved?.ruijie_user_group_queued
+          ? 'Package updated — Ruijie user group provisioning queued'
+          : 'Package updated');
       } else {
         const saved: any = await api.post('/packages', body);
         // The Ruijie User Group is provisioned on a throttled background call;
@@ -114,6 +116,13 @@ export default function Packages() {
               { key: 'bandwidth', label: 'Speed', width: '120px', render: (r: any) => r.bandwidth_mbps_up || r.bandwidth_mbps_down ? `${r.bandwidth_mbps_up || '?'}/${r.bandwidth_mbps_down || '?'} Mbps` : '—' },
               { key: 'data_limit_gb', label: 'Data', width: '80px', render: (r: any) => r.is_uncapped ? '∞' : r.data_limit_gb ? `${r.data_limit_gb} GB` : '—' },
               { key: 'max_devices', label: 'Devices', width: '80px', render: (r: any) => r.max_devices ? String(r.max_devices) : '—' },
+              { key: 'ruijie', label: 'Ruijie', width: '120px', render: (r: any) => {
+                const title = r.ruijie_sync_error || (r.ruijie_mapped ? 'Ruijie profile mapping active' : 'No Ruijie profile mapping — tier cannot be minted/sold');
+                if (r.ruijie_mapped && r.ruijie_sync_status === 'synced') return <span className="badge badge--yes" title={title}>Synced</span>;
+                if (r.ruijie_mapped) return <span className="badge badge--warn" title={title}>Mapped</span>;
+                if (r.ruijie_sync_status) return <span className="badge badge--warn" title={title}>{r.ruijie_sync_status}</span>;
+                return <span className="badge badge--no" title={title}>Not mapped</span>;
+              } },
               { key: 'actions', label: '', width: '100px', render: (r: any) => (
                 <div style={{ display: 'flex', gap: 4 }}>
                   <button className="btn-sm" onClick={() => openEdit(r)}>Edit</button>
