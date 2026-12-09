@@ -1276,6 +1276,11 @@
   font-size: 0.68rem;
   font-weight: 600;
   letter-spacing: 0.01em;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, background-color 0.15s ease,
+    border-color 0.15s ease, color 0.15s ease, filter 0.15s ease;
 }
 
 .vd-actionbar .vd-action svg {
@@ -1319,9 +1324,68 @@
   background: rgba(251, 113, 133, 0.16);
 }
 
+/* ── Button responsiveness: hover lift/glow (fine pointers only), a physical
+   press on click, a visible keyboard focus ring, and the copied-PIN state.
+   Touch devices keep the press feedback without sticky hover leftovers. ── */
+@media (hover: hover) and (pointer: fine) {
+  .vd-actionbar .vd-action:hover:not(:disabled) {
+    transform: translateY(-1px);
+    filter: brightness(1.18);
+  }
+  .vd-actionbar .vd-action--disable:hover:not(:disabled) {
+    border-color: #fb7185;
+    background: rgba(251, 113, 133, 0.16);
+    box-shadow: 0 0 14px rgba(251, 113, 133, 0.25);
+  }
+  .vd-actionbar .vd-action--enable:hover:not(:disabled),
+  .vd-actionbar .vd-action--wa:hover:not(:disabled) {
+    border-color: #34d399;
+    background: rgba(16, 185, 129, 0.16);
+    box-shadow: 0 0 14px rgba(16, 185, 129, 0.25);
+  }
+}
+
+.vd-actionbar .vd-action:active:not(:disabled) {
+  transform: translateY(0) scale(0.96);
+  filter: brightness(0.94);
+}
+
+.vd-actionbar .vd-action:focus-visible {
+  outline: 2px solid #00f0ff;
+  outline-offset: 2px;
+}
+
+.vd-actionbar .vd-action.is-busy {
+  cursor: progress;
+}
+
+.vd-actionbar .vd-action.is-copied {
+  border-color: rgba(52, 211, 153, 0.85);
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.4);
+}
+
+.vd-code.is-copied {
+  color: #34d399;
+  text-shadow: 0 0 12px rgba(52, 211, 153, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vd-actionbar .vd-action {
+    transition: none;
+  }
+  .vd-actionbar .vd-action:hover:not(:disabled),
+  .vd-actionbar .vd-action:active:not(:disabled) {
+    transform: none;
+  }
+}
+
 .vd-actionbar .vd-action:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+  transform: none;
+  filter: none;
 }
 
 @media (max-width: 760px) {
@@ -1454,6 +1518,35 @@
 .voucher-detail--streamlined .vd-tile__meta,
 .voucher-detail--streamlined .vd-tile .vd-label {
   font-variant-numeric: tabular-nums;
+}
+
+/* Laptop readability: the cyan glow that looks good at phone size becomes
+   hard on the eyes at desktop viewing distance/size. Above 1024px, drop the
+   text-shadow, soften the pure-white bold, and give the text a touch more
+   size and breathing room. Phones keep the original glowing treatment. */
+@media (min-width: 1024px) {
+  .voucher-detail--streamlined .vd-tile__value {
+    color: #e6edf7;
+    font-weight: 650;
+    font-size: 0.95rem;
+    line-height: 1.35;
+    letter-spacing: 0.005em;
+    text-shadow: none;
+  }
+
+  .voucher-detail--streamlined .vd-tile__value.vd-mono {
+    color: #e6edf7;
+  }
+
+  .voucher-detail--streamlined .vd-tile__meta {
+    color: #a3b3c9;
+    font-size: 0.72rem;
+    line-height: 1.5;
+  }
+
+  .voucher-detail--streamlined .vd-code {
+    text-shadow: 0 0 8px rgba(0, 240, 255, 0.2);
+  }
 }
 
 /* High-contrast badges used by voucher rows. */

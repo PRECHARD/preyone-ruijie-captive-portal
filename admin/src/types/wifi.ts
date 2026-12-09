@@ -204,6 +204,8 @@ export interface VoucherConsumptionRow {
   expiryTime?: number | null;
   /** Latest renewal timestamp (ISO/epoch) used for recency sorting. */
   renewedAt?: string | number | Date | null;
+  /** Current-cycle activation time (local activated_at, stamped at renewal). */
+  activatedAt?: string | number | Date | null;
   status: ConsumptionStatus;
   onlineNow: boolean;
   activeDevices?: number;

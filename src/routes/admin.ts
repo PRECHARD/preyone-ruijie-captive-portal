@@ -537,11 +537,18 @@ adminRouter.get('/vouchers', async (req: Request, res: Response) => {
             vs.status,
             sub.redemption_name, sub.redemption_mac, sub.redemption_ip, sub.redemption_at,
             usr.first_name, usr.last_name, usr.alias, usr.phone, usr.mac_address,
-            -- Prefer the stored column (backfilled, and staff-editable) but fall
-            -- back to the first redemption row. Deriving it here means codes
-            -- redeemed from now on get an activation time WITHOUT adding a write
-            -- to auth.ts, which AGENTS.md marks as protected.
+            -- Activation time for the CURRENT cycle. After a renewal, the
+            -- first redemption at/after the last renewal sale is this cycle's
+            -- activation (exact moment the customer came back online); the
+            -- stored activated_at column — stamped at renewal — covers the
+            -- renewed-but-not-yet-redeemed window; the first-ever redemption
+            -- remains the fallback for never-renewed codes. Deriving it here
+            -- means codes redeemed from now on get an activation time WITHOUT
+            -- adding a write to auth.ts, which AGENTS.md marks as protected.
             COALESCE(
+              (SELECT MIN(vr.created_at) FROM voucher_redemptions vr
+                WHERE vr.voucher_id = v.id
+                  AND vr.created_at >= COALESCE(ren.last_renewed_at, '-infinity'::timestamptz)),
               v.activated_at,
               (SELECT MIN(vr.created_at) FROM voucher_redemptions vr WHERE vr.voucher_id = v.id)
             ) AS first_redeemed_at,
@@ -1002,6 +1009,14 @@ adminRouter.post('/vouchers/:id/renew', requirePermission(PERMISSIONS.COMPANY_AD
       `UPDATE vouchers
           SET expires_at     = GREATEST(NOW(), COALESCE(expires_at, NOW())) + ($1::text || ' minutes')::interval,
               used_count     = 0,
+              -- A renewal starts a fresh activation cycle: record the current
+              -- moment as this cycle's activated date. The voucher list, the
+              -- consumption detail and /api/check-usage all read activated_at,
+              -- so the renewed cycle shows its own date everywhere instead of
+              -- the voucher's original first-ever activation. A post-renewal
+              -- redemption still supersedes this in derivations (exact
+              -- activation moment); until then this is the cycle anchor.
+              activated_at   = NOW(),
               is_disabled    = FALSE,
               data_consumed_mb = CASE WHEN $2::boolean THEN 0 ELSE data_consumed_mb END,
               package_tier   = COALESCE($3::text, package_tier),
@@ -1015,7 +1030,7 @@ adminRouter.post('/vouchers/:id/renew', requirePermission(PERMISSIONS.COMPANY_AD
               max_devices    = CASE WHEN $3::text IS NULL THEN max_devices ELSE $8::int END
         WHERE id = $9
         RETURNING id, code, expires_at, used_count, max_uses, price_amount, duration_min,
-                  is_disabled, package_tier, data_limit_gb, is_uncapped,
+                  is_disabled, package_tier, data_limit_gb, is_uncapped, activated_at,
                   bandwidth_mbps_up, bandwidth_mbps_down, max_devices`,
       [
         durationRaw,

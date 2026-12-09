@@ -237,6 +237,20 @@ describe('Vouchers Manage actions (company.admin gate)', () => {
     expect(d.getByRole('button', { name: 'Release Bindings' })).toBeInTheDocument();
   });
 
+  it('gives immediate copied feedback on the Copy PIN button', async () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    render(<Vouchers />);
+    const d = await openDetailDialog();
+
+    const copyBtn = await d.findByRole('button', { name: 'Copy PIN' });
+    fireEvent.click(copyBtn);
+
+    // The button itself confirms the click (label flip + copied styling)
+    // instead of leaving the operator guessing whether anything happened.
+    expect(await d.findByRole('button', { name: 'Copied ✓' })).toHaveClass('is-copied');
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('prec-oldcode');
+  });
+
   it('hides every company.admin action from Staff so they cannot hit a 403', async () => {
     authState.role = 'Staff';
     render(<Vouchers />);

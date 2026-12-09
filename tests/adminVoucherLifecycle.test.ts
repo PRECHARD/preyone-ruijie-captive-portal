@@ -181,11 +181,26 @@ describe('GET /api/admin/vouchers', () => {
       .mockResolvedValueOnce({ rows: [] });
 
     const res = await request(createApp()).get('/api/admin/vouchers?sort=deleted_at&dir=asc');
-
     expect(res.status).toBe(200);
     const dataSql = sqlOf(mockPoolQuery.mock.calls[1]);
     expect(dataSql).toContain('ORDER BY COALESCE(ren.last_renewed_at, v.created_at) ASC');
     expect(dataSql).not.toContain('ORDER BY v.deleted_at');
+  });
+
+  it('derives the activation time from the current (post-renewal) cycle', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    mockPoolQuery
+      .mockResolvedValueOnce({ rows: [{ n: 0 }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    await request(createApp()).get('/api/admin/vouchers');
+
+    const dataSql = sqlOf(mockPoolQuery.mock.calls[1]);
+    // First redemption at/after the last renewal supersedes the stored column,
+    // so a renewed + re-activated voucher shows THIS cycle's activation date
+    // in the list and detail views — never the original first-ever date.
+    expect(dataSql).toContain('vr.created_at >= COALESCE(ren.last_renewed_at');
+    expect(dataSql).toContain('AS first_redeemed_at');
   });
 
   it('clamps pageSize and page into safe bounds', async () => {
@@ -516,6 +531,20 @@ describe('POST /api/admin/vouchers/:id/renew', () => {
     expect(sql).toContain('$1::text');
     // No durationMin in the body → falls back to the voucher's own duration_min.
     expect(updateParams()[0]).toBe(720);
+  });
+
+  it('stamps activated_at at renewal so the new cycle carries the current date', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    seedTransaction();
+
+    await request(createApp()).post('/api/admin/vouchers/v-1/renew').send({ priceAmount: 4.99 });
+
+    const sql = voucherUpdate();
+    // The renewed cycle's activation anchor is the renewal moment itself —
+    // the voucher list, consumption detail and /api/check-usage all read
+    // activated_at, so they show this cycle's date, not the original one.
+    expect(sql).toMatch(/activated_at\s*=\s*NOW\(\)/);
+    expect(sql).toContain('activated_at');
   });
 
   it('resets the data quota by default and leaves it alone when told not to', async () => {

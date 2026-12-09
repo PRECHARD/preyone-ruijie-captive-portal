@@ -259,6 +259,14 @@ export default function Vouchers() {
   const [editPhone, setEditPhone] = useState('');
   const [editSaving, setEditSaving] = useState(false);
   const [voucherActionBusy, setVoucherActionBusy] = useState<string | null>(null);
+  // Transient "copied" confirmation for PIN copy buttons (label + glow state).
+  const [copiedPin, setCopiedPin] = useState<string | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const markPinCopied = useCallback((pin: string) => {
+    setCopiedPin(pin);
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => setCopiedPin(null), 1800);
+  }, []);
   const [editError, setEditError] = useState('');
 
   const loadClockStatus = useCallback(() => {
@@ -1035,6 +1043,7 @@ const codes = a.voucher_data?.codes;
 
   const copyCode = (code: string) => {
     navigator.clipboard.writeText(code);
+    markPinCopied(code.toLowerCase());
     setVStatus({ type: 'success', msg: 'Code copied' });
     setTimeout(() => setVStatus(null), 2000);
   };
@@ -1052,6 +1061,7 @@ const codes = a.voucher_data?.codes;
       return;
     }
     navigator.clipboard.writeText(pin);
+    markPinCopied(pin);
     setVStatus({ type: 'success', msg: `PIN ${pin} copied` });
     setTimeout(() => setVStatus(null), 2000);
   };
@@ -1926,7 +1936,7 @@ const codes = a.voucher_data?.codes;
               <div className="vd-head">
                 <div className="vd-head__identity">
                   <span className="vd-eyebrow">Voucher PIN</span>
-                  <div className="vd-code" onClick={() => copyCode(lc(v.code))} title="Click to copy">{lc(v.code)}</div>
+                  <div className={`vd-code${copiedPin === lc(v.code) ? ' is-copied' : ''}`} onClick={() => copyCode(lc(v.code))} title="Click to copy">{lc(v.code)}{copiedPin === lc(v.code) ? ' ✓' : ''}</div>
                 </div>
                 <div className="vd-head__meta">
                   <span className={`badge badge--${statusTone(v.status)}`}>{v.status || 'Unknown'}</span>
@@ -2066,16 +2076,16 @@ const codes = a.voucher_data?.codes;
                       </svg>
                       Renew / Resell
                     </button>
-                    <button className="btn-sm vd-action" disabled={voucherActionBusy === v.id} onClick={() => handleExtend(v)}>
+                    <button className={`btn-sm vd-action${voucherActionBusy === v.id ? ' is-busy' : ''}`} disabled={voucherActionBusy === v.id} onClick={() => handleExtend(v)}>
                       <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                         <circle cx="9" cy="11" r="6.2" />
                         <path d="M9 7.5V11l2.4 1.5" />
                         <path d="M14.8 2.6l1.8 1.8-2.1 2.1" />
                       </svg>
-                      Extend Expiry
+                      {voucherActionBusy === v.id ? 'Working…' : 'Extend Expiry'}
                     </button>
                     <button
-                      className={`btn-sm vd-action ${v.status === 'Disabled' ? 'vd-action--enable' : 'vd-action--disable'}`}
+                      className={`btn-sm vd-action ${v.status === 'Disabled' ? 'vd-action--enable' : 'vd-action--disable'}${voucherActionBusy === v.id ? ' is-busy' : ''}`}
                       disabled={voucherActionBusy === v.id}
                       onClick={() => handleToggleDisable(v)}
                     >
@@ -2114,12 +2124,12 @@ const codes = a.voucher_data?.codes;
                 )}
 
                 <div className="vd-actionbar__group vd-actionbar__group--share">
-                  <button className="btn-sm vd-action" onClick={() => copyVoucherPin(v.code)} title="Copy the voucher PIN only">
+                  <button className={`btn-sm vd-action${copiedPin === lc(v.code) ? ' is-copied' : ''}`} onClick={() => copyVoucherPin(v.code)} title="Copy the voucher PIN only">
                     <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                       <rect x="6" y="2.5" width="11" height="13" rx="2" />
                       <path d="M3 6v10a2 2 0 0 0 2 2h8" />
                     </svg>
-                    Copy PIN
+                    {copiedPin === lc(v.code) ? 'Copied ✓' : 'Copy PIN'}
                   </button>
                   <button className="btn-sm vd-action" onClick={() => handleDownloadJpeg(v)}>
                     <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">

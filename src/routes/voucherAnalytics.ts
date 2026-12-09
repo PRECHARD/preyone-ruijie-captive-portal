@@ -57,6 +57,13 @@ export interface ConsumptionRow {
   expiryTime: number | null;
   /** Latest renewal timestamp (epoch-ms) for recency sorting in the Consumption tab. */
   renewedAt?: number | string | Date | null;
+  /**
+   * When this cycle was activated: the local `vouchers.activated_at` (stamped
+   * at renewal, so the current cycle's date — never the original first-ever
+   * activation), falling back to Ruijie's roster login time for codes with no
+   * local row yet. Null when the voucher has not been activated this cycle.
+   */
+  activatedAt?: number | string | Date | null;
   status: ConsumptionStatus;
   onlineNow: boolean;
   activeDevices: number;
@@ -81,10 +88,10 @@ async function buildLiveRows(
   const codes = vouchers
     .map((v) => String(v.voucherCode ?? '').trim().toLowerCase())
     .filter(Boolean);
-  const localByCode = new Map<string, { holderName: string | null; holderPhone: string | null; priceAmount: number | null; packageTier: string | null; renewedAt: string | Date | null }>();
+  const localByCode = new Map<string, { holderName: string | null; holderPhone: string | null; priceAmount: number | null; packageTier: string | null; renewedAt: string | Date | null; activatedAt: string | Date | null }>();
   if (codes.length > 0) {
     const { rows: localRows } = await pool.query(
-      `SELECT lower(v.code) AS code, v.holder_name, v.holder_phone, v.price_amount, v.package_tier,
+      `SELECT lower(v.code) AS code, v.holder_name, v.holder_phone, v.price_amount, v.package_tier, v.activated_at,
               COALESCE(rn.renewal_count, 0) AS renewal_count, rn.last_renewed_at
          FROM vouchers v
          LEFT JOIN LATERAL (
@@ -102,6 +109,7 @@ async function buildLiveRows(
         priceAmount: row.price_amount == null ? null : Number(row.price_amount),
         packageTier: row.package_tier ?? null,
         renewedAt: row.last_renewed_at ?? null,
+        activatedAt: row.activated_at ?? null,
       });
     }
   }
@@ -122,7 +130,10 @@ async function buildLiveRows(
       pct: pct == null ? null : Math.round(pct * 10) / 10,
       expiryTime: v.expiryTime ?? null,
       renewedAt: local?.renewedAt ?? null,
-      status: consumptionStatus(v, pct, now, thresholds),
+      // Local activated_at is cycle-scoped (stamped at renewal); the roster's
+      // loginTime is only a fallback for codes with no local activation yet.
+      activatedAt: local?.activatedAt ?? (v.loginTime ? new Date(v.loginTime).toISOString() : null),
+      status: consumptionStatus(v, pct, now, thresholds, v.currentClients ?? null),
       onlineNow: (v.currentClients ?? 0) > 0,
       activeDevices: Math.max(0, Math.trunc(Number(v.currentClients ?? 0))),
       maxDevices: Number.isFinite(Number(v.maxClients)) && Number(v.maxClients) > 0
@@ -159,7 +170,8 @@ export function consumptionStatus(
   v: { quotaMb?: number; usedQuotaMb?: number; disableStatus?: number; expiryTime?: number },
   pct: number | null,
   now: number = Date.now(),
-  thresholds: AlertThresholds = DEFAULT_ALERT_THRESHOLDS
+  thresholds: AlertThresholds = DEFAULT_ALERT_THRESHOLDS,
+  currentClients: number | null = null
 ): ConsumptionStatus {
   const expiry = Number(v.expiryTime);
   if (Number.isFinite(expiry) && expiry > 0 && expiry <= now) return 'expired';
@@ -170,6 +182,10 @@ export function consumptionStatus(
   if (pct >= critical) return 'critical';
   if (pct >= warn) return 'low';
   if (pct > 0) return 'ok';
+  // 0% used but a device is actually online (e.g. renewed + re-activated and
+  // not yet metered): this is a live, healthy voucher, not dead stock. Calling
+  // it 'idle' buried freshly activated renewals at the bottom of the tab.
+  if (currentClients != null && Number(currentClients) > 0) return 'ok';
   return 'idle';
 }
 
@@ -288,7 +304,7 @@ voucherAnalyticsRouter.get('/', async (_req: Request, res: Response) => {
     // Ruijie roster normally supplies (used/total/pct/devices) stay null so the
     // UI renders "—" rather than inventing numbers.
     const { rows: localRows } = await pool.query(
-      `SELECT v.code, v.package_tier, v.holder_name, v.holder_phone, v.price_amount, v.expires_at, v.is_disabled,
+      `SELECT v.code, v.package_tier, v.holder_name, v.holder_phone, v.price_amount, v.expires_at, v.is_disabled, v.activated_at,
               COALESCE(rn.renewal_count, 0) AS renewal_count,
               rn.last_renewed_at
          FROM vouchers v
@@ -322,6 +338,7 @@ voucherAnalyticsRouter.get('/', async (_req: Request, res: Response) => {
         pct: null,
         expiryTime: expiry,
         renewedAt: v.last_renewed_at ?? null,
+        activatedAt: v.activated_at ?? null,
         status,
         onlineNow: false,
         activeDevices: 0,
