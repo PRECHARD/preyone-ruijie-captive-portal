@@ -260,11 +260,12 @@ describe('Admin routes', () => {
 
       expect(res.status).toBe(201);
       expect(res.body).toEqual({ ...fakeVoucher, package_tier: null });
-      // The insert carries 20 columns: code, duration, max_uses, expires_at,
+      // The insert carries 21 columns: code, duration, max_uses, expires_at,
       // data_limit, is_uncapped, bandwidth up/down, sold_by, price, tier,
       // max_devices, holder_name, holder_phone, ruijie_sync_status,
       // ruijie_voucher_id, serial_no, signature, shelf_expires_at,
-      // batch_digest. Defaults come from the handler (60 min, uncapped,
+      // batch_digest, is_disabled (true only for payment-first mobile-money
+      // mints). Defaults come from the handler (60 min, uncapped,
       // 2/5 Mbps). sold_by is null for a non-Staff sale with no price: the
       // handler only attributes a seller when the voucher was actually paid
       // for, which is what makes Staff's own-sales scoping sound.
@@ -283,7 +284,7 @@ describe('Admin routes', () => {
       expect(insertCall[1]).toEqual([
         'test50', 60, 1, null, null, true, 2, 5, null, null, null, null,
         'Jane Doe', '+263771000111', null, null,
-        expect.any(String), expect.any(String), expect.any(String), expect.any(String),
+        expect.any(String), expect.any(String), expect.any(String), expect.any(String), false,
       ]);
       expect(insertCall[1][16]).toMatch(/^[A-Z]{3}\d{8}-\d{8}$/); // serial_no
       expect(insertCall[1][17]).toMatch(/^[0-9a-f]{64}$/);          // signature (HMAC-SHA256 hex)

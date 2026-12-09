@@ -503,9 +503,11 @@ describe('POST /api/admin/vouchers/:id/renew', () => {
     mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
     seedTransaction();
 
+    // Cash renew books immediately; EcoCash renewals are payment-first
+    // (initiate + fulfil on confirmation — see tests/voucherSalePayments.test.ts).
     const res = await request(createApp())
       .post('/api/admin/vouchers/v-1/renew')
-      .send({ durationMin: 720, priceAmount: 4.99, paymentMethod: 'EcoCash' });
+      .send({ durationMin: 720, priceAmount: 4.99, paymentMethod: 'Cash' });
 
     expect(res.status).toBe(201);
     expect(res.body.renewed).toBe(true);

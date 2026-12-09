@@ -54,6 +54,7 @@ import {
   type RuijieVoucherSyncResult,
 } from '../services/ruijieVoucherAdmin';
 import { TIER_CATALOG } from './subscription';
+import { initiateVoucherSaleIntent, voucherSaleMethodLabel } from './payments';
 import { buildSubscriptionInvoicePdf } from '../services/subscriptionInvoicePdf';
 import {
   BUSINESS_PROFILES,
@@ -271,6 +272,20 @@ adminRouter.get('/packages', async (_req: Request, res: Response) => {
   res.json(rows);
 });
 
+// Mobile-money rails that must be PAID (Pesepay prompt to the holder phone)
+// before the minted PIN is usable. Cash/OneMoney stay record-only: the sale
+// is booked immediately and no prompt is pushed.
+const RAIL_BY_METHOD: Record<string, 'ecocash' | 'innbucks' | 'omari'> = {
+  ecocash: 'ecocash',
+  innbucks: 'innbucks',
+  omari: 'omari',
+};
+function railForMethod(method: string | undefined): 'ecocash' | 'innbucks' | 'omari' | null {
+  if (!method) return null;
+  return RAIL_BY_METHOD[method.trim().toLowerCase()] ?? null;
+}
+const SALE_PHONE_RE = /^\+?\d{9,15}$/;
+
 adminRouter.post('/vouchers', async (req: Request, res: Response) => {
   const { code, maxUses = 1, expiresAt, priceAmount, packageTier, paymentMethod, paymentReference, holderName, holderPhone } = req.body as {
     code: string; maxUses?: number; expiresAt?: string; priceAmount?: number | null; packageTier?: string;
@@ -281,6 +296,19 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
   const saleReference = paymentReference && paymentReference.trim() ? paymentReference.trim() : null;
   const holderNameValue = holderName && holderName.trim() ? holderName.trim().slice(0, 120) : null;
   const holderPhoneValue = holderPhone && holderPhone.trim() ? holderPhone.trim().slice(0, 32) : null;
+
+  // Mobile-money rails are payment-first: the voucher is minted DISABLED and
+  // only enabled + sold when the Pesepay prompt to the holder phone confirms.
+  const rail = railForMethod(saleMethod);
+  if (rail) {
+    if (!holderNameValue) { res.status(422).json({ error: 'Holder name is required for mobile-money sales.' }); return; }
+    if (!holderPhoneValue || !SALE_PHONE_RE.test(holderPhoneValue.replace(/[\s-]/g, ''))) {
+      res.status(422).json({ error: 'A valid payer phone number is required for mobile-money sales.' }); return;
+    }
+    if (!priceAmount || !(Number(priceAmount) > 0)) {
+      res.status(422).json({ error: 'A sale price is required for mobile-money sales.' }); return;
+    }
+  }
 
   let durationMin = 60;
   let dataLimitGb: number | null = null;
@@ -358,12 +386,12 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
   });
 
   const { rows } = await pool.query(
-    `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, holder_name, holder_phone, ruijie_sync_status, ruijie_voucher_id, serial_no, signature, shelf_expires_at, batch_count, batch_digest)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, 1, $20) RETURNING *`,
+    `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, holder_name, holder_phone, ruijie_sync_status, ruijie_voucher_id, serial_no, signature, shelf_expires_at, batch_count, batch_digest, is_disabled)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, 1, $20, $21) RETURNING *`,
     [voucherCode, durationMin, maxUses, security.expires_at, dataLimitGb, isUncapped, bandwidthUp, bandwidthDown, soldBy, priceAmount ?? null, resolvedPackageTier, maxDevices,
      holderNameValue, holderPhoneValue, ruijieMint ? 'synced' : null, ruijieMint ? ruijieMint.code : null,
      security.serial_no, security.signature, security.shelf_expires_at,
-     computeBatchDigest([{ code: voucherCode, serialNo: security.serial_no }])]
+     computeBatchDigest([{ code: voucherCode, serialNo: security.serial_no }]), !!rail]
   );
 
   if (ruijieMint) {
@@ -373,8 +401,9 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
     ]);
   }
 
-  // Log sale if price was set
-  if (priceAmount && soldBy && rows.length > 0) {
+  // Log sale if price was set (rail sales are booked by the payment
+  // fulfilment on confirmation — never before the client has paid)
+  if (!rail && priceAmount && soldBy && rows.length > 0) {
     const sale = await pool.query(
       `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -384,6 +413,38 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
     if (sale?.rows?.[0]?.id) {
       await queueSaleNotice(String(sale.rows[0].id));
     }
+  }
+
+  if (rail) {
+    const intent = await initiateVoucherSaleIntent({
+      adminUser: req.adminUser!,
+      amount: Number(priceAmount),
+      rail,
+      purpose: 'voucher_sale',
+      targetVoucherId: rows[0].id,
+      clientName: holderNameValue!,
+      clientPhone: holderPhoneValue!,
+      reasonForPayment: `Voucher ${rows[0].code} — ${resolvedPackageTier || 'Custom'}`,
+      packageTier: resolvedPackageTier,
+      metadata: { packageTier: resolvedPackageTier },
+    });
+    if (!intent.ok) {
+      // No prompt went out — tombstone the just-minted voucher so staff
+      // resubmit cleanly instead of leaving a disabled orphan in lists.
+      await pool.query(`UPDATE vouchers SET deleted_at = NOW(), is_disabled = TRUE WHERE id = $1`, [rows[0].id]);
+      res.status(502).json({ error: intent.error, voucher_id: rows[0].id });
+      return;
+    }
+    res.status(201).json({
+      ...attachVoucherVerifyUrl({ ...rows[0], package_tier: resolvedPackageTier }),
+      payment_pending: true,
+      payment_method: voucherSaleMethodLabel(rail),
+      intentId: intent.intentId,
+      statusToken: intent.statusToken,
+      redirectUrl: intent.redirectUrl ?? null,
+      referenceNumber: intent.reference,
+    });
+    return;
   }
 
   res.status(201).json(attachVoucherVerifyUrl({ ...rows[0], package_tier: resolvedPackageTier }));
@@ -928,6 +989,55 @@ adminRouter.post('/vouchers/:id/renew', requirePermission(PERMISSIONS.COMPANY_AD
   const resetDataQuota = body.resetDataQuota !== false;
   const saleMethod = typeof body.paymentMethod === 'string' && body.paymentMethod.trim() ? body.paymentMethod.trim() : 'Cash';
   const saleReference = typeof body.paymentReference === 'string' && body.paymentReference.trim() ? body.paymentReference.trim() : null;
+
+  // Mobile-money renewals are payment-first: the voucher is disabled now
+  // (no extension yet), the prompt pops on the holder phone, and the renewal
+  // itself is applied by the payment fulfilment on confirmation. The spec
+  // (duration / tier swap / quota reset / price) rides in intent metadata.
+  const rail = railForMethod(saleMethod);
+  if (rail) {
+    const payerPhone = (typeof body.holderPhone === 'string' && body.holderPhone.trim())
+      ? body.holderPhone.trim().slice(0, 32)
+      : voucher.holder_phone;
+    const payerName = (typeof body.holderName === 'string' && body.holderName.trim())
+      ? body.holderName.trim().slice(0, 120)
+      : voucher.holder_name;
+    if (!payerPhone || !SALE_PHONE_RE.test(String(payerPhone).replace(/[\s-]/g, ''))) {
+      res.status(422).json({ error: 'A valid payer phone number is required for a mobile-money renewal. Add the holder phone on the voucher first.' });
+      return;
+    }
+    const wasDisabled = !!voucher.is_disabled;
+    await pool.query(`UPDATE vouchers SET is_disabled = TRUE WHERE id = $1`, [voucher.id]);
+    const intent = await initiateVoucherSaleIntent({
+      adminUser: req.adminUser!,
+      amount: priceAmount,
+      rail,
+      purpose: 'voucher_renewal',
+      targetVoucherId: voucher.id,
+      clientName: payerName || 'Voucher client',
+      clientPhone: String(payerPhone),
+      reasonForPayment: `Voucher renewal ${voucher.code} — ${requestedTier || voucher.package_tier || 'Custom'}`,
+      packageTier: requestedTier ?? voucher.package_tier,
+      metadata: { durationMin: durationRaw, resetDataQuota, requestedTier, priceAmount },
+    });
+    if (!intent.ok) {
+      await pool.query(`UPDATE vouchers SET is_disabled = $2 WHERE id = $1`, [voucher.id, wasDisabled]);
+      res.status(502).json({ error: intent.error });
+      return;
+    }
+    res.status(201).json({
+      id: voucher.id,
+      code: voucher.code,
+      payment_pending: true,
+      renewed: false,
+      payment_method: voucherSaleMethodLabel(rail),
+      intentId: intent.intentId,
+      statusToken: intent.statusToken,
+      redirectUrl: intent.redirectUrl ?? null,
+      referenceNumber: intent.reference,
+    });
+    return;
+  }
 
   let ruijieSync: RuijieVoucherSyncResult = {
     synced: false,
@@ -3104,6 +3214,20 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
   const holderNameValue = holderName && holderName.trim() ? holderName.trim().slice(0, 120) : null;
   const holderPhoneValue = holderPhone && holderPhone.trim() ? holderPhone.trim().slice(0, 32) : null;
 
+  // Mobile-money rails are payment-first (see POST /vouchers): the batch is
+  // minted disabled and enabled + sold only when the single bulk payment
+  // (unit price x count) confirms.
+  const rail = railForMethod(saleMethod);
+  if (rail) {
+    if (!holderNameValue) { res.status(422).json({ error: 'Holder name is required for mobile-money sales.' }); return; }
+    if (!holderPhoneValue || !SALE_PHONE_RE.test(holderPhoneValue.replace(/[\s-]/g, ''))) {
+      res.status(422).json({ error: 'A valid payer phone number is required for mobile-money sales.' }); return;
+    }
+    if (!priceAmount || !(Number(priceAmount) > 0)) {
+      res.status(422).json({ error: 'A sale price is required for mobile-money sales.' }); return;
+    }
+  }
+
   if (!packageTier) { res.status(422).json({ error: 'packageTier required' }); return; }
   if (count < 1 || count > 100) { res.status(422).json({ error: 'count must be between 1 and 100' }); return; }
 
@@ -3173,10 +3297,10 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
       });
 
       const { rows } = await client.query(
-        `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, holder_name, holder_phone, serial_no, signature, shelf_expires_at, batch_id, batch_index, batch_count)
-         VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING *`,
+        `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, holder_name, holder_phone, serial_no, signature, shelf_expires_at, batch_id, batch_index, batch_count, is_disabled)
+         VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING *`,
         [code, pkg.duration_min, security.expires_at, pkg.data_limit_gb, pkg.is_uncapped, pkg.bandwidth_mbps_up, pkg.bandwidth_mbps_down, req.adminUser!.id, priceAmount || null, packageTier, pkg.max_devices, holderNameValue, holderPhoneValue,
-         security.serial_no, security.signature, security.shelf_expires_at, ceoBatchId, i, count]
+         security.serial_no, security.signature, security.shelf_expires_at, ceoBatchId, i, count, !!rail]
       );
 
       if (ruijieMints.length > i) {
@@ -3186,8 +3310,9 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
         ]);
       }
 
-      // Log sale if price set
-      if (priceAmount && priceAmount > 0) {
+      // Log sale if price set (rail sales are booked by the payment
+      // fulfilment on confirmation — never before the client has paid)
+      if (!rail && priceAmount && priceAmount > 0) {
         const sale = await client.query(
           `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -3225,6 +3350,41 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
     }
 
     await client.query('COMMIT');
+
+    if (rail) {
+      const intent = await initiateVoucherSaleIntent({
+        adminUser: req.adminUser!,
+        amount: Number(priceAmount) * count,
+        rail,
+        purpose: 'voucher_sale',
+        targetVoucherId: created[0].id,
+        clientName: holderNameValue!,
+        clientPhone: holderPhoneValue!,
+        reasonForPayment: `Bulk vouchers ${created[0].code} x${count} — ${packageTier}`,
+        packageTier,
+        metadata: { packageTier, batchId: ceoBatchId, count, unitPrice: Number(priceAmount) },
+      });
+      if (!intent.ok) {
+        await pool.query(`UPDATE vouchers SET deleted_at = NOW(), is_disabled = TRUE WHERE batch_id = $1`, [ceoBatchId]);
+        res.status(502).json({ error: intent.error, batch_id: ceoBatchId });
+        return;
+      }
+      await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'bulk_voucher_create', 'voucher', undefined, `Created ${count} vouchers for ${packageTier} · payment pending (${voucherSaleMethodLabel(rail)}, ref ${intent.reference})`);
+      res.status(201).json({
+        message: `${count} voucher(s) created — awaiting payment`,
+        count,
+        batch_id: ceoBatchId,
+        vouchers: created.map((v: any) => attachVoucherVerifyUrl(v)),
+        payment_pending: true,
+        payment_method: voucherSaleMethodLabel(rail),
+        intentId: intent.intentId,
+        statusToken: intent.statusToken,
+        redirectUrl: intent.redirectUrl ?? null,
+        referenceNumber: intent.reference,
+      });
+      return;
+    }
+
     await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'bulk_voucher_create', 'voucher', undefined, `Created ${count} vouchers for ${packageTier}`);
     res.status(201).json({ message: `${count} voucher(s) created`, count, batch_id: ceoBatchId, vouchers: created.map((v: any) => attachVoucherVerifyUrl(v)) });
   } catch (err) {

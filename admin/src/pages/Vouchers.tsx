@@ -1,6 +1,6 @@
 ﻿import { useState, useEffect, useCallback, useRef, Fragment } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { api } from '../api/client';
+import { api, paymentsApi } from '../api/client';
 import { showToast } from '../utils/toast';
 import { drawVoucherCanvas, voucherSerial } from '../utils/voucherCard';
 import { formatVoucherExpiry, parseVoucherDate } from '../utils/voucherExpiry';
@@ -157,6 +157,10 @@ function fmtDate(d?: string | number | null): string {
 
 const PAYMENT_METHODS = ['Cash', 'EcoCash', 'OneMoney', 'Omari', 'InnBucks'];
 const IS_MOBILE_MONEY = (m: string) => m !== 'Cash';
+// Rails that must be PAID via Pesepay prompt before the PIN is usable.
+// OneMoney stays record-only (no Pesepay rail); Cash is pay-at-till.
+const RAIL_METHODS = ['EcoCash', 'Omari', 'InnBucks'];
+const isRailMethod = (m: string) => RAIL_METHODS.includes(m);
 
 // One mapping for every status badge so the list and the detail sheet can
 // never disagree. Only a live or a disabled code earns colour; `Expired` and
@@ -212,6 +216,22 @@ export default function Vouchers() {
   const processedApprovalIds = useRef<Set<string>>(new Set());
 
   const [voucherCardData, setVoucherCardData] = useState<any>(null);
+
+  // Mobile-money sale awaiting payment: voucher(s) minted disabled, PIN
+  // released only when the Pesepay intent settles (poll below).
+  const [pendingPay, setPendingPay] = useState<null | {
+    kind: 'single' | 'bulk' | 'renew';
+    intentId: string;
+    statusToken: string;
+    redirectUrl?: string | null;
+    referenceNumber?: string;
+    railLabel: string;
+    voucherData?: any;
+    bulkData?: any;
+    renewTargetId?: string;
+  }>(null);
+  const [pendingPayError, setPendingPayError] = useState('');
+  const [pendingPayBusy, setPendingPayBusy] = useState(false);
   const [expandedApproval, setExpandedApproval] = useState<string | null>(null);
   const [detailVoucher, setDetailVoucher] = useState<Voucher | null>(null);
   const [releasingMac, setReleasingMac] = useState(false);
@@ -225,6 +245,7 @@ export default function Vouchers() {
   const [renewDuration, setRenewDuration] = useState(60);
   const [renewPrice, setRenewPrice] = useState('');
   const [renewPayMethod, setRenewPayMethod] = useState('Cash');
+  const [renewPayPhone, setRenewPayPhone] = useState('');
   const [renewPayRef, setRenewPayRef] = useState('');
   const [renewResetQuota, setRenewResetQuota] = useState(true);
   // '' = keep the voucher on its current package. Any other value is a tier
@@ -441,13 +462,30 @@ const codes = a.voucher_data?.codes;
     if (needsClockIn && !isClockedIn) { setVStatus({ type: 'error', msg: 'You must clock in before selling vouchers.' }); return; }
 
     // High-stakes gate: >= $4.99 intercepts and demands customer details
-    // BEFORE the voucher is generated.
-    if (parseFloat(vPrice) >= HOLDER_THRESHOLD) {
+    // BEFORE the voucher is generated. Mobile-money rails always demand
+    // holder details too — the payer phone is where the prompt pops.
+    if (isRailMethod(vPayMethod) || parseFloat(vPrice) >= HOLDER_THRESHOLD) {
       setHolderError('');
       setHolderModal('single');
       return;
     }
     await submitCreate('', '');
+  };
+
+  // Cash/record-only success landing (rail sales land here only after the
+  // payment confirms — see the pending-payment poll below).
+  const finishSingleCreate = (data: any) => {
+    setVStatus({ type: 'success', msg: `Voucher "${lc(data.code)}" created successfully.` });
+    setVoucherCardData(data);
+    setSelectedPkg(null);
+    setVCode('');
+    setVPrice('');
+    setVUses(1);
+    setVPayMethod('Cash');
+    setVPayRef('');
+    api.get<{ vouchers: Voucher[] }>('/vouchers').then(d => setVouchers(d.vouchers)).catch(() => {});
+    showToast({ title: 'Voucher Created', message: `"${lc(data.code)}" created successfully`, type: 'success' });
+    playVoucherSound();
   };
 
   // Generation half of handleCreate — runs only after the holder gate (or for
@@ -467,17 +505,21 @@ const codes = a.voucher_data?.codes;
         holderName: hName.trim() || undefined,
         holderPhone: hPhone.trim() || undefined,
       });
-      setVStatus({ type: 'success', msg: `Voucher "${lc(data.code)}" created successfully.` });
-      setVoucherCardData(data);
-      setSelectedPkg(null);
-      setVCode('');
-      setVPrice('');
-      setVUses(1);
-      setVPayMethod('Cash');
-      setVPayRef('');
-      api.get<{ vouchers: Voucher[] }>('/vouchers').then(data => setVouchers(data.vouchers)).catch(() => {});
-      showToast({ title: 'Voucher Created', message: `"${lc(data.code)}" created successfully`, type: 'success' });
-      playVoucherSound();
+      if (data.payment_pending) {
+        // Minted disabled — PIN is released only when the payment confirms.
+        setPendingPayError('');
+        setPendingPay({
+          kind: 'single',
+          intentId: data.intentId,
+          statusToken: data.statusToken,
+          redirectUrl: data.redirectUrl,
+          referenceNumber: data.referenceNumber,
+          railLabel: data.payment_method || vPayMethod,
+          voucherData: data,
+        });
+        return true;
+      }
+      finishSingleCreate(data);
       return true;
     } catch (err: any) {
       if (err.requiresApproval) {
@@ -494,7 +536,13 @@ const codes = a.voucher_data?.codes;
   // Modal confirm: validates, then generates with the captured customer.
   const submitHolderModal = async () => {
     if (!holderName.trim()) { setHolderError('Customer full name is required for this sale.'); return; }
-    if (holderPhone.trim() && !/^\+?[0-9\s-]{7,20}$/.test(holderPhone.trim())) {
+    const railMethod = holderModal === 'bulk' ? bulkPayMethod : vPayMethod;
+    if (isRailMethod(railMethod)) {
+      if (!/^\+?\d{9,15}$/.test(holderPhone.replace(/[\s-]/g, ''))) {
+        setHolderError('A valid payer phone number is required — the payment prompt pops on this number.');
+        return;
+      }
+    } else if (holderPhone.trim() && !/^\+?[0-9\s-]{7,20}$/.test(holderPhone.trim())) {
       setHolderError('Enter a valid phone number, e.g. +263771234567.');
       return;
     }
@@ -738,15 +786,24 @@ const codes = a.voucher_data?.codes;
     if (bulkCount < 2 || bulkCount > 100) { setBulkStatus({ type: 'error', msg: 'Count must be 2-100' }); return; }
     if (needsClockIn && !isClockedIn) { setBulkStatus({ type: 'error', msg: 'You must clock in before selling vouchers.' }); return; }
 
-    // High-stakes gate (unit price: custom price, else package price)
+    // High-stakes gate (unit price: custom price, else package price).
+    // Mobile-money rails always capture holder/payer details first.
     const bulkPkg = packages.find(p => p.tier_name === bulkTier);
     const unitPrice = bulkPrice ? parseFloat(bulkPrice) : parseFloat(bulkPkg?.price_amount || '0');
-    if (unitPrice >= HOLDER_THRESHOLD) {
+    if (isRailMethod(bulkPayMethod) || unitPrice >= HOLDER_THRESHOLD) {
       setHolderError('');
       setHolderModal('bulk');
       return;
     }
     await submitBulk('', '');
+  };
+
+  const finishBulkCreate = (data: any) => {
+    setBulkStatus({ type: 'success', msg: data.message });
+    setBulkResults(data.vouchers);
+    api.get<{ vouchers: Voucher[] }>('/vouchers').then(d => setVouchers(d.vouchers)).catch(() => {});
+    showToast({ title: 'Bulk Vouchers', message: data.message, type: 'success' });
+    playVoucherSound();
   };
 
   const submitBulk = async (hName: string, hPhone: string): Promise<boolean> => {
@@ -762,11 +819,20 @@ const codes = a.voucher_data?.codes;
         holderName: hName.trim() || undefined,
         holderPhone: hPhone.trim() || undefined,
       });
-      setBulkStatus({ type: 'success', msg: data.message });
-      setBulkResults(data.vouchers);
-      api.get<{ vouchers: Voucher[] }>('/vouchers').then(data => setVouchers(data.vouchers)).catch(() => {});
-      showToast({ title: 'Bulk Vouchers', message: data.message, type: 'success' });
-      playVoucherSound();
+      if (data.payment_pending) {
+        setPendingPayError('');
+        setPendingPay({
+          kind: 'bulk',
+          intentId: data.intentId,
+          statusToken: data.statusToken,
+          redirectUrl: data.redirectUrl,
+          referenceNumber: data.referenceNumber,
+          railLabel: data.payment_method || bulkPayMethod,
+          bulkData: data,
+        });
+        return true;
+      }
+      finishBulkCreate(data);
       return true;
     } catch (err: any) {
       if (err.requiresApproval) {
@@ -890,6 +956,7 @@ const codes = a.voucher_data?.codes;
     setRenewDuration(v.duration_min || 60);
     setRenewPrice(v.price_amount ? parseFloat(v.price_amount).toFixed(2) : '');
     setRenewPayMethod('Cash');
+    setRenewPayPhone(v.holder_phone || '');
     setRenewPayRef('');
     setRenewResetQuota(true);
     setRenewPackageTier('');
@@ -926,6 +993,10 @@ const codes = a.voucher_data?.codes;
       setRenewError('A single renewal cannot exceed 525600 minutes (1 year).');
       return;
     }
+    if (isRailMethod(renewPayMethod) && !/^\+?\d{9,15}$/.test(renewPayPhone.replace(/[\s-]/g, ''))) {
+      setRenewError('Enter a valid payer phone number — the payment prompt pops on this number.');
+      return;
+    }
     renewInFlight.current = true;
     setRenewSaving(true);
     setRenewError('');
@@ -934,10 +1005,24 @@ const codes = a.voucher_data?.codes;
         durationMin: renewDuration,
         priceAmount: price,
         paymentMethod: renewPayMethod,
-        paymentReference: renewPayRef.trim() || undefined,
+        paymentReference: isRailMethod(renewPayMethod) ? undefined : (renewPayRef.trim() || undefined),
+        holderPhone: isRailMethod(renewPayMethod) ? renewPayPhone.trim() : undefined,
         resetDataQuota: renewResetQuota,
         packageTier: renewPackageTier || undefined,
       });
+      if (data.payment_pending) {
+        setPendingPayError('');
+        setPendingPay({
+          kind: 'renew',
+          intentId: data.intentId,
+          statusToken: data.statusToken,
+          redirectUrl: data.redirectUrl,
+          referenceNumber: data.referenceNumber,
+          railLabel: data.payment_method || renewPayMethod,
+          renewTargetId: renewTarget.id,
+        });
+        return;
+      }
       showToast({
         title: 'Voucher renewed',
         message: data?.message || `${lc(renewTarget.code)} resold for $${price.toFixed(2)} — sale recorded`,
@@ -955,6 +1040,81 @@ const codes = a.voucher_data?.codes;
       setRenewSaving(false);
     }
   };
+
+  // ── Mobile-money pending payment: poll the intent until it settles ──
+  const finishPendingPayment = () => {
+    if (!pendingPay) return;
+    const pp = pendingPay;
+    setPendingPay(null);
+    setPendingPayError('');
+    if (pp.kind === 'single' && pp.voucherData) {
+      finishSingleCreate({ ...pp.voucherData, is_disabled: false });
+    } else if (pp.kind === 'bulk' && pp.bulkData) {
+      finishBulkCreate({ ...pp.bulkData, message: `${pp.bulkData.count} voucher(s) paid and enabled` });
+    } else if (pp.kind === 'renew') {
+      showToast({ title: 'Payment confirmed', message: 'Renewal applied — the voucher is live again.', type: 'success' });
+      setRenewTarget(null);
+      reloadVouchers();
+      if (pp.renewTargetId) {
+        api.get<{ vouchers: Voucher[] }>('/vouchers').then(d => {
+          const fresh = d.vouchers.find(x => x.id === pp.renewTargetId);
+          if (fresh) setDetailVoucher(prev => (prev && prev.id === pp.renewTargetId ? fresh : prev));
+        }).catch(() => {});
+      }
+    }
+  };
+
+  const cancelPendingPay = async () => {
+    if (!pendingPay || pendingPayBusy) return;
+    setPendingPayBusy(true);
+    try {
+      await paymentsApi.post('/pesepay/cancel', { intentId: pendingPay.intentId, token: pendingPay.statusToken });
+    } catch { /* best effort — intent reconciliation will expire it */ }
+    setPendingPayBusy(false);
+    setPendingPay(null);
+    setPendingPayError('');
+    showToast({
+      title: 'Payment cancelled',
+      message: 'The voucher stays disabled until it is paid — delete the unpaid voucher or retry with a fresh sale.',
+      type: 'warning',
+    });
+    reloadVouchers();
+  };
+
+  useEffect(() => {
+    if (!pendingPay?.intentId || !pendingPay?.statusToken) return;
+    let cancelled = false;
+    const started = Date.now();
+    const poll = async () => {
+      if (cancelled) return;
+      if (Date.now() - started > 300_000) {
+        setPendingPayError('Still waiting for confirmation. If the client was charged, check the voucher list before retrying.');
+        return;
+      }
+      try {
+        const st = await paymentsApi.get<{ status: string }>(
+          `/pesepay/status/${encodeURIComponent(pendingPay.intentId)}?token=${encodeURIComponent(pendingPay.statusToken)}`
+        );
+        if (cancelled) return;
+        if (st.status === 'SUCCESS') {
+          finishPendingPayment();
+        } else if (st.status === 'FAILED') {
+          showToast({
+            title: 'Payment not completed',
+            message: 'No payment was confirmed. The voucher stays disabled — fix the phone/payment and try again, or delete the unpaid voucher.',
+            type: 'error',
+          });
+          setPendingPay(null);
+          setPendingPayError('');
+          reloadVouchers();
+        }
+      } catch { /* transient — keep polling */ }
+    };
+    const t = window.setInterval(() => { void poll(); }, 4000);
+    void poll();
+    return () => { cancelled = true; window.clearInterval(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingPay?.intentId]);
 
   // ── Search + paste-to-find ────────────────────────────────────────────────
   // Operators usually paste a PIN straight from WhatsApp. Normalise edge
@@ -1333,7 +1493,7 @@ const codes = a.voucher_data?.codes;
                 {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
               </select>
             </div>
-            {IS_MOBILE_MONEY(vPayMethod) && (
+            {IS_MOBILE_MONEY(vPayMethod) && !isRailMethod(vPayMethod) && (
               <div className="vcb-meta" style={{ minWidth: 150 }}>
                 <label>Pesepay Reference</label>
                 <input type="text" className="stepper-input" value={vPayRef} placeholder="e.g. MP2609... or txn id" onChange={e => setVPayRef(e.target.value)} />
@@ -1461,7 +1621,7 @@ const codes = a.voucher_data?.codes;
                 {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
               </select>
             </div>
-            {IS_MOBILE_MONEY(bulkPayMethod) && (
+            {IS_MOBILE_MONEY(bulkPayMethod) && !isRailMethod(bulkPayMethod) && (
               <div className="form-field" style={{ maxWidth: 200 }}>
                 <label>Pesepay Reference</label>
                 <input type="text" className="stepper-input" value={bulkPayRef} placeholder="e.g. MP2609... or txn id" onChange={e => setBulkPayRef(e.target.value)} />
@@ -2403,7 +2563,21 @@ const codes = a.voucher_data?.codes;
               {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
             </select>
 
-            {IS_MOBILE_MONEY(renewPayMethod) && (
+            {isRailMethod(renewPayMethod) && (
+              <>
+                <label className="holder-capture__label" htmlFor="renew-pay-phone">Payer phone (prompt pops here)</label>
+                <input
+                  id="renew-pay-phone"
+                  className="holder-capture__input"
+                  value={renewPayPhone}
+                  onChange={e => setRenewPayPhone(e.target.value)}
+                  placeholder="+263771234567"
+                  maxLength={20}
+                />
+              </>
+            )}
+
+            {IS_MOBILE_MONEY(renewPayMethod) && !isRailMethod(renewPayMethod) && (
               <>
                 <label className="holder-capture__label" htmlFor="renew-pay-ref">Payment reference</label>
                 <input
@@ -2434,6 +2608,32 @@ const codes = a.voucher_data?.codes;
                 {renewSaving ? 'Recording…' : `Renew for $${(parseFloat(renewPrice) || 0).toFixed(2)}`}
               </button>
             </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* ── Mobile-money pending payment — PIN released only on confirmation ── */}
+      {pendingPay && (
+        <Modal open onClose={() => void cancelPendingPay()} title="Waiting for payment">
+          <div className="holder-capture" style={{ textAlign: 'center' }}>
+            <p className="holder-capture__lead">
+              Check the client's <strong>{pendingPay.railLabel}</strong> phone — approve the payment prompt to release the voucher PIN.
+            </p>
+            {pendingPay.referenceNumber && <p className="hint">Reference: {pendingPay.referenceNumber}</p>}
+            {pendingPayError && <div className="form-status form-status--error" style={{ marginTop: 10 }}>{pendingPayError}</div>}
+            <div className="holder-capture__actions" style={{ justifyContent: 'center', marginTop: 14 }}>
+              {pendingPay.redirectUrl && (
+                <button className="btn-sm btn-primary" onClick={() => { if (pendingPay.redirectUrl) window.open(pendingPay.redirectUrl, '_blank', 'noopener'); }}>
+                  Open payment page
+                </button>
+              )}
+              <button className="btn-sm" onClick={() => void cancelPendingPay()} disabled={pendingPayBusy}>
+                {pendingPayBusy ? 'Cancelling…' : 'Cancel payment'}
+              </button>
+            </div>
+            <p className="hint" style={{ marginTop: 10 }}>
+              The voucher stays disabled until Pesepay confirms payment. Keep this window open — the PIN appears here automatically.
+            </p>
           </div>
         </Modal>
       )}

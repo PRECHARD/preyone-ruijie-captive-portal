@@ -1463,6 +1463,17 @@ const SQL = `
   ALTER TABLE pesepay_intents ADD COLUMN IF NOT EXISTS last_checked_at TIMESTAMPTZ;
   ALTER TABLE pesepay_intents ADD COLUMN IF NOT EXISTS check_count INTEGER NOT NULL DEFAULT 0;
 
+  -- Admin voucher-sale payments: created_by attributes the sale a confirmed
+  -- voucher_sale intent records; metadata carries the fulfilment spec the
+  -- intent row itself cannot (renewal duration/reset-quota/tier swap, batch
+  -- linkage). target_type gains 'voucher_sale' (pre-minted disabled voucher(s)
+  -- enabled + sold only when the payment confirms).
+  ALTER TABLE pesepay_intents ADD COLUMN IF NOT EXISTS created_by UUID;
+  ALTER TABLE pesepay_intents ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
+  ALTER TABLE pesepay_intents DROP CONSTRAINT IF EXISTS pesepay_intents_target_type_check;
+  ALTER TABLE pesepay_intents ADD CONSTRAINT pesepay_intents_target_type_check
+    CHECK (target_type IN ('invoice', 'shift', 'subscription', 'starlink', 'voucher_sale'));
+
   -- Website Starlink checkout. One row per customer attempt, which makes the
   -- POST idempotent on idempotency_key and keeps the customer's own details
   -- (plan, account reference, contact) next to the invoice they triggered.

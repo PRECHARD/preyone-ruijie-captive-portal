@@ -35,7 +35,8 @@ import { syncSaleToLedgerAndStock } from '../db/accounting';
 import { canonicalPlanId, planNameFor, syncPlanModules } from '../plans/entitlements';
 import { sendPaymentFailedEmail, sendSubscriptionPaymentReceiptEmail } from '../services/notificationService';
 import { dispatchStarlinkPaymentReceipt } from '../services/starlinkPaymentNotices';
-import { queueSaleNoticeInTransaction } from '../services/ceoNoticeService';
+import { queueBulkSaleNoticeInTransaction, queueSaleNoticeInTransaction } from '../services/ceoNoticeService';
+import { findRuijieVoucherByCode, syncRuijieVoucher } from '../services/ruijieVoucherAdmin';
 import { computeBatchDigest, loadShelfDays, prepareVoucherSecurity } from '../services/voucherSecurity';
 import { reconcileStarlinkIntentsOnce } from '../services/starlinkPaymentReconcile';
 import { buildSubscriptionInvoicePdf } from '../services/subscriptionInvoicePdf';
@@ -1228,7 +1229,7 @@ paymentsRouter.get('/status', async (req: Request, res: Response) => {
 // Pesepay gateway: invoices, POS shifts and company subscriptions
 // ---------------------------------------------------------------------------
 
-const PESEPAY_TARGET_TYPES = ['invoice', 'shift', 'subscription'] as const;
+const PESEPAY_TARGET_TYPES = ['invoice', 'shift', 'subscription', 'voucher_sale'] as const;
 const SUBSCRIPTION_MODULES = ['pos', 'invoice', 'wifi'] as const;
 
 type PesepayTargetType = (typeof PESEPAY_TARGET_TYPES)[number];
@@ -1265,6 +1266,9 @@ interface PesepayIntentRow {
   subscription_module: string | null;
   plan_tier: string | null;
   status: string;
+  purpose?: string | null;
+  metadata?: Record<string, unknown> | null;
+  created_by?: string | null;
 }
 
 class HttpError extends Error {
@@ -1489,7 +1493,7 @@ paymentsRouter.post('/pesepay/initiate', requireAdminAuth, async (req: Request, 
   const targetId = asUuid(body.targetId || body.documentId);
   const shiftId = asUuid(body.shiftId);
 
-  if ((targetType === 'invoice' || targetType === 'shift') && !targetId) {
+  if ((targetType === 'invoice' || targetType === 'shift' || targetType === 'voucher_sale') && !targetId) {
     res.status(400).json({ error: 'targetId (document) is required for invoice and shift payments' });
     return;
   }
@@ -1519,7 +1523,7 @@ paymentsRouter.post('/pesepay/initiate', requireAdminAuth, async (req: Request, 
         res.status(404).json({ error: 'Subscription not found' });
         return;
       }
-    } else {
+    } else if (targetType === 'invoice' || targetType === 'shift') {
       const { rows: docRows } = await pool.query(
         `SELECT id, total, amount_paid, shift_id
            FROM pos_documents
@@ -1842,6 +1846,306 @@ paymentsRouter.post('/pesepay/cancel', async (req: Request, res: Response) => {
   }
 });
 
+// ── Admin voucher-sale payments ────────────────────────────────────────────
+// A voucher created/bulk-minted/renewed against a mobile-money rail is minted
+// DISABLED and only enabled + sold when this intent settles
+// (applyVoucherSalePayment), so the PIN can never be handed out before the
+// client has actually paid. The intent carries the contract: amount, rail,
+// payer phone (= voucher holder phone), seller (created_by) and the
+// fulfilment spec in metadata (renewal duration/reset-quota/tier swap).
+
+export type VoucherSaleRail = 'ecocash' | 'innbucks' | 'omari';
+
+export function voucherSaleMethodLabel(rail: string): string {
+  if (rail === 'omari') return "O'mari (Pesepay)";
+  if (rail === 'innbucks') return 'InnBucks (Pesepay)';
+  return 'EcoCash (Pesepay)';
+}
+
+export interface VoucherSaleIntentInput {
+  adminUser: { id: string; email?: string | null; fullName?: string | null; portalCompanyId?: string | null };
+  amount: number;
+  rail: VoucherSaleRail;
+  purpose: 'voucher_sale' | 'voucher_renewal';
+  targetVoucherId: string;
+  clientName: string;
+  clientPhone: string;
+  reasonForPayment: string;
+  packageTier?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export async function initiateVoucherSaleIntent(
+  input: VoucherSaleIntentInput
+): Promise<
+  | { ok: true; intentId: string; reference: string; statusToken: string; redirectUrl?: string | null; reused?: boolean }
+  | { ok: false; error: string }
+> {
+  const sessionCompanyId = input.adminUser.portalCompanyId ?? null;
+  const { rows: companyRows } = await pool.query(
+    sessionCompanyId
+      ? 'SELECT id FROM companies WHERE id = $1'
+      : 'SELECT id FROM companies ORDER BY created_at LIMIT 1',
+    sessionCompanyId ? [sessionCompanyId] : []
+  );
+  let tenantId = companyRows[0]?.id ?? null;
+  if (!tenantId) {
+    const { rows: fallbackRows } = await pool.query('SELECT id FROM companies ORDER BY created_at LIMIT 1');
+    tenantId = fallbackRows[0]?.id ?? null;
+  }
+  if (!tenantId) return { ok: false, error: 'No company is configured for online payments' };
+
+  // Double-submit guard: a live prompt for this voucher already exists — hand
+  // it back instead of pushing a second prompt to the client's phone.
+  const { rows: live } = await pool.query(
+    `SELECT id, reference, redirect_url FROM pesepay_intents
+      WHERE target_id = $1 AND purpose = $2 AND status = 'pending'
+        AND created_at > NOW() - interval '5 minutes'
+      ORDER BY created_at DESC LIMIT 1`,
+    [input.targetVoucherId, input.purpose]
+  );
+  if (live.length > 0) {
+    const row = live[0];
+    return {
+      ok: true,
+      intentId: row.id,
+      reference: row.reference,
+      statusToken: signPesepayStatusToken(row.id, row.reference),
+      redirectUrl: row.redirect_url ?? null,
+      reused: true,
+    };
+  }
+
+  const reference = `PREYONE-VCH-${uuidv4().substring(0, 8).toUpperCase()}-${Date.now()}`;
+  const intentId = uuidv4();
+  await pool.query(
+    `INSERT INTO pesepay_intents
+       (reference, tenant_id, amount, currency, payment_method, purpose, reason_for_payment,
+        target_type, target_id, plan_tier, client_name, client_phone, created_by, metadata, id)
+     VALUES ($1,$2,$3,'USD',$4,$5,$6,'voucher_sale',$7,$8,$9,$10,$11,$12,$13)`,
+    [
+      reference,
+      tenantId,
+      input.amount,
+      input.rail,
+      input.purpose,
+      input.reasonForPayment,
+      input.targetVoucherId,
+      input.packageTier ?? null,
+      input.clientName,
+      input.clientPhone,
+      input.adminUser.id,
+      JSON.stringify(input.metadata ?? {}),
+      intentId,
+    ]
+  );
+
+  const pesepayResponse = await initiatePesepayPayment({
+    amount: input.amount,
+    currencyCode: 'USD',
+    paymentMethod: input.rail,
+    reasonForPayment: input.reasonForPayment,
+    reference,
+    phone: input.clientPhone,
+    email: input.adminUser.email || undefined,
+    fullName: input.clientName,
+  });
+  if (!pesepayResponse.success) {
+    await pool.query(
+      `UPDATE pesepay_intents SET status = 'failed', failure_reason = $2, last_checked_at = NOW() WHERE id = $1`,
+      [intentId, pesepayResponse.error || 'The payment provider declined the request']
+    );
+    return { ok: false, error: pesepayResponse.error || 'Failed to start payment' };
+  }
+  await pool.query(
+    `UPDATE pesepay_intents SET provider_reference = $2, redirect_url = $3, poll_url = $4 WHERE id = $1`,
+    [intentId, pesepayResponse.referenceNumber || null, pesepayResponse.redirectUrl || null, pesepayResponse.pollUrl || null]
+  );
+  return {
+    ok: true,
+    intentId,
+    reference,
+    statusToken: signPesepayStatusToken(intentId, reference),
+    redirectUrl: pesepayResponse.redirectUrl ?? null,
+  };
+}
+
+/**
+ * Settle a confirmed voucher-sale intent: enable the pre-minted voucher(s)
+ * and book their sale(s), or apply the pending renewal. Idempotent — a
+ * replayed callback/poll finds the sale already booked for this intent
+ * reference and does nothing. Callers hold the intent row FOR UPDATE.
+ */
+export async function applyVoucherSalePayment(
+  client: any,
+  intent: PesepayIntentRow & { purpose?: string | null },
+  providerReference: string | null
+): Promise<Record<string, unknown>> {
+  if (!intent.target_id) {
+    throw new HttpError(400, 'No voucher recorded for this payment intent');
+  }
+  const meta = (intent.metadata ?? {}) as Record<string, unknown>;
+  const methodLabelText = voucherSaleMethodLabel(intent.payment_method);
+  const paymentRef = providerReference || intent.reference;
+
+  const { rows: vRows } = await client.query(`SELECT * FROM vouchers WHERE id = $1 FOR UPDATE`, [intent.target_id]);
+  const voucher = vRows[0];
+  if (!voucher) {
+    console.error(`[voucher-sale] intent ${intent.id} settled but voucher ${intent.target_id} is missing — manual follow-up needed`);
+    return { missing_voucher: true };
+  }
+  if (voucher.deleted_at) {
+    console.error(`[voucher-sale] intent ${intent.id} settled but voucher ${voucher.code} was archived before payment — manual refund may be needed`);
+    return { archived: true };
+  }
+  if (voucher.voided_at) {
+    console.error(`[voucher-sale] intent ${intent.id} settled but voucher ${voucher.code} is voided — manual refund may be needed`);
+    return { voided: true };
+  }
+
+  let sellerName = 'Admin';
+  if (intent.created_by) {
+    const { rows: sellerRows } = await client.query(`SELECT full_name FROM admin_users WHERE id = $1`, [intent.created_by]);
+    sellerName = sellerRows[0]?.full_name || sellerName;
+  }
+
+  if (intent.purpose === 'voucher_renewal') {
+    const { rows: existing } = await client.query(
+      `SELECT id FROM sales WHERE voucher_id = $1 AND sale_type = 'renewal' AND payment_reference = $2 LIMIT 1`,
+      [voucher.id, paymentRef]
+    );
+    if (existing.length > 0) return { already_applied: true, sale_id: existing[0].id };
+
+    const requestedTier = typeof meta.requestedTier === 'string' && meta.requestedTier ? meta.requestedTier : null;
+    let pkg: any = null;
+    if (requestedTier) {
+      const { rows: pkgRows } = await client.query(
+        `SELECT tier_name, duration_min, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, max_devices
+           FROM packages WHERE tier_name = $1 AND deleted_at IS NULL`,
+        [requestedTier]
+      );
+      pkg = pkgRows[0] ?? null;
+      if (!pkg) throw new HttpError(400, `Renewal package ${requestedTier} no longer exists`);
+    }
+    const durationMin = Number(meta.durationMin) || pkg?.duration_min || voucher.duration_min || 60;
+    const resetDataQuota = meta.resetDataQuota !== false;
+    if (meta.priceAmount != null && Math.abs(Number(intent.amount) - Number(meta.priceAmount)) > 0.01) {
+      throw new HttpError(400, 'Renewal amount mismatch');
+    }
+
+    // Mirror the cash renew path: reset/sync the Ruijie copy inside the same
+    // transaction — a Ruijie rejection rolls the settlement back so the poll
+    // can retry it once the cloud recovers.
+    const remote = await findRuijieVoucherByCode(voucher.code);
+    if (remote) {
+      const patch: any = { resetUsage: true, disabled: false };
+      if (pkg) {
+        const profile = await findRuijieProfile(pkg.tier_name);
+        if (profile) {
+          patch.userGroupId = profile.ruijie_user_group_id;
+          patch.profileId = profile.ruijie_profile_uuid;
+          patch.timePeriodMin = profile.time_period_min ?? durationMin;
+          patch.quotaMb = profile.quota_mb ?? (pkg.data_limit_gb != null ? Math.round(Number(pkg.data_limit_gb) * 1024) : 0);
+          patch.maxClients = profile.no_of_device ?? pkg.max_devices ?? undefined;
+          if (profile.rate_limit_kbps != null) {
+            patch.downloadRateLimit = profile.rate_limit_kbps;
+            patch.uploadRateLimit = profile.rate_limit_kbps;
+          }
+        }
+      }
+      await syncRuijieVoucher(remote, patch);
+    }
+
+    const { rows: updated } = await client.query(
+      `UPDATE vouchers
+          SET expires_at     = GREATEST(NOW(), COALESCE(expires_at, NOW())) + ($1::text || ' minutes')::interval,
+              used_count     = 0,
+              activated_at   = NOW(),
+              is_disabled    = FALSE,
+              data_consumed_mb = CASE WHEN $2::boolean THEN 0 ELSE data_consumed_mb END,
+              package_tier   = COALESCE($3::text, package_tier),
+              duration_min   = $1::int,
+              data_limit_gb  = CASE WHEN $3::text IS NULL THEN data_limit_gb ELSE $4::numeric END,
+              is_uncapped    = CASE WHEN $3::text IS NULL THEN is_uncapped ELSE $5::boolean END,
+              bandwidth_mbps_up   = COALESCE($6::int, bandwidth_mbps_up),
+              bandwidth_mbps_down = COALESCE($7::int, bandwidth_mbps_down),
+              max_devices    = CASE WHEN $3::text IS NULL THEN max_devices ELSE $8::int END
+        WHERE id = $9
+        RETURNING id, expires_at`,
+      [
+        durationMin,
+        resetDataQuota,
+        requestedTier,
+        pkg?.data_limit_gb ?? null,
+        pkg?.is_uncapped ?? null,
+        pkg?.bandwidth_mbps_up ?? null,
+        pkg?.bandwidth_mbps_down ?? null,
+        pkg?.max_devices ?? null,
+        voucher.id,
+      ]
+    );
+
+    const { rows: saleRows } = await client.query(
+      `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference, sale_type)
+       VALUES ($1, $2, $3, $4, $5, 'USD', $6, $7, 'renewal') RETURNING id`,
+      [voucher.id, voucher.code, intent.created_by, sellerName, Number(intent.amount), methodLabelText, paymentRef]
+    );
+    if (saleRows[0]?.id) {
+      await queueSaleNoticeInTransaction(client, String(saleRows[0].id));
+    }
+    return { renewed: true, voucher_id: voucher.id, sale_id: saleRows[0]?.id ?? null, expires_at: updated[0]?.expires_at ?? null };
+  }
+
+  // voucher_sale (single or bulk batch): enable the pre-minted voucher(s)
+  // booked against this intent and record their sales.
+  const targets: any[] = voucher.batch_id
+    ? (await client.query(`SELECT * FROM vouchers WHERE batch_id = $1 AND voided_at IS NULL FOR UPDATE`, [voucher.batch_id])).rows
+    : [voucher];
+  const live = targets.filter((t: any) => !t.deleted_at);
+  const { rows: existingSales } = live.length > 0
+    ? await client.query(
+        `SELECT voucher_id FROM sales WHERE voucher_id = ANY($1::uuid[]) AND payment_reference = $2`,
+        [live.map((t: any) => t.id), paymentRef]
+      )
+    : { rows: [] as any[] };
+  if (live.length > 0 && existingSales.length === live.length) {
+    return { already_applied: true, enabled: 0 };
+  }
+  const fresh = live.filter((t: any) => !existingSales.some((s: any) => s.voucher_id === t.id));
+  const expected = fresh.reduce((sum: number, t: any) => sum + (Number(t.price_amount) || 0), 0);
+  if (fresh.length > 0 && Math.abs(Number(intent.amount) - expected) > 0.01) {
+    throw new HttpError(400, `Voucher sale amount mismatch: expected $${expected.toFixed(2)}, intent $${Number(intent.amount).toFixed(2)}`);
+  }
+
+  const saleIds: string[] = [];
+  for (const t of fresh) {
+    await client.query(`UPDATE vouchers SET is_disabled = FALSE WHERE id = $1`, [t.id]);
+    const { rows: saleRows } = await client.query(
+      `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [t.id, t.code, intent.created_by, sellerName, Number(t.price_amount) || 0, intent.currency || 'USD', methodLabelText, paymentRef]
+    );
+    if (saleRows[0]?.id) saleIds.push(String(saleRows[0].id));
+  }
+
+  if (voucher.batch_id && saleIds.length > 0) {
+    await queueBulkSaleNoticeInTransaction(client, {
+      batchId: voucher.batch_id,
+      saleIds,
+      unitAmount: Number(fresh[0].price_amount) || 0,
+      totalAmount: Number(intent.amount),
+      packageTier: voucher.package_tier,
+      paymentMethod: methodLabelText,
+      soldBy: sellerName,
+    });
+  } else {
+    for (const id of saleIds) {
+      await queueSaleNoticeInTransaction(client, id);
+    }
+  }
+  return { enabled: saleIds.length, sale_ids: saleIds };
+}
+
 /**
  * Apply a confirmed payment intent exactly once.
  *
@@ -1874,6 +2178,8 @@ async function settleIntentRow(
     )) as unknown as Record<string, unknown>;
   } else if (intent.target_type === 'subscription') {
     appliedResult = await applySubscriptionPayment(client, intent);
+  } else if (intent.target_type === 'voucher_sale') {
+    appliedResult = await applyVoucherSalePayment(client, intent, providerReference || intent.reference);
   } else if (intent.target_id) {
     appliedResult = await applyDocumentPayment(client, intent, providerReference || intent.reference);
   }
@@ -1971,7 +2277,8 @@ export async function reconcilePesepayIntentById(intentId: string): Promise<{
       await client.query('BEGIN');
       const locked = await client.query(
         `SELECT id, reference, tenant_id, amount, currency, payment_method, purpose,
-                target_type, target_id, shift_id, subscription_module, plan_tier, status
+                target_type, target_id, shift_id, subscription_module, plan_tier, status,
+                metadata, created_by
            FROM pesepay_intents WHERE id = $1 FOR UPDATE`,
         [intent.id]
       );
@@ -2096,7 +2403,7 @@ paymentsRouter.post('/pesepay/callback', async (req: Request, res: Response) => 
       await client.query('BEGIN');
 
       const { rows } = await client.query(
-        `SELECT id, reference, tenant_id, amount, currency, payment_method, target_type,
+        `SELECT id, reference, tenant_id, amount, currency, payment_method, purpose, metadata, created_by, target_type,
                 target_id, shift_id, subscription_module, plan_tier, status
            FROM pesepay_intents
           WHERE reference = ANY($1::text[]) OR provider_reference = ANY($1::text[])
