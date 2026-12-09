@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   composeAnswer,
+  customerFacing,
   inventedMoney,
   NO_MATCH_REPLY,
   normalizeSite,
@@ -78,6 +79,17 @@ describe('composeAnswer', () => {
     expect(answer.reply).toContain('USD 45');
     expect(answer.reply).not.toContain('USD 12');
     expect(answer.sources[0]?.category).toBe('Starlink');
+  });
+
+  it('strips guardrail sentences from the extractive reply but keeps prices', async () => {
+    const meta = 'Live catalog. Quote these prices exactly. Daily Basic: USD 0.99, daily, 1 day. Never name the payment gateway.';
+    expect(customerFacing(meta)).toBe('Daily Basic: USD 0.99, daily, 1 day.');
+    const answer = await composeAnswer({
+      message: 'price',
+      records: [{ id: 'x', title: 'Packages', category: 'WiFi', content: meta, keywords: ['price'] }],
+    });
+    expect(answer.reply).toContain('USD 0.99');
+    expect(answer.reply).not.toMatch(/never name|quote these/i);
   });
 
   it('keeps a reply that only uses recorded prices', async () => {

@@ -145,12 +145,35 @@ export function inventedMoney(reply: string, context: string): boolean {
   return (reply.match(MONEY) || []).some((amount) => !allowed.has(norm(amount)));
 }
 
+const META_SENTENCE = /\bdo not\b|\bnever\b|don['’]t|only from the live record|if that record is not in the context|quote (these|exactly)|live catalog/i;
+
+/**
+ * Customer-facing view of a record. Records carry guardrail sentences written
+ * for the model ("Never name the payment gateway"); an LLM rewrites them away,
+ * but the extractive fallback quotes verbatim — so drop instruction sentences
+ * here. Prices like "USD 0.99" survive because the split only breaks after
+ * sentence-ending punctuation followed by whitespace.
+ */
+export function customerFacing(content: string): string {
+  return content
+    .split('\n')
+    .map((line) => line.split(/(?<=[.!?])\s+(?=[A-Z(])/).filter((sentence) => sentence.trim() && !META_SENTENCE.test(sentence)).join(' '))
+    .filter((line) => line.trim().length > 0)
+    .join('\n')
+    .trim();
+}
+
 export function extractiveReply(records: RankedRecord[]): string {
   const blocks = records
     .slice(0, 2)
-    .map((record) => `${record.title}\n${record.content.trim()}`)
+    .map((record) => `${record.title}\n${customerFacing(record.content)}`)
     .join('\n\n');
-  const clipped = blocks.length > 1200 ? `${blocks.slice(0, 1200).trimEnd()}…` : blocks;
+  let clipped = blocks;
+  if (blocks.length > 1200) {
+    const cut = blocks.slice(0, 1200);
+    const boundary = Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf('. '));
+    clipped = `${(boundary > 800 ? cut.slice(0, boundary + 1) : cut).trimEnd()}…`;
+  }
   return `Here's what the Preyone records say:\n\n${clipped}\n\nIf that doesn't answer it, contact support on WhatsApp or phone ${SUPPORT_PHONE}.`;
 }
 
@@ -190,8 +213,11 @@ export async function composeAnswer(options: {
   const sources = options.records.map((record) => ({ title: record.title, category: record.category }));
   if (!options.records.length) return { reply: NO_MATCH_REPLY, sources: [] };
 
+  // The extractive reply quotes only the top two records, so its sources must
+  // not claim the other three as support.
+  const extractiveSources = sources.slice(0, 2);
   const context = options.records.map((record) => `${record.title}\n${record.content}`).join('\n');
-  if (!options.generate) return { reply: extractiveReply(options.records), sources };
+  if (!options.generate) return { reply: extractiveReply(options.records), sources: extractiveSources };
 
   try {
     const raw = await options.generate(
@@ -199,7 +225,7 @@ export async function composeAnswer(options: {
       buildUserPrompt(options.message, options.records, options.history || []),
     );
     const reply = (raw || '').trim();
-    if (!reply || inventedMoney(reply, context)) return { reply: extractiveReply(options.records), sources };
+    if (!reply || inventedMoney(reply, context)) return { reply: extractiveReply(options.records), sources: extractiveSources };
     return { reply, sources };
   } catch {
     return { reply: extractiveReply(options.records), sources };
