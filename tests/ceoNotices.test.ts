@@ -9,6 +9,7 @@ import {
   DEFAULT_CEO_SALE_THRESHOLD,
   normalizeCeoSaleThreshold,
   parseCeoRecipients,
+  requiresCeoNotice,
 } from '../src/services/ceoNoticeService';
 
 const soldAt = '2026-12-09T08:15:00.000Z';
@@ -145,6 +146,18 @@ describe('CEO notice helpers', () => {
     expect(isOnlinePaymentMethod('Cash')).toBe(false);
     expect(isOnlinePaymentMethod('cash (POS)')).toBe(false);
     expect(isOnlinePaymentMethod('')).toBe(false);
+  });
+
+  it('emails every online payment even below the cash threshold', () => {
+    // wifi.preyone.com sells $1.00 and $1.99 packages online; the amount rule
+    // must not suppress those purchases.
+    expect(requiresCeoNotice(1.0, 'EcoCash', 4.99)).toBe(true);
+    expect(requiresCeoNotice(1.99, 'InnBucks', 4.99)).toBe(true);
+    expect(requiresCeoNotice(0.99, 'Omari', 4.99)).toBe(true);
+    expect(requiresCeoNotice(1.0, 'Cash', 4.99)).toBe(false);
+    expect(requiresCeoNotice(4.99, 'Cash', 4.99)).toBe(true);
+    expect(requiresCeoNotice(9.99, 'Cash', 4.99)).toBe(true);
+    expect(requiresCeoNotice(9.99, null, 4.99)).toBe(true);
   });
 
   it('normalizes the threshold and defaults safely', () => {

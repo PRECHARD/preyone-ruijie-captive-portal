@@ -129,6 +129,37 @@ export function isSmtpConfigured(): boolean {
   );
 }
 
+/**
+ * A completed sale needs a CEO email when it was paid online (any amount) or
+ * when it meets the cash/staff threshold. The public WiFi store sells $1 and
+ * $1.99 packages, so an amount-only threshold would silently skip those online
+ * purchases. Keep this helper in sync with the SQL predicate used by the
+ * match-up overview and ledger queries.
+ */
+export function requiresCeoNotice(
+  amount: unknown,
+  paymentMethod: string | null | undefined,
+  threshold: number
+): boolean {
+  if (isOnlinePaymentMethod(paymentMethod)) return true;
+  const value = Number(amount);
+  return Number.isFinite(value) && value >= threshold;
+}
+
+/**
+ * SQL twin of `isOnlinePaymentMethod` for aggregate queries. Cash methods
+ * (including "Cash (POS)") are the only ones excluded; every other recorded
+ * method is an online payment.
+ */
+function onlinePaymentSql(alias = 's'): string {
+  return `(COALESCE(${alias}.payment_method, '') <> '' AND ${alias}.payment_method !~* '^cash([^a-z0-9_]|$)')`;
+}
+
+/** SQL twin of `requiresCeoNotice`: online payment OR amount at/above threshold. */
+function requiredNoticeSql(thresholdParam: string, alias = 's'): string {
+  return `(${onlinePaymentSql(alias)} OR ${alias}.amount >= ${thresholdParam}::numeric)`;
+}
+
 export interface RecipientResolution {
   recipients: string[];
   source: 'setting' | 'ceo-account' | 'env' | 'fallback';
@@ -240,6 +271,7 @@ interface SaleRowForNotice {
   voucher_code: string;
   amount: number;
   currency: string;
+  payment_method: string | null;
   sold_at: Date | string;
 }
 
@@ -248,7 +280,7 @@ async function readSaleForNotice(
   saleId: string
 ): Promise<SaleRowForNotice | null> {
   const { rows } = await client.query(
-    `SELECT id, voucher_code, amount::float AS amount, currency, sold_at
+    `SELECT id, voucher_code, amount::float AS amount, currency, payment_method, sold_at
        FROM sales WHERE id = $1`,
     [saleId]
   );
@@ -261,7 +293,7 @@ async function insertSaleNotice(
   settings: CeoNoticeSettings
 ): Promise<string | null> {
   if (!settings.saleAlerts) return null;
-  if (Number(sale.amount) < settings.threshold) return null;
+  if (!requiresCeoNotice(sale.amount, sale.payment_method, settings.threshold)) return null;
   const soldAt = sale.sold_at instanceof Date ? sale.sold_at : new Date(sale.sold_at);
   if (settings.startAt && soldAt.getTime() < settings.startAt.getTime()) return null;
 
@@ -371,7 +403,10 @@ export async function queueBulkSaleNoticeInTransaction(
   try {
     await client.query('SAVEPOINT ceo_bulk_notice_queue');
     const current = settings ?? (await loadCeoNoticeSettings());
-    if (!current.saleAlerts || Number(input.totalAmount) < current.threshold) {
+    if (
+      !current.saleAlerts ||
+      !requiresCeoNotice(input.totalAmount, input.paymentMethod, current.threshold)
+    ) {
       await client.query('RELEASE SAVEPOINT ceo_bulk_notice_queue');
       return null;
     }
@@ -860,12 +895,12 @@ export async function getCeoLedger(query: CeoLedgerQuery): Promise<{
   else if (status === 'failed') where.push(`n.status = 'failed'`);
   else if (status === 'missing') {
     params.push(settings.threshold);
-    where.push(`ns.notice_id IS NULL`, `s.amount >= $${params.length}::numeric`);
+    where.push(`ns.notice_id IS NULL`, requiredNoticeSql(`$${params.length}`));
     params.push(startAt);
     where.push(`s.sold_at >= $${params.length}::timestamptz`);
   } else if (status === 'below') {
     params.push(settings.threshold);
-    where.push(`s.amount < $${params.length}::numeric`);
+    where.push(`NOT ${onlinePaymentSql()}`, `s.amount < $${params.length}::numeric`);
   }
 
   const search = String(query.q || '').trim();
@@ -930,7 +965,7 @@ export async function getCeoLedger(query: CeoLedgerQuery): Promise<{
         holder_name: row.holder_name ? String(row.holder_name) : null,
         holder_phone: row.holder_phone ? String(row.holder_phone) : null,
         online: isOnlinePaymentMethod(row.payment_method),
-        required: Number(row.amount) >= settings.threshold,
+        required: requiresCeoNotice(row.amount, row.payment_method, settings.threshold),
         pre_launch: soldDate.getTime() < startAt.getTime(),
         notice_id: row.notice_id ? String(row.notice_id) : null,
         notice_status: row.notice_status ? String(row.notice_status) : null,
@@ -976,23 +1011,24 @@ export interface CeoOverview {
 export async function getCeoOverview(from: Date, to: Date): Promise<CeoOverview> {
   const settings = await loadCeoNoticeSettings();
   const startAt = settings.startAt ?? new Date(0);
+  const required = requiredNoticeSql('$3');
   const { rows } = await pool.query(
     `SELECT
        COUNT(*)::int AS total_count,
        COALESCE(SUM(s.amount), 0)::float AS total_amount,
-       COUNT(*) FILTER (WHERE s.amount >= $3::numeric)::int AS qualifying_count,
-       COALESCE(SUM(s.amount) FILTER (WHERE s.amount >= $3::numeric), 0)::float AS qualifying_amount,
-       COUNT(*) FILTER (WHERE s.amount < $3::numeric)::int AS below_count,
-       COALESCE(SUM(s.amount) FILTER (WHERE s.amount < $3::numeric), 0)::float AS below_amount,
-       COUNT(*) FILTER (WHERE s.amount >= $3::numeric AND ns.notice_id IS NOT NULL)::int AS covered_count,
-       COALESCE(SUM(s.amount) FILTER (WHERE s.amount >= $3::numeric AND ns.notice_id IS NOT NULL), 0)::float AS covered_amount,
-       COUNT(*) FILTER (WHERE s.amount >= $3::numeric AND n.status = 'sent')::int AS sent_count,
-       COALESCE(SUM(s.amount) FILTER (WHERE s.amount >= $3::numeric AND n.status = 'sent'), 0)::float AS sent_amount,
-       COUNT(*) FILTER (WHERE s.amount >= $3::numeric AND n.status IN ('pending', 'sending'))::int AS pending_count,
-       COUNT(*) FILTER (WHERE s.amount >= $3::numeric AND n.status = 'failed')::int AS failed_count,
-       COUNT(*) FILTER (WHERE s.amount >= $3::numeric AND ns.notice_id IS NULL AND s.sold_at >= $4::timestamptz)::int AS missing_count,
-       COALESCE(SUM(s.amount) FILTER (WHERE s.amount >= $3::numeric AND ns.notice_id IS NULL AND s.sold_at >= $4::timestamptz), 0)::float AS missing_amount,
-       COUNT(*) FILTER (WHERE s.amount >= $3::numeric AND ns.notice_id IS NULL AND s.sold_at < $4::timestamptz)::int AS prelaunch_count
+       COUNT(*) FILTER (WHERE ${required})::int AS qualifying_count,
+       COALESCE(SUM(s.amount) FILTER (WHERE ${required}), 0)::float AS qualifying_amount,
+       COUNT(*) FILTER (WHERE NOT ${required})::int AS below_count,
+       COALESCE(SUM(s.amount) FILTER (WHERE NOT ${required}), 0)::float AS below_amount,
+       COUNT(*) FILTER (WHERE ${required} AND ns.notice_id IS NOT NULL)::int AS covered_count,
+       COALESCE(SUM(s.amount) FILTER (WHERE ${required} AND ns.notice_id IS NOT NULL), 0)::float AS covered_amount,
+       COUNT(*) FILTER (WHERE ${required} AND n.status = 'sent')::int AS sent_count,
+       COALESCE(SUM(s.amount) FILTER (WHERE ${required} AND n.status = 'sent'), 0)::float AS sent_amount,
+       COUNT(*) FILTER (WHERE ${required} AND n.status IN ('pending', 'sending'))::int AS pending_count,
+       COUNT(*) FILTER (WHERE ${required} AND n.status = 'failed')::int AS failed_count,
+       COUNT(*) FILTER (WHERE ${required} AND ns.notice_id IS NULL AND s.sold_at >= $4::timestamptz)::int AS missing_count,
+       COALESCE(SUM(s.amount) FILTER (WHERE ${required} AND ns.notice_id IS NULL AND s.sold_at >= $4::timestamptz), 0)::float AS missing_amount,
+       COUNT(*) FILTER (WHERE ${required} AND ns.notice_id IS NULL AND s.sold_at < $4::timestamptz)::int AS prelaunch_count
      FROM sales s
      LEFT JOIN ceo_notice_sales ns ON ns.sale_id = s.id
      LEFT JOIN ceo_notices n ON n.id = ns.notice_id

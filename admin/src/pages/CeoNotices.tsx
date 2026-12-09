@@ -401,7 +401,7 @@ export default function CeoNotices() {
                 <div className="glass-stat glass-stat--green">
                   <span className="glass-stat__label">Qualifying Sales</span>
                   <span className="glass-stat__value glass-stat__value--green">{overview.qualifying_count}</span>
-                  <span className="glass-stat__meta">{money(overview.qualifying_amount)} · ≥ {money(overview.threshold)}</span>
+                  <span className="glass-stat__meta">{money(overview.qualifying_amount)} · online any amount + ≥ {money(overview.threshold)}</span>
                 </div>
                 <div className="glass-stat">
                   <span className="glass-stat__label">Emails Sent</span>
@@ -429,9 +429,9 @@ export default function CeoNotices() {
                   <span className="glass-stat__meta">{overview.total_count} sale(s) in range</span>
                 </div>
                 <div className="glass-stat">
-                  <span className="glass-stat__label">Below Threshold</span>
+                  <span className="glass-stat__label">Not Emailed</span>
                   <span className="glass-stat__value">{overview.below_count}</span>
-                  <span className="glass-stat__meta">{money(overview.below_amount)} not emailed by design</span>
+                  <span className="glass-stat__meta">{money(overview.below_amount)} cash below threshold</span>
                 </div>
                 <div className="glass-stat">
                   <span className="glass-stat__label">Pre-launch</span>
@@ -477,7 +477,7 @@ export default function CeoNotices() {
                   <option value="pending">Pending</option>
                   <option value="failed">Failed</option>
                   <option value="missing">Missing</option>
-                  <option value="below">Below threshold</option>
+                  <option value="below">Cash below threshold</option>
                 </select>
               </div>
             </div>
@@ -673,14 +673,14 @@ export default function CeoNotices() {
             <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
               <label style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 13 }}>
                 <input type="checkbox" checked={draftSaleAlerts} onChange={(e) => setDraftSaleAlerts(e.target.checked)} />
-                Email every qualifying sale
+                Email every sale — online any amount, cash ≥ threshold
               </label>
               <label style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 13 }}>
                 <input type="checkbox" checked={draftDepletionAlerts} onChange={(e) => setDraftDepletionAlerts(e.target.checked)} />
                 Email 80% / 95% depletion alerts
               </label>
               <label style={{ fontSize: 13 }}>
-                Minimum sale amount (USD)
+                Minimum cash/staff sale amount (USD)
                 <input
                   type="number"
                   min="0"
@@ -689,7 +689,7 @@ export default function CeoNotices() {
                   onChange={(e) => setDraftThreshold(e.target.value)}
                   style={{ ...inputStyle, marginTop: 6 }}
                 />
-                <span className="muted" style={{ fontSize: 11 }}>Default 4.99 includes the Weekly Standard package.</span>
+                <span className="muted" style={{ fontSize: 11 }}>Online payments are always emailed. Default 4.99 includes the Weekly Standard package.</span>
               </label>
             </div>
           </div>
