@@ -75,6 +75,29 @@ export interface ConsumptionRow {
 }
 
 /**
+ * Fleet-wide data totals for the roster — the single source of truth behind
+ * both the Consumption tab telemetry tile and the WiFi Dashboard live quota,
+ * so the two screens can never disagree. Mirrored by
+ * `summarizeConsumptionTelemetry` in the admin SPA (fallback for older
+ * responses that predate this field).
+ */
+export interface ConsumptionTelemetry {
+  /** false when no row carries known live usage (roster offline/degraded). */
+  known: boolean;
+  knownCount: number;
+  /** Capped + unlimited bytes consumed across every device/voucher, in MB. */
+  totalUsedMB: number;
+  cappedUsedMB: number;
+  unlimitedUsedMB: number;
+  /** Sum of quotas over capped bundles only (unlimited bundles have none). */
+  cappedAllocatedMB: number;
+  remainingMB: number | null;
+  /** cappedUsed / cappedAllocated as a percentage (1dp); null without capped quotas. */
+  overallPct: number | null;
+  onlineDevices: number;
+}
+
+/**
  * Join a Ruijie roster with local holder details and alert history.
  * Extracted from the handler so the live path and the degraded path share the
  * same shapes; `alertsSent` keys are always present.
@@ -261,6 +284,48 @@ export function sortConsumptionRows<T extends {
   });
 }
 
+/**
+ * Pure: fleet-wide telemetry totals over consumption rows. Rows with unknown
+ * live usage (`usageKnown === false`, the degraded local-only path) are
+ * excluded rather than counted as zero, so a roster outage reads "unknown"
+ * instead of a fake 0 MB. Unlimited bundles (no positive quota) only ever
+ * add to the used side.
+ */
+export function summarizeConsumptionTelemetry(
+  rows: Array<Pick<ConsumptionRow, 'usedMB' | 'totalMB' | 'usageKnown' | 'activeDevices' | 'onlineNow'>>
+): ConsumptionTelemetry {
+  let knownCount = 0;
+  let cappedUsedMB = 0;
+  let cappedAllocatedMB = 0;
+  let unlimitedUsedMB = 0;
+  let onlineDevices = 0;
+  for (const r of rows) {
+    if (r.usageKnown === false) continue;
+    knownCount += 1;
+    const used = Number(r.usedMB) || 0;
+    if (r.totalMB == null || !(Number(r.totalMB) > 0)) {
+      unlimitedUsedMB += used;
+    } else {
+      cappedUsedMB += used;
+      cappedAllocatedMB += Number(r.totalMB);
+    }
+    onlineDevices += r.activeDevices ?? (r.onlineNow ? 1 : 0);
+  }
+  return {
+    known: knownCount > 0,
+    knownCount,
+    totalUsedMB: cappedUsedMB + unlimitedUsedMB,
+    cappedUsedMB,
+    unlimitedUsedMB,
+    cappedAllocatedMB,
+    remainingMB: cappedAllocatedMB > 0 ? Math.max(cappedAllocatedMB - cappedUsedMB, 0) : null,
+    overallPct: cappedAllocatedMB > 0
+      ? Math.round((cappedUsedMB / cappedAllocatedMB) * 1000) / 10
+      : null,
+    onlineDevices,
+  };
+}
+
 voucherAnalyticsRouter.get('/', async (_req: Request, res: Response) => {
   const live = isRuijieCloudConfigured();
   // Configured alert thresholds drive the low/critical taxonomy as well as the
@@ -353,6 +418,9 @@ voucherAnalyticsRouter.get('/', async (_req: Request, res: Response) => {
   const summary = {
     total: rows.length,
     ok: 0, low: 0, critical: 0, exhausted: 0, unlimited: 0, idle: 0, disabled: 0, expired: 0,
+    // Fleet-wide totals (all devices) — read by both the Consumption tab and
+    // the WiFi Dashboard live-quota tile so they always match.
+    telemetry: summarizeConsumptionTelemetry(rows),
   };
   for (const row of rows) summary[row.status] += 1;
 

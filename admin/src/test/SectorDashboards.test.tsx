@@ -133,6 +133,77 @@ describe('Sector dashboards render against live CEO payloads', () => {
     expect(screen.queryByText(/of \$500 · default/)).not.toBeInTheDocument();
   });
 
+  // Hero tiles + quota are fully dynamic: AP/gateway/auth from the wifi
+  // aggregate, data quota from /voucher-analytics telemetry (the same
+  // totals the Consumption tab shows) — never the old hardcoded constants.
+  it('WifiDashboard — hero tiles are live and Data Quota matches consumption telemetry', async () => {
+    const wifiPayload = {
+      ...(liveWifi as any),
+      aps: { total: 4, online: 3, offline: 1, clients: 9, gateways: { total: 2, online: 1, byModel: [] } },
+      apsList: [],
+      vouchers: { ...(liveWifi as any).vouchers, authAccepts: 30, authRejects: 10, authSuccessRate: 75 },
+    };
+    const analyticsPayload = {
+      generatedAt: new Date().toISOString(),
+      live: true,
+      thresholds: { warn: 80, critical: 95 },
+      summary: { total: 5, ok: 1, low: 1, critical: 1, exhausted: 1, unlimited: 1, idle: 0, disabled: 0, expired: 0 },
+      rows: [
+        { code: 'drained1', packageName: 'p', usedMB: 1000, totalMB: 1000, pct: 100, status: 'exhausted', onlineNow: false, activeDevices: 0, alertsSent: { t80: 0, t95: 0 }, lastAlertAt: null },
+        { code: 'crit95x', packageName: 'p', usedMB: 960, totalMB: 1000, pct: 96, status: 'critical', onlineNow: false, activeDevices: 0, alertsSent: { t80: 1, t95: 1 }, lastAlertAt: null },
+        { code: 'low80x', packageName: 'p', usedMB: 850, totalMB: 1000, pct: 85, status: 'low', onlineNow: false, activeDevices: 0, alertsSent: { t80: 1, t95: 0 }, lastAlertAt: null },
+        { code: 'okfine', packageName: 'p', usedMB: 100, totalMB: 1000, pct: 10, status: 'ok', onlineNow: false, activeDevices: 0, alertsSent: { t80: 0, t95: 0 }, lastAlertAt: null },
+        { code: 'unl1', packageName: 'p', usedMB: 2048, totalMB: null, pct: null, status: 'unlimited', onlineNow: false, activeDevices: 0, alertsSent: { t80: 0, t95: 0 }, lastAlertAt: null },
+      ],
+    };
+    (api.get as any).mockImplementation((path: string) => {
+      if (path === '/voucher-analytics') return Promise.resolve(analyticsPayload);
+      if (path === '/dashboard/wifi') return Promise.resolve(wifiPayload);
+      if (path === '/revenue-target') return Promise.resolve({ target: 0, achieved: 0, configured: false });
+      return Promise.resolve(liveWifi as any);
+    });
+
+    const { container } = render(<WifiDashboard />);
+    expect(await screen.findByText('Live Data Telemetry')).toBeInTheDocument();
+
+    const heroValues = Array.from(container.querySelectorAll('.un-stat-value')).map((el) => el.textContent);
+    expect(heroValues[0]).toBe('75%'); // AP uptime 3/4, not hardcoded 99%
+    expect(heroValues[1]).toBe('50%'); // gateway health 1/2, not hardcoded 100%
+    expect(heroValues[4]).toBe('75%'); // auth success 30/(30+10), not hardcoded 95%
+    expect(heroValues[6]).toBe('4.8 GB'); // Data Quota = consumption total used, not 100.0 GB
+    expect(container.textContent).not.toContain('100.0 GB');
+
+    const panel = container.querySelector('.un-telemetry-panel');
+    expect(panel).toBeTruthy();
+    expect(panel!.textContent).toContain('72.8%'); // overall capped burn from the same rows
+    expect(panel!.textContent).toContain('3.9 GB'); // allocated capped
+    expect(panel!.textContent).toContain('1.1 GB'); // remaining capped
+    expect(api.get).toHaveBeenCalledWith('/voucher-analytics');
+  });
+
+  it('WifiDashboard — quota reads unavailable (not a fake figure) when the roster is offline', async () => {
+    (api.get as any).mockImplementation((path: string) => {
+      if (path === '/voucher-analytics') {
+        return Promise.resolve({
+          generatedAt: new Date().toISOString(),
+          live: false,
+          summary: { total: 0, ok: 0, low: 0, critical: 0, exhausted: 0, unlimited: 0, idle: 0, disabled: 0, expired: 0 },
+          rows: [],
+        });
+      }
+      if (path === '/revenue-target') return Promise.resolve({ target: 0, achieved: 0, configured: false });
+      return Promise.resolve(liveWifi as any);
+    });
+
+    const { container } = render(<WifiDashboard />);
+    expect(await screen.findByText('Live Data Telemetry')).toBeInTheDocument();
+    expect(screen.getByText(/Live usage unavailable/)).toBeInTheDocument();
+
+    const heroValues = Array.from(container.querySelectorAll('.un-stat-value')).map((el) => el.textContent);
+    expect(heroValues[0]).toBe('—'); // no APs registered → no invented 99%
+    expect(heroValues[6]).toBe('—'); // roster offline → no invented quota
+  });
+
   it('PosDashboard — live POS aggregate', async () => {
     (posApi.get as any).mockResolvedValue(livePos as any);
     render(<PosDashboard />);

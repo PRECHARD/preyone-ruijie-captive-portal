@@ -53,6 +53,7 @@ describe('GET /api/admin/dashboard/wifi (UltraNet sector aggregate)', () => {
       vouchers: {
         activeSessions: 0, activeVouchers: 0, redeemedToday: 0, createdToday: 0,
         pendingApprovals: 0, connectionsToday: 0, signupsToday: 0, authSuccessRate: 0,
+        authAccepts: 0, authRejects: 0,
       },
       connectionLog: [],
       voucherUsage: [],
@@ -78,7 +79,7 @@ describe('GET /api/admin/dashboard/wifi (UltraNet sector aggregate)', () => {
     expect(allSql).not.toMatch(/transit_|pos_/);
   });
 
-  it('computes a redemption success rate from the daily counters', async () => {
+  it('computes auth success from today’s real RADIUS accept/reject counts', async () => {
     const apRows = [{ id: 'a1', name: 'RP1', model: 'EG105G-P', status: 'online', clients_count: 3 }];
     let i = 0;
     (pool.query as any).mockImplementation(async () => {
@@ -86,14 +87,18 @@ describe('GET /api/admin/dashboard/wifi (UltraNet sector aggregate)', () => {
       if (i === 1) return { rows: apRows };
       if (i === 2) return { rows: [{ dev_model: 'EG105G-P', online: 1, total: 2 }] };
       if (i === 3) return { rows: [{ user_agent: 'Mozilla/5.0 (iPhone)' }] };
-      if (i === 4) return { rows: [{ active_sessions: 50, active_vouchers: 40, redeemed_today: 40, created_today: 10, pending_approvals: 2, connections_today: 80, signups_today: 12 }] };
+      if (i === 4) return { rows: [{ active_sessions: 50, active_vouchers: 40, redeemed_today: 40, created_today: 10, pending_approvals: 2, connections_today: 80, signups_today: 12, auth_accepts: 30, auth_rejects: 10 }] };
       return { rows: [] };
     });
 
     const res = await request(createApp()).get('/api/admin/dashboard/wifi');
 
     expect(res.status).toBe(200);
-    expect(res.body.vouchers.authSuccessRate).toBe(50);
+    // 30 accepts / (30 + 10) rejects = 75% — from access_log radius events,
+    // not the old redeemed/connections proxy (which would read 50 here).
+    expect(res.body.vouchers.authSuccessRate).toBe(75);
+    expect(res.body.vouchers.authAccepts).toBe(30);
+    expect(res.body.vouchers.authRejects).toBe(10);
     expect(res.body.aps.total).toBe(1);
     expect(res.body.aps.clients).toBe(3);
   });

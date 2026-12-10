@@ -174,7 +174,10 @@
   text-shadow: 0 0 10px rgba(255, 0, 127, 0.4);
 }
 
-/* ── Stat tiles: .card shell, Bebas numbers ── */
+/* ── Stat tiles: telemetry-card design (icon chip + tone Bebas number),
+   matching the Starlink health cards / .stat-card language used elsewhere
+   in admin. The hero tile spans the row and carries total data used
+   across all devices; every other tile in the strip follows it. ── */
 .un-consume__stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
@@ -183,24 +186,24 @@
 }
 
 .un-consume__stat {
-  position: relative;
-  overflow: hidden;
-  padding: 0.85rem 1rem;
-  background: linear-gradient(160deg, rgba(20, 20, 40, 0.55), rgba(8, 8, 16, 0.72));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.055), rgba(8, 8, 16, 0.72));
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(148, 163, 184, 0.14);
-  border-radius: 10px;
+  border-radius: 13px;
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.25);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
-.un-consume__stat::after {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 2.5px;
-  background: var(--uc-accent, var(--cyan));
-  box-shadow: 0 0 12px var(--uc-accent, var(--cyan));
+.un-consume__stat:hover {
+  border-color: rgba(0, 240, 255, 0.38);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35), 0 0 14px rgba(0, 240, 255, 0.08);
+  transform: translateY(-2px);
 }
 
 .un-consume__stat--total { --uc-accent: var(--cyan); }
@@ -211,13 +214,37 @@
 .un-consume__stat--unlimited { --uc-accent: var(--purple, #a855f7); }
 .un-consume__stat--expired { --uc-accent: #ff8a65; }
 .un-consume__stat--risk { --uc-accent: var(--red); }
+.un-consume__stat--telemetry { --uc-accent: var(--cyan); }
+
+.un-consume__stat-icon {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--uc-accent, var(--cyan));
+}
+
+.un-consume__stat-icon svg {
+  width: 17px;
+  height: 17px;
+}
 
 .un-consume__stat-num {
   font-family: var(--font-display);
-  font-size: 1.7rem;
+  font-size: 1.55rem;
   letter-spacing: 1px;
   line-height: 1;
-  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  color: var(--uc-accent, var(--text));
+  text-shadow: 0 0 14px rgba(0, 240, 255, 0.18);
+  white-space: nowrap;
+}
+
+.un-consume__stat--risk .un-consume__stat-num {
+  font-size: 1.3rem;
 }
 
 .un-consume__stat-label {
@@ -225,6 +252,124 @@
   font-size: 0.64rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* ── Telemetry hero: total data used across all devices ── */
+.un-consume__stat--telemetry {
+  grid-column: 1 / -1;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 16px 18px;
+  background: linear-gradient(160deg, rgba(0, 240, 255, 0.09), rgba(8, 8, 16, 0.72) 55%);
+}
+
+.un-consume__telemetry-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.un-consume__telemetry-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: rgba(0, 240, 255, 0.12);
+}
+
+.un-consume__telemetry-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.un-consume__telemetry-num {
+  font-family: var(--font-display);
+  font-size: 2.15rem;
+  letter-spacing: 1px;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--cyan);
+  text-shadow: 0 0 18px rgba(0, 240, 255, 0.35);
+  white-space: nowrap;
+}
+
+.un-consume__telemetry-pct {
+  margin-left: auto;
+  text-align: right;
+}
+
+.un-consume__telemetry-pct-num {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  letter-spacing: 1px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.un-consume__telemetry-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.un-consume__telemetry-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--cyan), var(--green));
+  transition: width 0.5s ease;
+}
+
+.un-consume__telemetry-fill--low {
+  background: linear-gradient(90deg, var(--gold), #ff9100);
+}
+
+.un-consume__telemetry-fill--critical {
+  background: linear-gradient(90deg, var(--pink), var(--red));
+  box-shadow: 0 0 10px rgba(255, 23, 68, 0.45);
+}
+
+/* Warn/critical threshold marks on the overall burn bar (unlabelled —
+   the subtitle above the table names the 80/95 thresholds). */
+.un-consume__telemetry-tick {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.un-consume__telemetry-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  color: var(--text-muted);
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.un-consume__telemetry-meta b {
+  display: block;
+  margin-top: 3px;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  letter-spacing: 0.5px;
+  font-variant-numeric: tabular-nums;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.un-consume__telemetry-note {
+  margin: 0;
+  font-size: 0.72rem;
   color: var(--text-muted);
 }
 

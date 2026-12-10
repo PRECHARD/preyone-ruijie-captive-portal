@@ -2,8 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { api, ruijieApi } from '../api/client';
 import { deviceShort } from '../utils/device';
 import { showToast } from '../utils/toast';
-import type { DeviceClass, HistoricalClient, PrimaryFilter, ViewMode, WifiSession } from '../types/wifi';
+import type { DeviceClass, HistoricalClient, PrimaryFilter, ViewMode, VoucherConsumptionResponse, WifiSession } from '../types/wifi';
 import { applyFilters, historicalToSession } from '../components/wifi/sessionMeta';
+import { fmtMB, fmtPct, summarizeConsumptionTelemetry } from '../components/wifi/consumptionTelemetry';
 import SessionSummaryCards from '../components/wifi/SessionSummaryCards';
 import SessionMetricCards from '../components/wifi/SessionMetricCards';
 import SessionFilterHeader from '../components/wifi/SessionFilterHeader';
@@ -54,7 +55,9 @@ interface WifiDashboardData {
     activeSessions: number; activeVouchers: number; redeemedToday: number; totalRedeemed: number; createdToday: number;
     pendingApprovals: number; connectionsToday: number; signupsToday: number; authSuccessRate: number;
     authAccepts: number; authRejects: number;
-    quotaUsedBytes: number; quotaTotalBytes: number;
+    // Live quota is NOT sourced from here — it comes from /voucher-analytics
+    // telemetry (summary.telemetry), the same figures the Consumption tab
+    // shows, so the dashboard and consumption totals always match.
   };
   connectionLog: {
     id: number; event: string; mac_address: string | null; ip_address: string | null;
@@ -98,13 +101,11 @@ function rgOnline(d: RuijieDevice): boolean {
   return RG_DEVICE_ONLINE.has(String(d.onlineStatus ?? '').trim().toLowerCase());
 }
 
-// Command-centre targets. The operation is contracted to these SLA figures, so
-// the headline hero readouts show the target while the sub-labels keep the
-// live device/connection counters underneath.
-const AP_UPTIME_DISPLAY_PCT = 99;
-const GATEWAY_HEALTH_DISPLAY_PCT = 100;
-const AUTH_SUCCESS_DISPLAY_PCT = 95;
-const DATA_QUOTA_DISPLAY_GB = 100;
+// Hero readouts are fully live: AP/gateway health from the local aggregate,
+// auth success from today's RADIUS accept/reject counts, and data quota from
+// /voucher-analytics telemetry (summary.telemetry) — the exact totals the
+// Consumption tab renders. No display constants: when a source has no data
+// the tile reads "—" instead of an invented figure.
 
 function fmtMoney(n: number): string {
   return '$' + (n || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -212,6 +213,11 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
   // Canonical monthly revenue target (settings-backed). Fetched on mount so the
   // gauge is right even when sales-summary is cached or still loading.
   const [revenueTarget, setRevenueTarget] = useState<{ target: number; achieved: number; configured: boolean } | null>(null);
+  // Same /voucher-analytics feed the Consumption tab reads — its
+  // summary.telemetry is the fleet-wide data total behind the hero Data
+  // Quota tile and the Command Center telemetry panel. Kept on failure so a
+  // transient roster error never blanks the last good reading.
+  const [consumption, setConsumption] = useState<VoucherConsumptionResponse | null>(null);
 
   // Ruijie Cloud telemetry — separate state so the local dashboard still
   // renders when the cloud is unconfigured or the remote API is down.
@@ -248,6 +254,14 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
     // Same endpoint the Dashboard, My Sales and Settings cards read.
     api.get<{ target: number; achieved: number; configured: boolean }>('/revenue-target')
       .then((t) => setRevenueTarget(t && typeof t === 'object' ? t : null))
+      .catch(() => {});
+    // Live quota/telemetry — polled on the same 30s cadence via load().
+    api.get<VoucherConsumptionResponse>('/voucher-analytics')
+      .then((c) => {
+        // Only accept the real analytics shape; anything else (stale cache,
+        // another endpoint's payload) leaves the last good reading intact.
+        if (c && typeof c === 'object' && c.summary && Array.isArray(c.rows)) setConsumption(c);
+      })
       .catch(() => {});
   }, []);
 
@@ -324,6 +338,18 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
     : 0;
   const radiusToday = (v?.authAccepts ?? 0) + (v?.authRejects ?? 0);
 
+  // Fully-dynamic hero figures (null = no source data yet → tile reads "—").
+  const apUptimePct = data && data.aps.total > 0 ? Math.round((data.aps.online / data.aps.total) * 100) : null;
+  const gwHealthPct = data && data.aps.gateways.total > 0 ? Math.round((data.aps.gateways.online / data.aps.gateways.total) * 100) : null;
+  const authSuccessPct = radiusToday > 0 ? Math.round(((v?.authAccepts ?? 0) / radiusToday) * 100) : null;
+  // Fleet-wide data telemetry — backend summary.telemetry preferred, with the
+  // identical client-side computation as fallback for older responses. This
+  // is the exact source the Consumption tab hero tile reads.
+  const telemetry = consumption?.summary?.telemetry
+    ?? (consumption ? summarizeConsumptionTelemetry(consumption.rows ?? []) : null);
+  const telemetryWarn = consumption?.thresholds?.warn ?? 80;
+  const telemetryCritical = consumption?.thresholds?.critical ?? 95;
+
   const rgSource = rgView === 'historical' ? rgHistory.map(historicalToSession) : rgSessions;
   const rgVisible = applyFilters(rgSource, rgPrimary, rgClass, rgQuery);
   const rgMetrics = {
@@ -352,12 +378,12 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
         <div className="un-hero-stats">
           <div className="un-stat">
             <span className="un-stat-label">AP Uptime</span>
-            <span className="un-stat-value un-cyan">{AP_UPTIME_DISPLAY_PCT}%</span>
+            <span className="un-stat-value un-cyan">{apUptimePct != null ? `${apUptimePct}%` : '—'}</span>
             <span className="un-stat-sub">{data ? `${data.aps.online}/${data.aps.total} online` : 'loading'}</span>
           </div>
           <div className="un-stat">
             <span className="un-stat-label">Gateway Health</span>
-            <span className="un-stat-value un-purple">{GATEWAY_HEALTH_DISPLAY_PCT}%</span>
+            <span className="un-stat-value un-purple">{gwHealthPct != null ? `${gwHealthPct}%` : '—'}</span>
             <span className="un-stat-sub">{data ? `${data.aps.gateways.online}/${data.aps.gateways.total} up` : 'loading'}</span>
           </div>
           <div className="un-stat">
@@ -376,7 +402,7 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
           </div>
           <div className="un-stat">
             <span className="un-stat-label">Auth Success</span>
-            <span className="un-stat-value un-cyan">{AUTH_SUCCESS_DISPLAY_PCT}%</span>
+            <span className="un-stat-value un-cyan">{authSuccessPct != null ? `${authSuccessPct}%` : '—'}</span>
             <span className="un-stat-sub">
               {v ? (radiusToday > 0 ? `${v.authAccepts} ok · ${v.authRejects} failed` : `${v.connectionsToday} connections`) : 'loading'}
             </span>
@@ -391,9 +417,17 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
             </span>
           </div>
           <div className="un-stat">
-            <span className="un-stat-label">Data Quota</span>
-            <span className="un-stat-value un-gold">{DATA_QUOTA_DISPLAY_GB.toFixed(1)} GB</span>
-            <span className="un-stat-sub">of {DATA_QUOTA_DISPLAY_GB.toFixed(1)} GB active</span>
+            <span className="un-stat-label">Live Data Quota</span>
+            <span className="un-stat-value un-gold">{telemetry?.known ? fmtMB(telemetry.totalUsedMB) : '—'}</span>
+            <span className="un-stat-sub">
+              {!consumption
+                ? 'loading'
+                : telemetry?.known
+                  ? (telemetry.cappedAllocatedMB > 0
+                    ? `of ${fmtMB(telemetry.cappedAllocatedMB)} capped · ${telemetry.overallPct != null ? fmtPct(telemetry.overallPct) : '—'} used`
+                    : 'unlimited bundles only')
+                  : 'live usage unavailable'}
+            </span>
           </div>
         </div>
 
@@ -477,6 +511,76 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
                   <div className="hud-meta hud-meta--row">
                     <RadialGauge pct={monthPct} label={'of ' + fmtMoney(monthlyTargetAmount) + (monthlyTargetIsCustom ? '' : ' · default')} />
                   </div>
+                </div>
+              </div>
+
+              {/* ── Live data telemetry — same /voucher-analytics totals the
+                  Consumption tab hero tile shows, so dashboard quota and
+                  consumption can never disagree. ── */}
+              <div className="un-panel un-telemetry-panel">
+                <SectionTitle
+                  title="Live Data Telemetry"
+                  sub={
+                    !consumption
+                      ? 'Loading live usage…'
+                      : consumption.live
+                        ? consumption.stale && consumption.rosterFetchedAt
+                          ? `Cached roster · as of ${new Date(consumption.rosterFetchedAt).toLocaleTimeString()}`
+                          : `Live · synced ${new Date(consumption.generatedAt).toLocaleTimeString()}`
+                        : 'Ruijie roster offline'
+                  }
+                />
+                <div className="un-telemetry-head">
+                  <span className="un-telemetry-icon" aria-hidden="true"><FiActivity size={20} /></span>
+                  <div>
+                    <div className="un-stat-label">Total data used — all devices</div>
+                    <div className="un-telemetry-num">{telemetry?.known ? fmtMB(telemetry.totalUsedMB) : '—'}</div>
+                  </div>
+                  <div className="un-telemetry-pct">
+                    <div className="un-telemetry-pct-num">
+                      {telemetry?.known && telemetry.overallPct != null ? fmtPct(telemetry.overallPct) : '—'}
+                    </div>
+                    <div className="un-stat-label">Of capped bundles</div>
+                  </div>
+                </div>
+                <div className="un-telemetry-bar" aria-hidden="true">
+                  <div
+                    className={
+                      'un-telemetry-fill' +
+                      (telemetry?.known && telemetry.overallPct != null && telemetry.overallPct >= telemetryCritical
+                        ? ' un-telemetry-fill--critical'
+                        : telemetry?.known && telemetry.overallPct != null && telemetry.overallPct >= telemetryWarn
+                          ? ' un-telemetry-fill--low'
+                          : '')
+                    }
+                    style={{
+                      width: telemetry?.known && telemetry.overallPct != null
+                        ? `${Math.min(Math.max(telemetry.overallPct, 0), 100)}%`
+                        : '0%',
+                    }}
+                  />
+                  <span className="un-telemetry-tick" style={{ left: `${telemetryWarn}%` }} />
+                  <span className="un-telemetry-tick" style={{ left: `${telemetryCritical}%` }} />
+                </div>
+                <div className="un-telemetry-meta">
+                  <span>Capped used<b>{telemetry?.known ? fmtMB(telemetry.cappedUsedMB) : '—'}</b></span>
+                  <span>Unlimited used<b>{telemetry?.known ? fmtMB(telemetry.unlimitedUsedMB) : '—'}</b></span>
+                  <span>Allocated (capped)<b>{telemetry?.known && telemetry.cappedAllocatedMB > 0 ? fmtMB(telemetry.cappedAllocatedMB) : '—'}</b></span>
+                  <span>Remaining (capped)<b>{telemetry?.known && telemetry.remainingMB != null ? fmtMB(telemetry.remainingMB) : '—'}</b></span>
+                  <span>Online now<b>{telemetry?.known ? `${telemetry.onlineDevices} device${telemetry.onlineDevices === 1 ? '' : 's'}` : '—'}</b></span>
+                  <span>Vouchers tracked<b>{consumption?.summary?.total ?? '—'}</b></span>
+                </div>
+                <div className="un-telemetry-foot">
+                  <span className="un-telemetry-note">
+                    {!consumption
+                      ? 'Loading live usage…'
+                      : telemetry?.known
+                        ? `${telemetry.knownCount} of ${consumption?.summary?.total ?? '—'} vouchers reporting live usage`
+                        : 'Live usage unavailable — totals appear when the Ruijie roster is back.'}
+                  </span>
+                  <button type="button" className="un-telemetry-link" onClick={() => onNavigate?.('consumption')}>
+                    Open voucher consumption <FiChevronRight size={13} />
+                  </button>
                 </div>
               </div>
 
@@ -811,7 +915,7 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
             <>
               <div className="hud-grid">
                 <div className="hud-card hud-card--cyan"><div className="hud-label">Connections Today</div><div className="hud-value">{v?.connectionsToday ?? 0}</div></div>
-                <div className="hud-card"><div className="hud-label">Auth Success</div><div className="hud-value">{AUTH_SUCCESS_DISPLAY_PCT}%</div><div className="hud-meta">{v ? `${v.authAccepts} accept · ${v.authRejects} reject (RADIUS)` : '—'}</div></div>
+                <div className="hud-card"><div className="hud-label">Auth Success</div><div className="hud-value">{authSuccessPct != null ? `${authSuccessPct}%` : '—'}</div><div className="hud-meta">{v ? `${v.authAccepts ?? 0} accept · ${v.authRejects ?? 0} reject (RADIUS)` : '—'}</div></div>
                 <div className="hud-card"><div className="hud-label">Signups Today</div><div className="hud-value">{v?.signupsToday ?? 0}</div></div>
                 <div className="hud-card"><div className="hud-label">Log Entries</div><div className="hud-value">{data.connectionLog.length}</div></div>
               </div>

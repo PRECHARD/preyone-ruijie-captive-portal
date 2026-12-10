@@ -2353,7 +2353,9 @@ adminRouter.get('/dashboard/wifi', async (_req: Request, res: Response) => {
            (SELECT COUNT(*)::int FROM vouchers WHERE created_at >= date_trunc('day', NOW()) AND deleted_at IS NULL) AS created_today,
            (SELECT COUNT(*)::int FROM voucher_approvals WHERE status = 'pending') AS pending_approvals,
            (SELECT COUNT(*)::int FROM access_log WHERE created_at >= date_trunc('day', NOW())) AS connections_today,
-           (SELECT COUNT(*)::int FROM users WHERE created_at >= date_trunc('day', NOW())) AS signups_today`
+           (SELECT COUNT(*)::int FROM users WHERE created_at >= date_trunc('day', NOW())) AS signups_today,
+           (SELECT COUNT(*)::int FROM access_log WHERE event = 'radius_accept' AND created_at >= date_trunc('day', NOW())) AS auth_accepts,
+           (SELECT COUNT(*)::int FROM access_log WHERE event = 'radius_reject' AND created_at >= date_trunc('day', NOW())) AS auth_rejects`
       ),
       pool.query(
         `SELECT al.id, al.event, al.mac_address, al.ip_address, al.detail,
@@ -2376,8 +2378,13 @@ adminRouter.get('/dashboard/wifi', async (_req: Request, res: Response) => {
 
     const aps = apRes.rows;
     const vouchers = voucherRes.rows[0] || {};
-    const authRate = vouchers.connections_today > 0
-      ? Math.round((vouchers.redeemed_today / vouchers.connections_today) * 100)
+    // Real RADIUS decisions today (recorded by the gateway auth routes into
+    // access_log) — the dashboard's Auth Success tile is computed from these,
+    // not a redeemed/connections proxy.
+    const authAccepts = Number(vouchers.auth_accepts) || 0;
+    const authRejects = Number(vouchers.auth_rejects) || 0;
+    const authRate = authAccepts + authRejects > 0
+      ? Math.round((authAccepts / (authAccepts + authRejects)) * 100)
       : 0;
 
     res.json({
@@ -2399,6 +2406,8 @@ adminRouter.get('/dashboard/wifi', async (_req: Request, res: Response) => {
         connectionsToday: vouchers.connections_today || 0,
         signupsToday: vouchers.signups_today || 0,
         authSuccessRate: authRate,
+        authAccepts,
+        authRejects,
       },
       connectionLog: logRes.rows,
       voucherUsage: redemptionRes.rows,

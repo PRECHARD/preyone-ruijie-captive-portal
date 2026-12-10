@@ -4,6 +4,11 @@ import Spinner from '../Spinner';
 import EmptyState from '../EmptyState';
 import type { ConsumptionStatus, VoucherConsumptionResponse, VoucherConsumptionRow } from '../../types/wifi';
 import ConsumptionDetailModal from './ConsumptionDetailModal';
+import { fmtMB, fmtPct, summarizeConsumptionTelemetry } from './consumptionTelemetry';
+import {
+  FiActivity, FiAlertCircle, FiAlertTriangle, FiCheckCircle, FiClock,
+  FiCreditCard, FiDollarSign, FiXCircle, FiZap,
+} from 'react-icons/fi';
 import './voucherConsumption.css';
 
 const POLL_MS = 30_000;
@@ -42,17 +47,6 @@ const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'unlimited', label: 'Unlimited' },
   { key: 'expired', label: 'Expired' },
 ];
-
-function fmtMB(mb: number | null): string {
-  if (mb == null) return '—';
-  if (mb >= 1024) return `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB`;
-  return `${Math.round(mb)} MB`;
-}
-
-function fmtPct(pct: number | null): string {
-  if (pct == null) return '∞';
-  return `${Math.round(pct * 10) / 10}%`;
-}
 
 function fmtWhen(at: string | Date | null): string {
   if (!at) return '—';
@@ -235,6 +229,16 @@ export default function VoucherConsumptionTab() {
     [rows]
   );
 
+  // Telemetry for the stats strip: total data consumed across every
+  // device/voucher in the roster. Prefers the backend-computed
+  // `summary.telemetry` (the same figures the WiFi Dashboard live quota
+  // reads, so the two screens always match) and falls back to computing
+  // the identical totals from the loaded rows on older responses.
+  const telemetry = useMemo(
+    () => summary?.telemetry ?? summarizeConsumptionTelemetry(rows),
+    [summary, rows]
+  );
+
   const openDetail = (row: VoucherConsumptionRow) => setDetail(row);
 
   if (loading && !data) return <Spinner />;
@@ -296,40 +300,131 @@ export default function VoucherConsumptionTab() {
       {error && <p className="un-consume__banner">{error}</p>}
 
       {summary && (
-        <div className="un-consume__stats">
+        <div className="un-consume__stats" aria-label="Consumption telemetry summary">
+          <div className="un-consume__stat un-consume__stat--telemetry">
+            <div className="un-consume__telemetry-head">
+              <span className="un-consume__stat-icon un-consume__telemetry-icon" aria-hidden="true">
+                <FiActivity />
+              </span>
+              <div className="un-consume__telemetry-title">
+                <div className="un-consume__stat-label">Total data used — all devices</div>
+                <div className="un-consume__telemetry-num">
+                  {telemetry.known ? fmtMB(telemetry.totalUsedMB) : '—'}
+                </div>
+              </div>
+              <div className="un-consume__telemetry-pct">
+                <div className="un-consume__telemetry-pct-num">
+                  {telemetry.known && telemetry.overallPct != null ? fmtPct(telemetry.overallPct) : '—'}
+                </div>
+                <div className="un-consume__stat-label">Of capped bundles</div>
+              </div>
+            </div>
+            <div className="un-consume__telemetry-bar" aria-hidden="true">
+              <div
+                className={
+                  'un-consume__telemetry-fill' +
+                  (telemetry.overallPct != null && telemetry.overallPct >= (data?.thresholds?.critical ?? 95)
+                    ? ' un-consume__telemetry-fill--critical'
+                    : telemetry.overallPct != null && telemetry.overallPct >= (data?.thresholds?.warn ?? 80)
+                      ? ' un-consume__telemetry-fill--low'
+                      : '')
+                }
+                style={{
+                  width: telemetry.known && telemetry.overallPct != null
+                    ? `${Math.min(Math.max(telemetry.overallPct, 0), 100)}%`
+                    : '0%',
+                }}
+              />
+              <span
+                className="un-consume__telemetry-tick"
+                style={{ left: `${data?.thresholds?.warn ?? 80}%` }}
+              />
+              <span
+                className="un-consume__telemetry-tick"
+                style={{ left: `${data?.thresholds?.critical ?? 95}%` }}
+              />
+            </div>
+            <div className="un-consume__telemetry-meta">
+              <span>
+                Capped used
+                <b>{telemetry.known ? fmtMB(telemetry.cappedUsedMB) : '—'}</b>
+              </span>
+              <span>
+                Unlimited used
+                <b>{telemetry.known ? fmtMB(telemetry.unlimitedUsedMB) : '—'}</b>
+              </span>
+              <span>
+                Allocated (capped)
+                <b>{telemetry.known && telemetry.cappedAllocatedMB > 0 ? fmtMB(telemetry.cappedAllocatedMB) : '—'}</b>
+              </span>
+              <span>
+                Remaining (capped)
+                <b>{telemetry.known && telemetry.remainingMB != null ? fmtMB(telemetry.remainingMB) : '—'}</b>
+              </span>
+              <span>
+                Online now
+                <b>{telemetry.known ? `${telemetry.onlineDevices} device${telemetry.onlineDevices === 1 ? '' : 's'}` : '—'}</b>
+              </span>
+            </div>
+            {!telemetry.known && (
+              <p className="un-consume__telemetry-note">Live usage unavailable — totals will appear when the roster is back.</p>
+            )}
+          </div>
           <div className="un-consume__stat un-consume__stat--total">
-            <div className="un-consume__stat-num">{summary.total}</div>
-            <div className="un-consume__stat-label">Vouchers</div>
+            <span className="un-consume__stat-icon" aria-hidden="true"><FiCreditCard /></span>
+            <div>
+              <div className="un-consume__stat-num">{summary.total}</div>
+              <div className="un-consume__stat-label">Vouchers</div>
+            </div>
           </div>
           <div className="un-consume__stat un-consume__stat--ok">
-            <div className="un-consume__stat-num">{summary.ok + summary.idle}</div>
-            <div className="un-consume__stat-label">Healthy</div>
+            <span className="un-consume__stat-icon" aria-hidden="true"><FiCheckCircle /></span>
+            <div>
+              <div className="un-consume__stat-num">{summary.ok + summary.idle}</div>
+              <div className="un-consume__stat-label">Healthy</div>
+            </div>
           </div>
           <div className="un-consume__stat un-consume__stat--low">
-            <div className="un-consume__stat-num">{summary.low}</div>
-            <div className="un-consume__stat-label">Low 80%+</div>
+            <span className="un-consume__stat-icon" aria-hidden="true"><FiAlertTriangle /></span>
+            <div>
+              <div className="un-consume__stat-num">{summary.low}</div>
+              <div className="un-consume__stat-label">Low 80%+</div>
+            </div>
           </div>
           <div className="un-consume__stat un-consume__stat--critical">
-            <div className="un-consume__stat-num">{summary.critical}</div>
-            <div className="un-consume__stat-label">Critical 95%+</div>
+            <span className="un-consume__stat-icon" aria-hidden="true"><FiAlertCircle /></span>
+            <div>
+              <div className="un-consume__stat-num">{summary.critical}</div>
+              <div className="un-consume__stat-label">Critical 95%+</div>
+            </div>
           </div>
           <div className="un-consume__stat un-consume__stat--exhausted">
-            <div className="un-consume__stat-num">{summary.exhausted + summary.disabled}</div>
-            <div className="un-consume__stat-label">Drained</div>
+            <span className="un-consume__stat-icon" aria-hidden="true"><FiXCircle /></span>
+            <div>
+              <div className="un-consume__stat-num">{summary.exhausted + summary.disabled}</div>
+              <div className="un-consume__stat-label">Drained</div>
+            </div>
           </div>
           <div className="un-consume__stat un-consume__stat--unlimited">
-            <div className="un-consume__stat-num">{summary.unlimited}</div>
-            <div className="un-consume__stat-label">Unlimited</div>
+            <span className="un-consume__stat-icon" aria-hidden="true"><FiZap /></span>
+            <div>
+              <div className="un-consume__stat-num">{summary.unlimited}</div>
+              <div className="un-consume__stat-label">Unlimited</div>
+            </div>
           </div>
           <div className="un-consume__stat un-consume__stat--expired">
-            <div className="un-consume__stat-num">{summary.expired}</div>
-            <div className="un-consume__stat-label">Expired</div>
+            <span className="un-consume__stat-icon" aria-hidden="true"><FiClock /></span>
+            <div>
+              <div className="un-consume__stat-num">{summary.expired}</div>
+              <div className="un-consume__stat-label">Expired</div>
+            </div>
           </div>
           <div className="un-consume__stat un-consume__stat--risk">
-            <div className="un-consume__stat-num" style={{ fontSize: '1.35rem' }}>
-              ${atRiskValue.toFixed(2)}
+            <span className="un-consume__stat-icon" aria-hidden="true"><FiDollarSign /></span>
+            <div>
+              <div className="un-consume__stat-num">${atRiskValue.toFixed(2)}</div>
+              <div className="un-consume__stat-label">At-risk value</div>
             </div>
-            <div className="un-consume__stat-label">At-risk value</div>
           </div>
         </div>
       )}

@@ -221,4 +221,59 @@ describe('VoucherConsumptionTab', () => {
       'expBottom',
     ]);
   });
+
+  it('shows total data used across all devices in the telemetry tile', async () => {
+    render(<VoucherConsumptionTab />);
+    await waitFor(() => expect(screen.getByText(/Total data used/)).toBeTruthy());
+
+    const hero = document.querySelector('.un-consume__stat--telemetry');
+    expect(hero).toBeTruthy();
+    const text = hero!.textContent || '';
+    // 1000+960+850+100 capped + 2048 unlimited = 4958 MB used in total
+    expect(text).toContain('4.8 GB');
+    expect(text).toContain('2.8 GB'); // capped used (2910 MB)
+    expect(text).toContain('2.0 GB'); // unlimited used (2048 MB)
+    expect(text).toContain('3.9 GB'); // allocated capped (4000 MB)
+    expect(text).toContain('1.1 GB'); // remaining capped (1090 MB)
+    expect(text).toContain('72.8%'); // overall capped burn (2910 / 4000)
+    expect(text).toContain('0 devices');
+    // the existing stat tiles still follow the strip
+    expect(screen.getByText('Vouchers')).toBeTruthy();
+    expect(screen.getByText('At-risk value')).toBeTruthy();
+  });
+
+  it('prefers backend summary.telemetry over the client computation', async () => {
+    apiState.get.mockResolvedValue(payload({
+      summary: {
+        total: 5, ok: 1, low: 1, critical: 1, exhausted: 1, unlimited: 1, idle: 0, disabled: 0, expired: 0,
+        // Distinct from the rows below (which sum to 4.8 GB) — if the hero
+        // shows this total, the backend figure won.
+        telemetry: {
+          known: true, knownCount: 5, totalUsedMB: 9999, cappedUsedMB: 9999,
+          unlimitedUsedMB: 0, cappedAllocatedMB: 10000, remainingMB: 1,
+          overallPct: 100, onlineDevices: 9,
+        },
+      },
+    }));
+    render(<VoucherConsumptionTab />);
+    await waitFor(() => expect(screen.getByText(/Total data used/)).toBeTruthy());
+    const hero = document.querySelector('.un-consume__stat--telemetry');
+    expect(hero!.textContent).toContain('9.8 GB');
+    expect(hero!.textContent).toContain('9 devices');
+  });
+
+  it('reads as unavailable instead of 0 MB when live usage is unknown', async () => {
+    apiState.get.mockResolvedValue(payload({
+      degraded: true,
+      warning: 'Ruijie Cloud is temporarily unavailable or rate-limiting us, so live usage is paused.',
+      summary: { total: 1, ok: 0, low: 0, critical: 0, exhausted: 0, unlimited: 0, idle: 1, disabled: 0, expired: 0 },
+      rows: [row({ code: 'localonly', usedMB: null, totalMB: null, pct: null, status: 'idle', usageKnown: false })],
+    }));
+    render(<VoucherConsumptionTab />);
+
+    await waitFor(() => expect(screen.getByText('localonly')).toBeTruthy());
+    expect(screen.getByText(/Live usage unavailable/)).toBeTruthy();
+    const hero = document.querySelector('.un-consume__stat--telemetry');
+    expect(hero!.textContent).not.toContain('0 MB');
+  });
 });

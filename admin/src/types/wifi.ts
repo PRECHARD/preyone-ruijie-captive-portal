@@ -219,6 +219,28 @@ export interface VoucherConsumptionRow {
   usageKnown?: boolean;
 }
 
+/**
+ * Fleet-wide data totals over the whole roster (all devices) — computed by
+ * the backend in `summary.telemetry` (src/routes/voucherAnalytics.ts) and
+ * mirrored client-side by `summarizeConsumptionTelemetry`. Read by both the
+ * Consumption tab and the WiFi Dashboard live-quota tile so they always match.
+ */
+export interface ConsumptionTelemetry {
+  /** false when no row carries known live usage (roster offline/degraded). */
+  known: boolean;
+  knownCount: number;
+  /** Capped + unlimited data consumed across every device/voucher, in MB. */
+  totalUsedMB: number;
+  cappedUsedMB: number;
+  unlimitedUsedMB: number;
+  /** Sum of quotas over capped bundles only (unlimited bundles have none). */
+  cappedAllocatedMB: number;
+  remainingMB: number | null;
+  /** cappedUsed / cappedAllocated as a percentage (1dp); null without capped quotas. */
+  overallPct: number | null;
+  onlineDevices: number;
+}
+
 export interface VoucherConsumptionSummary {
   total: number;
   ok: number;
@@ -229,6 +251,8 @@ export interface VoucherConsumptionSummary {
   idle: number;
   disabled: number;
   expired: number;
+  /** Backend fleet-wide totals. Absent on older responses — the client then computes the same figures from `rows`. */
+  telemetry?: ConsumptionTelemetry | null;
 }
 
 export interface VoucherConsumptionResponse {
