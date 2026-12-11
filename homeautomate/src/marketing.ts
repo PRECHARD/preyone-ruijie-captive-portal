@@ -82,6 +82,45 @@ export function isMarketingPath(path: string): path is MarketingPath {
   return (MARKETING_PATHS as readonly string[]).includes(path);
 }
 
+const SITE_ORIGIN = 'https://homeautomate.preyone.com';
+
+function setMeta(selector: string, attr: 'name' | 'property', key: string, content: string): void {
+  let el = document.head.querySelector<HTMLMetaElement>(selector);
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attr, key);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+}
+
+/**
+ * Keep title, description, canonical and Open Graph tags in sync with the
+ * route actually on screen. Every field is optional so route shells can
+ * update just the canonical URL while page copy is still loading.
+ */
+export function applyPageMeta(title?: string, description?: string, path?: string): void {
+  if (title) {
+    document.title = title;
+    setMeta('meta[property="og:title"]', 'property', 'og:title', title);
+  }
+  if (description) {
+    setMeta('meta[name="description"]', 'name', 'description', description);
+    setMeta('meta[property="og:description"]', 'property', 'og:description', description);
+  }
+  if (path) {
+    const url = `${SITE_ORIGIN}${path === '/' ? '/' : path}`;
+    let canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonical);
+    }
+    canonical.setAttribute('href', url);
+    setMeta('meta[property="og:url"]', 'property', 'og:url', url);
+  }
+}
+
 export async function fetchMarketingPage<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, {
     signal,

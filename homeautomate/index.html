@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0a0612" />
     <link rel="icon" type="image/png" href="/favicon/favicon-96x96.png" sizes="96x96" />
-    <link rel="icon" type="image/svg+xml" href="/favicon/favicon.svg" />
     <link rel="shortcut icon" href="/favicon/favicon.ico" />
     <link rel="apple-touch-icon" sizes="180x180" href="/favicon/apple-touch-icon.png" />
     <link rel="manifest" href="/favicon/site.webmanifest" />
@@ -20,7 +19,26 @@
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Preyone Home" />
+    <meta property="og:url" content="https://homeautomate.preyone.com/" />
+    <meta property="og:image" content="https://homeautomate.preyone.com/images/preyonenoneglow-logo-800.png" />
+    <meta property="og:image:alt" content="Preyone Home" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Preyone Home — Intelligent Home Automation" />
+    <meta name="twitter:description" content="Lighting, climate, security, energy and Starlink orchestrated from one command centre. Built for modern Zimbabwean homes." />
+    <meta name="twitter:image" content="https://homeautomate.preyone.com/images/preyonenoneglow-logo-800.png" />
+    <meta name="robots" content="index,follow" />
+    <link rel="canonical" href="https://homeautomate.preyone.com/" />
     <title>Preyone Home — Intelligent Home Automation</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Preyone Home",
+        "url": "https://homeautomate.preyone.com/",
+        "description": "Intelligent home automation for lighting, climate, security, energy and Starlink.",
+        "publisher": { "@type": "Organization", "name": "Preyone Technologies", "url": "https://preyone.com/" }
+      }
+    </script>
     <style>
       /* Boot loader — Preyone Home (violet/cyan theme). */
       #boot-loader{--bl-bg:#0a0612;--bl-ring:#b026ff,#7c3aed,#2d5bff,#00d4ff,#b026ff;--bl-text:#c084fc,#b026ff,#00d4ff;--bl-glow-1:rgba(176,38,255,.32);--bl-glow-2:rgba(0,212,255,.20);--bl-font:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(20px,5vh,40px);background:var(--bl-bg,#0a0612);transition:opacity .4s ease,visibility .4s ease}
@@ -46,5 +64,6 @@
       <div class="boot-text">Loading Preyone Home…</div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
+    <script src="https://app.preyone.com/ai-widget.js" data-site="homeautomate" async></script>
   </body>
 </html>

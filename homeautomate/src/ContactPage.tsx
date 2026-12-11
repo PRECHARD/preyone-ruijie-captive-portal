@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './icons';
 import { MarketingShell } from './PageShell';
-import { fetchMarketingPage, type ContactPageData } from './marketing';
+import { applyPageMeta, fetchMarketingPage, type ContactPageData } from './marketing';
 
 type LoadState =
   | { status: 'loading' }
@@ -24,7 +24,7 @@ export function ContactPage({
     fetchMarketingPage<ContactPageData>('/api/contact', controller.signal)
       .then((data) => {
         setState({ status: 'ready', data });
-        document.title = `${data.title} · Preyone Home`;
+        applyPageMeta(`${data.title} · Preyone Home`, data.lede, '/contact');
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return;

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import './landing.css';
 import { MarketingNav } from './MarketingNav';
 import { SiteFooter } from './SiteFooter';
 

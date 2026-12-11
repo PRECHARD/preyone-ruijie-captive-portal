@@ -1,7 +1,7 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { Icon, type IconName } from './icons';
 import { MarketingShell } from './PageShell';
-import { fetchMarketingPage, type MarketingPageData } from './marketing';
+import { applyPageMeta, fetchMarketingPage, type MarketingPageData } from './marketing';
 
 type LoadState =
   | { status: 'loading' }
@@ -176,7 +176,7 @@ export function MarketingPage({
     fetchMarketingPage<MarketingPageData>(`/api${path}`, controller.signal)
       .then((data) => {
         setState({ status: 'ready', data });
-        document.title = `${data.title} · Preyone Home`;
+        applyPageMeta(`${data.title} · Preyone Home`, data.lede, path);
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return;

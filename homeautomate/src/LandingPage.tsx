@@ -1,4 +1,5 @@
 import { Icon, type IconName } from './icons';
+import './landing.css';
 import { MarketingNav } from './MarketingNav';
 import { SiteFooter } from './SiteFooter';
 
@@ -137,7 +138,7 @@ export function LandingPage({
                   <span className="ha-tile-icon"><Icon name="energy" /></span>
                   <span className="ha-tile-label">Energy today</span>
                   <strong>4.2<small>kWh</small></strong>
-                  <span className="ha-tile-foot">R 8.40 · 31% solar</span>
+                  <span className="ha-tile-foot">31% solar offset</span>
                 </div>
                 <div className="ha-tile">
                   <span className="ha-tile-icon"><Icon name="satellite" /></span>
