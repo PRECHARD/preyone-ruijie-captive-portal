@@ -162,8 +162,15 @@ function extractMaintList(payload: unknown, context: string): Record<string, unk
 
   const data = (body.data ?? body) as Record<string, unknown>;
   for (const probe of [
+    // /service/api/maint/devices returns its inventory at the TOP level
+    // (`deviceList`), not inside `data` — checked before the nested probes so a
+    // payload that also carries a `data` object cannot hide the inventory.
+    (body as any).deviceList,
+    (body as any).devices,
+    (body as any).list,
     (data as any).list,
     (data as any).deviceList,
+    (data as any).devices,
     (data as any).users,
     (data as any).onlineUserList,
     (data as any).records,
@@ -544,11 +551,34 @@ function parseDevice(d: Record<string, unknown>): RuijieDevice {
   };
 }
 
+/**
+ * Map one `/service/api/maint/devices` response into the dashboard contract.
+ * Exported for the regression test that pins Ruijie's top-level `deviceList`
+ * envelope and its "ON"/"OFF" online status vocabulary.
+ */
+export function parseRuijieDeviceRows(payload: unknown, context = 'maint/devices'): RuijieDevice[] {
+  return extractMaintList(payload, context)
+    .map(parseDevice)
+    .filter((dev) => dev.sn.length > 0);
+}
+
+/** Ruijie answers "Login timeout" (code 3) when the cached access token has
+ *  expired server-side. `withTokenRefresh` can only retry when the error
+ *  escapes the inner call, so device listing must rethrow it instead of
+ *  swallowing it per device class. */
+function isRuijieAuthError(err: unknown): boolean {
+  if (!(err instanceof RuijieApiError)) return false;
+  return [4010, 4011, 4013].includes(Number(err.code)) || /login timeout/i.test(err.message);
+}
+
 export async function listRuijieDevices(commonTypes: string[] = ['AP', 'Switch', 'Gateway']): Promise<RuijieDevice[]> {
   if (!isRuijieCloudConfigured()) return [];
   const groupId = requireGroupId();
   return withTokenRefresh(async (accessToken) => {
     const out: RuijieDevice[] = [];
+    const succeededTypes = new Set<string>();
+    const failures: unknown[] = [];
+
     for (const commonType of commonTypes) {
       try {
         const res = await maintClient().get(DEVICES_URL, {
@@ -560,16 +590,29 @@ export async function listRuijieDevices(commonTypes: string[] = ['AP', 'Switch',
             per_page: '200',
           },
         });
-        for (const d of extractMaintList(res.data, `maint/devices/${commonType}`)) {
-          const dev = parseDevice(d);
-          if (dev.sn) out.push(dev);
+        for (const dev of parseRuijieDeviceRows(res.data, `maint/devices/${commonType}`)) {
+          out.push(dev);
         }
+        succeededTypes.add(commonType);
       } catch (err) {
         // A type the tenant doesn't own (no switches, etc.) must not sink the rest.
         if (err instanceof RuijieApiError && err.code === 'config') throw err;
+        // Expired token: let withTokenRefresh fetch a new one and retry the
+        // whole listing. Swallowing it here would cache an empty inventory for
+        // the full TTL while the cloud is actually online.
+        if (isRuijieAuthError(err)) throw err;
+        failures.push(err);
         console.warn(`[RUIJIE DEV] ${commonType} listing unavailable:`, errMsg(err));
       }
     }
+
+    // APs are the core Wi-Fi inventory: if that call failed, keep serving the
+    // previous cache instead of replacing it with a partial/empty list. Other
+    // classes (Switch/Gateway) are optional in this tenant and often 500.
+    const apFailed = commonTypes.includes('AP') && !succeededTypes.has('AP');
+    if (apFailed && failures.length > 0) throw failures[0];
+    if (succeededTypes.size === 0 && failures.length > 0) throw failures[0];
+
     return out;
   });
 }

@@ -148,6 +148,20 @@ export async function getRuijieDeviceSnapshot(
     pendingRefresh = (async (): Promise<StoredDevices> => {
       try {
         const devices = await listRuijieDevices();
+        // Defence in depth: `listRuijieDevices` already throws when the AP
+        // listing fails, but a "successful" empty result (unrecognised
+        // envelope, every row filtered for a missing serial, …) must never
+        // replace a known-good inventory with `[]` for a full TTL while the
+        // hardware is actually online. Serving the stale snapshot is honest;
+        // caching an empty one is what painted healthy APs offline.
+        if (devices.length === 0) {
+          const existing = memory ?? stored;
+          if (existing && existing.devices.length > 0) {
+            throw new Error(
+              'Ruijie device listing returned an empty inventory; keeping the last good cache'
+            );
+          }
+        }
         const written = await writeStored(devices);
         breakerOpenUntil = 0;
         return written;
