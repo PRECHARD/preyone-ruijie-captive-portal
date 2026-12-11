@@ -159,6 +159,23 @@
   border-radius: 12px;
   margin-bottom: 0;
   flex-wrap: wrap;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+}
+
+/* Ready-to-create highlight: lit up as soon as a package tier is selected
+   (and creation is enabled) so the action bar reads "we are ready". */
+.voucher-code-bar--ready {
+  border-color: rgba(255, 0, 127, 0.55);
+  background: linear-gradient(135deg, rgba(255, 0, 127, 0.09), rgba(0, 229, 255, 0.05));
+  box-shadow:
+    0 0 0 1px rgba(255, 0, 127, 0.18),
+    0 0 24px rgba(255, 0, 127, 0.18),
+    0 8px 28px rgba(0, 0, 0, 0.35);
+}
+
+.voucher-code-bar--ready .vcb-pkg-badge {
+  border-color: rgba(255, 0, 127, 0.45);
+  box-shadow: 0 0 14px rgba(255, 0, 127, 0.3);
 }
 
 .vcb-selected { flex-shrink: 0; }

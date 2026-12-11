@@ -11,12 +11,16 @@
 .wf-scroll,
 .wf-empty,
 .wf-pop {
-  --wf-cyan: #00f0ff;
-  --wf-purple: #a855f7;
-  --wf-green: #34d399;
-  --wf-gold: #fbbf24;
-  --wf-red: #f87171;
-  --wf-panel: linear-gradient(160deg, rgba(13, 15, 24, 0.92), rgba(19, 22, 36, 0.88));
+  /* UltraNet revamp tokens — same high-contrast palette + translucent
+     glass panel as the WiFi dashboard skin (UltraNetDashboard.css), so the
+     Sessions tab/page and the dashboard share one visual language. */
+  --wf-cyan: #2df4ff;
+  --wf-purple: #b06bff;
+  --wf-green: #38ffb0;
+  --wf-gold: #ffd166;
+  --wf-red: #ff5c7a;
+  --wf-panel: linear-gradient(155deg, rgba(10, 14, 26, 0.8), rgba(6, 9, 18, 0.88));
+  font-family: 'Inter', 'Montserrat', system-ui, sans-serif;
 }
 
 /* ── Top summary row: 2 donuts + traffic ranking ───────────────────────── */
@@ -32,9 +36,11 @@
   min-width: 0;
   overflow: hidden;
   padding: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(130, 168, 255, 0.16);
   border-radius: 16px;
   background: var(--wf-panel);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
   transition: transform 0.24s ease, box-shadow 0.24s ease, border-color 0.24s ease;
 }
@@ -73,6 +79,7 @@
 }
 .wf-card-head h3 {
   margin: 0;
+  font-family: 'JetBrains Mono', 'Consolas', 'Menlo', monospace;
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.2em;
@@ -116,9 +123,10 @@
 .wf-donut g { transition: opacity 0.16s ease; }
 .wf-donut-total {
   fill: #fff;
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: 'Space Grotesk', 'Montserrat', sans-serif;
+  font-weight: 700;
   font-size: 24px;
-  letter-spacing: 0.05em;
+  letter-spacing: -0.02em;
 }
 .wf-donut-cap {
   fill: rgba(255, 255, 255, 0.4);
@@ -516,8 +524,10 @@
   overflow: hidden;
   padding: 15px 16px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(130, 168, 255, 0.16);
   background: var(--wf-panel);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.34);
   transition: transform 0.24s ease, box-shadow 0.24s ease;
   animation: wf-rise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -547,6 +557,7 @@
   margin-bottom: 8px;
 }
 .wf-metric-label {
+  font-family: 'JetBrains Mono', 'Consolas', 'Menlo', monospace;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.16em;
@@ -556,10 +567,11 @@
 .wf-metric b {
   position: relative;
   display: block;
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: 'Space Grotesk', 'Montserrat', sans-serif;
+  font-weight: 700;
   font-size: 30px;
   line-height: 1;
-  letter-spacing: 0.04em;
+  letter-spacing: -0.025em;
   color: #fff;
   font-variant-numeric: tabular-nums;
 }
@@ -684,7 +696,7 @@
   background: rgba(0, 240, 255, 0.1);
   border: 1px solid rgba(0, 240, 255, 0.3);
   box-shadow: 0 0 12px rgba(0, 240, 255, 0.18);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: 'JetBrains Mono', 'Consolas', 'Menlo', monospace;
 }
 .wf-pin--none {
   color: rgba(255, 255, 255, 0.35);

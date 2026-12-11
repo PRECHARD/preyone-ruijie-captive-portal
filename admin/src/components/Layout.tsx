@@ -133,7 +133,7 @@ export default function Layout({ activeSection, onNavigate, workspace, onWorkspa
           notifCounts={notifCounts}
           alertsUnack={alertsUnack}
         />
-        <main className="admin-main"><ErrorBoundary section={activeSection} onNavigate={onNavigate}>{children}</ErrorBoundary></main>
+        <main className="admin-main" data-workspace={workspace} data-section={activeSection}><ErrorBoundary section={activeSection} onNavigate={onNavigate}>{children}</ErrorBoundary></main>
       </div>
 
       {/* iOS-style toast notifications */}

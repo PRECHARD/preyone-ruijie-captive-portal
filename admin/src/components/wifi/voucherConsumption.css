@@ -516,3 +516,97 @@
   color: var(--orange, #ff9100);
   font-size: 0.76rem;
 }
+
+/* ============================================================================
+   UltraNet revamp skin — shared with the WiFi dashboard (UltraNetDashboard.css)
+   ----------------------------------------------------------------------------
+   Scoped token override: `.un-consume` redefines the display/body font
+   tokens for its subtree ONLY (Space Grotesk numerals, Inter body), so this
+   tab matches the dashboard type system without touching the global
+   --font-* tokens the frozen admin auth screens rely on. Panels become the
+   same translucent glass used on the dashboard, so the `.admin-main`
+   Consumption surface shows through identically everywhere.
+   ========================================================================== */
+.un-consume {
+  --font-display: 'Space Grotesk', 'Montserrat', sans-serif;
+  --font-body: 'Inter', 'Montserrat', sans-serif;
+  --uc-mono: 'JetBrains Mono', 'Consolas', 'Menlo', monospace;
+}
+
+.un-consume .section-head-title {
+  letter-spacing: -0.01em;
+}
+
+.un-consume__stat {
+  background: linear-gradient(155deg, rgba(10, 14, 26, 0.8), rgba(6, 9, 18, 0.88));
+  border-color: rgba(130, 168, 255, 0.16);
+  box-shadow:
+    0 16px 42px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+}
+
+.un-consume__stat--telemetry {
+  background: linear-gradient(150deg, rgba(45, 244, 255, 0.1), rgba(8, 12, 24, 0.9) 42%, rgba(28, 16, 48, 0.9));
+  border-color: rgba(45, 244, 255, 0.3);
+}
+
+.un-consume__stat-num,
+.un-consume__telemetry-pct-num,
+.un-consume__telemetry-meta b {
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+
+.un-consume__telemetry-num {
+  letter-spacing: -0.03em;
+  font-weight: 700;
+  text-shadow:
+    0 0 22px rgba(45, 244, 255, 0.5),
+    0 0 60px rgba(45, 244, 255, 0.16);
+}
+
+.un-consume__stat-label,
+.un-consume__telemetry-meta,
+.un-consume__sub,
+.un-consume__count {
+  font-family: var(--uc-mono);
+}
+
+/* Active filter chip takes the dashboard nav-tab treatment (cyan gradient,
+   dark text) so selected states read identically across every tab. */
+.un-consume__chip[aria-pressed='true'] {
+  background: linear-gradient(135deg, #2df4ff 0%, #6fd8ff 55%, #9bb6ff 100%);
+  border-color: transparent;
+  color: #031018;
+  text-shadow: none;
+  box-shadow:
+    0 8px 24px rgba(45, 244, 255, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.un-consume__chip:hover {
+  border-color: rgba(45, 244, 255, 0.35);
+}
+
+.un-consume__refresh,
+.un-consume .live-pill {
+  font-family: var(--uc-mono);
+}
+
+.un-consume .data-table th {
+  font-family: var(--uc-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+}
+
+.un-consume .data-table td {
+  font-family: var(--font-body);
+}
+
+.un-consume__used,
+.un-consume__alerts,
+.un-consume__pct {
+  font-family: var(--uc-mono);
+}

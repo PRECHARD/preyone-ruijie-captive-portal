@@ -1605,7 +1605,7 @@ const codes = a.voucher_data?.codes;
             ))}
           </div>
 
-          <div className="voucher-code-bar">
+          <div className={'voucher-code-bar' + (selectedPkg && !createDisabled ? ' voucher-code-bar--ready' : '')}>
             <div className="vcb-selected">
               <span className="vcb-pkg-badge">{selectedPkg?.tier_name || '—'}</span>
             </div>

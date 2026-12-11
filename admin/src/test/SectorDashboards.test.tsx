@@ -21,7 +21,7 @@ vi.mock('../api/pos', () => ({
   money: (n: any) => '$' + (Number(n) || 0).toFixed(2),
 }));
 
-import { api, transitApi } from '../api/client';
+import { api, transitApi, ruijieApi } from '../api/client';
 import { posApi } from '../api/pos';
 import WifiDashboard from '../pages/WifiDashboard';
 import TransitOperationsDashboard from '../pages/TransitOperationsDashboard';
@@ -57,6 +57,51 @@ describe('Sector dashboards render against live CEO payloads', () => {
     expect(screen.queryByText('Active Client Sessions')).not.toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith('/dashboard/wifi');
     expect(api.get).toHaveBeenCalledWith('/dashboard/ultranet/sales-summary');
+  });
+
+  it('WifiDashboard — Ruijie hardware inventory reports ON devices as online', async () => {
+    (api.get as any).mockResolvedValue(liveWifi as any);
+    (ruijieApi.get as any).mockImplementation((path: string) => {
+      if (path === '/status') {
+        return Promise.resolve({
+          configured: true,
+          groupId: '9624342',
+          lastAccountingSync: null,
+          vouchers: { total: 0, bySyncStatus: { synced: 0, missing: 0, pending: 0, never: 0 }, withUsage: 0 },
+          pollingIntervalMin: '5',
+        });
+      }
+      if (path === '/devices') {
+        return Promise.resolve({
+          skipped: false,
+          devices: [{
+            sn: 'G1VQ7C8019773',
+            name: 'Preyone-Ruijie-OD-Velvet',
+            alias: 'Preyone-Ruijie-OD-Velvet',
+            commonType: 'AP',
+            productClass: 'RAP62-OD',
+            softwareVersion: 'ReyeeOS 2.420.0.2006',
+            onlineStatus: 'ON',
+            ip: '192.168.110.56',
+          }],
+        });
+      }
+      if (path === '/sessions') return Promise.resolve({ skipped: false, users: [] });
+      if (path === '/history') return Promise.resolve({ users: [] });
+      return Promise.resolve(undefined);
+    });
+
+    const { container } = render(<WifiDashboard />);
+    await screen.findByText('Preyone UltraNet WiFi');
+    fireEvent.click(screen.getByText('Network'));
+
+    expect(await screen.findByText('Preyone-Ruijie-OD-Velvet')).toBeInTheDocument();
+    expect(screen.getByText('ONLINE')).toBeInTheDocument();
+    expect(screen.queryByText('OFFLINE')).not.toBeInTheDocument();
+
+    // Local AP table is empty, so the hero falls back to the cloud inventory.
+    const heroValues = Array.from(container.querySelectorAll('.un-stat-value')).map((el) => el.textContent);
+    expect(heroValues[0]).toBe('100%');
   });
 
   it('TransitOperationsDashboard — live Mupota Bus Service aggregate', async () => {

@@ -1,0 +1,307 @@
+/* ============================================================================
+   ULTRANET CONCORD — one visual language for every Preyone UltraNet tab
+   ----------------------------------------------------------------------------
+   Purely cosmetic layer. It recolours/re-types the shared admin components
+   (.card, .stat-card, .data-table, buttons, inputs, modals, chips) inside
+   the UltraNet workspace ONLY, so Captive Portal, Access Points & Gateways,
+   Payment Logs, WiFi Users & Packages, Support, System Settings and
+   Notifications & Platform match the revamped WiFi dashboard
+   (UltraNetDashboard.css) exactly: same fonts, same glass panels, same
+   cyan/purple neon, same active-state treatment.
+
+   Safety properties:
+   - Scoped to `.admin-main[data-workspace='ultranet']` — Transit / POS
+     workspaces and the Starlink customer portal (own shell, no such
+     attribute) are untouched.
+   - Only presentational properties are overridden (background, border
+     colour, radius, shadow, blur, fonts, letter-spacing). Layout props
+     (display, padding, margin, width, position) are never touched, so no
+     page geometry or behaviour can change.
+   - CEO gold theming (.role-ceo) is preserved via explicit exceptions.
+   - Inline styles on individual elements still win over these rules.
+   ========================================================================== */
+
+.admin-main[data-workspace='ultranet'] {
+  --font-display: 'Space Grotesk', 'Montserrat', system-ui, sans-serif;
+  --font-body: 'Inter', 'Montserrat', system-ui, sans-serif;
+  --unc-cyan: #2df4ff;
+  --unc-cyan-soft: #8df9ff;
+  --unc-purple: #b06bff;
+  --unc-green: #38ffb0;
+  --unc-gold: #ffd166;
+  --unc-red: #ff5c7a;
+  --unc-line: rgba(130, 168, 255, 0.16);
+  --unc-line-strong: rgba(45, 244, 255, 0.42);
+  --unc-panel: linear-gradient(155deg, rgba(10, 14, 26, 0.8), rgba(6, 9, 18, 0.88));
+  --unc-mono: 'JetBrains Mono', 'Consolas', 'Menlo', monospace;
+  font-family: var(--font-body);
+}
+
+/* ── Panels & cards ───────────────────────────────────────────────────────── */
+.admin-main[data-workspace='ultranet'] .card,
+.admin-main[data-workspace='ultranet'] .glass-panel,
+.admin-main[data-workspace='ultranet'] .card-table {
+  background: var(--unc-panel);
+  border-color: var(--unc-line);
+  border-radius: 16px;
+  box-shadow:
+    0 18px 50px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  backdrop-filter: blur(16px) saturate(135%);
+}
+
+.admin-main[data-workspace='ultranet'] .stat-card {
+  background: var(--unc-panel);
+  border-color: var(--unc-line);
+  border-radius: 14px;
+  box-shadow:
+    0 16px 42px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+}
+
+.admin-main[data-workspace='ultranet'] .card:hover,
+.admin-main[data-workspace='ultranet'] .stat-card:hover {
+  border-color: var(--unc-line-strong);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.42),
+    0 0 26px rgba(45, 244, 255, 0.09);
+}
+
+/* ── Titles, labels, numerals ─────────────────────────────────────────────── */
+.admin-main[data-workspace='ultranet'] .page-title {
+  letter-spacing: -0.01em;
+  font-weight: 700;
+}
+
+.admin-main[data-workspace='ultranet'] .section-head-title {
+  letter-spacing: -0.01em;
+  font-weight: 700;
+}
+
+.admin-main[data-workspace='ultranet'] .stat-label {
+  font-family: var(--unc-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+}
+
+.admin-main[data-workspace='ultranet'] .stat-number {
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+
+.admin-main[data-workspace='ultranet'] .modal-title {
+  letter-spacing: -0.01em;
+  font-weight: 700;
+}
+
+/* ── Tables ───────────────────────────────────────────────────────────────── */
+.admin-main[data-workspace='ultranet'] .data-table th {
+  font-family: var(--unc-mono);
+  color: #aab9d6;
+  letter-spacing: 0.12em;
+  text-shadow: none;
+  background: rgba(45, 244, 255, 0.035);
+  border-bottom-color: var(--unc-line);
+}
+
+.admin-main[data-workspace='ultranet'] .data-table td {
+  border-bottom-color: rgba(130, 168, 255, 0.075);
+}
+
+.admin-main[data-workspace='ultranet'] .data-table tbody tr:hover td,
+.admin-main[data-workspace='ultranet'] .data-table tr:hover td {
+  background: rgba(45, 244, 255, 0.055);
+}
+
+.admin-main[data-workspace='ultranet'] .code-cell {
+  font-family: var(--unc-mono);
+  color: var(--unc-cyan-soft);
+}
+
+/* ── Buttons ──────────────────────────────────────────────────────────────── */
+.admin-main[data-workspace='ultranet'] .btn-primary {
+  background: linear-gradient(135deg, #2df4ff 0%, #6fd8ff 55%, #9bb6ff 100%);
+  border-radius: 10px;
+  color: #031018;
+  box-shadow:
+    0 8px 24px rgba(45, 244, 255, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.admin-main[data-workspace='ultranet'] .btn-primary:hover:not(:disabled) {
+  box-shadow:
+    0 10px 30px rgba(45, 244, 255, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.admin-main[data-workspace='ultranet'] .btn-secondary,
+.admin-main[data-workspace='ultranet'] .btn-sm,
+.admin-main[data-workspace='ultranet'] .btn-glass {
+  border-color: var(--unc-line);
+  border-radius: 10px;
+  font-family: var(--font-body);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.admin-main[data-workspace='ultranet'] .btn-secondary:hover,
+.admin-main[data-workspace='ultranet'] .btn-sm:hover,
+.admin-main[data-workspace='ultranet'] .btn-glass:hover {
+  border-color: rgba(45, 244, 255, 0.4);
+  color: #ffffff;
+  background: rgba(45, 244, 255, 0.12);
+  box-shadow: 0 0 18px rgba(45, 244, 255, 0.16);
+}
+
+/* Vouchers tab exception: Create / Generate keep their ORIGINAL
+   purple→pink primary colours (Vouchers.css), not the concord cyan. */
+.admin-main[data-workspace='ultranet'][data-section='vouchers'] .btn-primary {
+  background: linear-gradient(135deg, var(--purple), var(--pink));
+  color: #fff;
+  box-shadow: 0 4px 18px rgba(255, 0, 127, 0.25);
+}
+
+.admin-main[data-workspace='ultranet'][data-section='vouchers'] .btn-primary:hover:not(:disabled) {
+  box-shadow: 0 0 24px rgba(255, 0, 127, 0.45);
+}
+
+.admin-main[data-workspace='ultranet'] .btn-glass--gold:hover {
+  border-color: rgba(255, 209, 102, 0.5);
+  color: var(--unc-gold);
+  background: rgba(255, 209, 102, 0.14);
+  box-shadow: 0 8px 22px rgba(255, 209, 102, 0.18);
+}
+
+.admin-main[data-workspace='ultranet'] .btn-icon:hover {
+  border-color: rgba(45, 244, 255, 0.45);
+  color: var(--unc-cyan);
+}
+
+/* ── Filter pills / segmented controls ────────────────────────────────────── */
+.admin-main[data-workspace='ultranet'] .segmented-option {
+  font-family: var(--font-body);
+  border-radius: 9px;
+}
+
+.admin-main[data-workspace='ultranet'] .segmented-option:hover {
+  border-color: rgba(45, 244, 255, 0.28);
+  color: #ffffff;
+  background: rgba(45, 244, 255, 0.06);
+}
+
+.admin-main[data-workspace='ultranet'] .segmented-option.active {
+  background: linear-gradient(135deg, #2df4ff 0%, #6fd8ff 55%, #9bb6ff 100%);
+  border-color: transparent;
+  color: #031018;
+  text-shadow: none;
+  box-shadow:
+    0 8px 24px rgba(45, 244, 255, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+/* ── Form controls ────────────────────────────────────────────────────────── */
+.admin-main[data-workspace='ultranet'] input,
+.admin-main[data-workspace='ultranet'] select,
+.admin-main[data-workspace='ultranet'] textarea {
+  font-family: var(--font-body);
+}
+
+.admin-main[data-workspace='ultranet'] .form-select,
+.admin-main[data-workspace='ultranet'] .auth-field input,
+.admin-main[data-workspace='ultranet'] .auth-field select,
+.admin-main[data-workspace='ultranet'] .auth-field textarea,
+.admin-main[data-workspace='ultranet'] .input-with-btn input {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: var(--unc-line);
+  border-radius: 10px;
+  color: var(--text);
+}
+
+.admin-main[data-workspace='ultranet'] .form-select:focus,
+.admin-main[data-workspace='ultranet'] .auth-field input:focus,
+.admin-main[data-workspace='ultranet'] .auth-field select:focus,
+.admin-main[data-workspace='ultranet'] .auth-field textarea:focus,
+.admin-main[data-workspace='ultranet'] .input-with-btn input:focus {
+  border-color: rgba(45, 244, 255, 0.5);
+  box-shadow: 0 0 0 2px rgba(45, 244, 255, 0.14), 0 0 20px rgba(45, 244, 255, 0.1);
+}
+
+.admin-main[data-workspace='ultranet'] .auth-field label {
+  font-family: var(--unc-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* ── Badges & live pill ───────────────────────────────────────────────────── */
+.admin-main[data-workspace='ultranet'] .badge {
+  font-family: var(--unc-mono);
+  letter-spacing: 0.06em;
+}
+
+.admin-main[data-workspace='ultranet'] .live-pill {
+  font-family: var(--unc-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: #d9fff2;
+  background: rgba(56, 255, 176, 0.07);
+  border-color: rgba(56, 255, 176, 0.38);
+  box-shadow:
+    0 0 22px rgba(56, 255, 176, 0.12),
+    inset 0 0 14px rgba(56, 255, 176, 0.04);
+}
+
+.admin-main[data-workspace='ultranet'] .live-dot {
+  background: var(--unc-green);
+  box-shadow: 0 0 10px rgba(56, 255, 176, 0.7);
+}
+
+/* ── Modals ───────────────────────────────────────────────────────────────── */
+.admin-main[data-workspace='ultranet'] .modal-card {
+  background: var(--unc-panel);
+  border-color: var(--unc-line-strong);
+  border-radius: 18px;
+  box-shadow:
+    0 28px 70px rgba(0, 0, 0, 0.55),
+    0 0 34px rgba(45, 244, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+.admin-main[data-workspace='ultranet'] .modal-header {
+  background: transparent;
+  border-bottom-color: var(--unc-line);
+}
+
+.admin-main[data-workspace='ultranet'] .modal-close {
+  border-radius: 9px;
+}
+
+.admin-main[data-workspace='ultranet'] .modal-close:hover {
+  border-color: rgba(45, 244, 255, 0.4);
+  color: var(--unc-cyan);
+  background: rgba(45, 244, 255, 0.08);
+}
+
+/* ── CEO gold theming preserved ───────────────────────────────────────────── */
+.admin-main[data-workspace='ultranet'] .role-ceo .card {
+  border-color: rgba(255, 215, 0, 0.08);
+}
+
+.admin-main[data-workspace='ultranet'] .role-ceo .stat-card:hover {
+  border-color: rgba(255, 215, 0, 0.45);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.42),
+    0 0 16px rgba(255, 215, 0, 0.12);
+}
+
+.admin-main[data-workspace='ultranet'] .role-ceo .data-table th {
+  color: var(--unc-gold);
+  text-shadow: 0 0 10px rgba(255, 215, 0, 0.25);
+  border-bottom-color: rgba(255, 215, 0, 0.18);
+  background: linear-gradient(180deg, rgba(255, 215, 0, 0.06), transparent);
+}

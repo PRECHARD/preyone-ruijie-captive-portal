@@ -15,6 +15,7 @@ import {
 } from 'react-icons/fi';
 import './Dashboard.css';
 import './SectorDashboards.css';
+import './UltraNetDashboard.css';
 import { DEFAULT_REVENUE_TARGET, resolveMonthlyTarget, monthlyTargetPct } from '../utils/revenueTarget';
 
 interface SalesItemized { package_name: string; quantity: number; price: number; total_revenue: number }
@@ -96,7 +97,10 @@ interface RuijieStatusData {
   pollingIntervalMin: string;
 }
 
-const RG_DEVICE_ONLINE = new Set(['online', '1', 'up', 'true', 'yes', 'connected']);
+// Ruijie Cloud device inventory reports `onlineStatus` as the short
+// uppercase "ON" / "OFF" (verified live), while other surfaces use
+// online/1/true. Accept every variant so a healthy AP is never painted red.
+const RG_DEVICE_ONLINE = new Set(['on', 'online', '1', 'up', 'true', 'yes', 'connected', 'active', 'normal']);
 function rgOnline(d: RuijieDevice): boolean {
   return RG_DEVICE_ONLINE.has(String(d.onlineStatus ?? '').trim().toLowerCase());
 }
@@ -338,8 +342,19 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
     : 0;
   const radiusToday = (v?.authAccepts ?? 0) + (v?.authRejects ?? 0);
 
+  // Cloud AP fallback: the local ap_devices table can be empty while Ruijie
+  // Cloud is reporting live hardware. Use the cloud inventory for the hero
+  // uptime readout rather than inventing 0% or showing "—" while APs are up.
+  const rgApDevices = rgDevices.filter((d) => String(d.commonType ?? '').toUpperCase().includes('AP'));
+  const rgApOnline = rgApDevices.filter(rgOnline).length;
+  const rgHardwareOnline = rgDevices.filter(rgOnline).length;
+
   // Fully-dynamic hero figures (null = no source data yet → tile reads "—").
-  const apUptimePct = data && data.aps.total > 0 ? Math.round((data.aps.online / data.aps.total) * 100) : null;
+  const apUptimePct = data && data.aps.total > 0
+    ? Math.round((data.aps.online / data.aps.total) * 100)
+    : rgApDevices.length > 0
+      ? Math.round((rgApOnline / rgApDevices.length) * 100)
+      : null;
   const gwHealthPct = data && data.aps.gateways.total > 0 ? Math.round((data.aps.gateways.online / data.aps.gateways.total) * 100) : null;
   const authSuccessPct = radiusToday > 0 ? Math.round(((v?.authAccepts ?? 0) / radiusToday) * 100) : null;
   // Fleet-wide data telemetry — backend summary.telemetry preferred, with the
@@ -379,7 +394,13 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
           <div className="un-stat">
             <span className="un-stat-label">AP Uptime</span>
             <span className="un-stat-value un-cyan">{apUptimePct != null ? `${apUptimePct}%` : '—'}</span>
-            <span className="un-stat-sub">{data ? `${data.aps.online}/${data.aps.total} online` : 'loading'}</span>
+            <span className="un-stat-sub">
+              {data && data.aps.total > 0
+                ? `${data.aps.online}/${data.aps.total} local APs online`
+                : rgApDevices.length > 0
+                  ? `${rgApOnline}/${rgApDevices.length} cloud APs online`
+                  : data ? 'no APs registered' : 'loading'}
+            </span>
           </div>
           <div className="un-stat">
             <span className="un-stat-label">Gateway Health</span>
@@ -434,9 +455,11 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
         {/* ── Ruijie Cloud status strip — honest state, never faked ── */}
         {rgStatus && (
           <div className="un-ruijie-strip" title={`Polling every ${rgStatus.pollingIntervalMin} min · group ${rgStatus.groupId || '—'}`}>
-            <span className={'un-rdot' + (rgStatus.configured ? ' is-on' : ' is-off')} />
+            <span className={'un-rdot' + (rgNote ? ' is-warn' : rgStatus.configured ? ' is-on' : ' is-off')} />
             <span className="un-ruijie-strip-main">
-              {rgStatus.configured ? 'Ruijie Cloud linked' : 'Ruijie Cloud not configured'}
+              {rgNote
+                ? 'Ruijie Cloud degraded'
+                : rgStatus.configured ? 'Ruijie Cloud online' : 'Ruijie Cloud not configured'}
             </span>
             <span className="un-ruijie-strip-sep">·</span>
             <span>accounting {rgStatus.lastAccountingSync ? fmtAgo(rgStatus.lastAccountingSync) : 'never synced'}</span>
@@ -444,6 +467,14 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
             <span>{rgStatus.vouchers.bySyncStatus.synced}/{rgStatus.vouchers.total} vouchers synced</span>
             <span className="un-ruijie-strip-sep">·</span>
             <span>{rgSessions.length} live on cloud</span>
+            {rgDevices.length > 0 && (
+              <>
+                <span className="un-ruijie-strip-sep">·</span>
+                <span className={rgHardwareOnline === rgDevices.length ? 'un-strip-good' : 'un-strip-warn'}>
+                  {rgHardwareOnline}/{rgDevices.length} hardware online
+                </span>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -457,7 +488,7 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
               key={t.id}
               role="tab"
               aria-selected={tab === t.id}
-              className={'un-tab' + (tab === t.id ? ' is-active' : '')}
+              className={'un-tab un-tab--nav' + (tab === t.id ? ' is-active' : '')}
               onClick={() => setTab(t.id)}
             >
               <Icon size={14} />
