@@ -145,12 +145,12 @@ function DeviceCard({
 
       <div className="device-actions">
         {isSwitchable(device.kind) && (
-          <button className="btn ghost" type="button" disabled={busy || !device.online} onClick={() => onCommand(on ? 'off' : 'on')}>
+          <button className={`btn ${on ? 'primary' : 'ghost'}`} type="button" disabled={busy || !device.online} onClick={() => onCommand(on ? 'off' : 'on')}>
             {on ? 'Turn off' : 'Turn on'}
           </button>
         )}
         {device.kind === 'lock' && (
-          <button className="btn ghost" type="button" disabled={busy || !device.online} onClick={() => onCommand(on ? 'unlock' : 'lock')}>
+          <button className={`btn ${on ? 'primary' : 'ghost'}`} type="button" disabled={busy || !device.online} onClick={() => onCommand(on ? 'unlock' : 'lock')}>
             {on ? 'Unlock' : 'Lock'}
           </button>
         )}

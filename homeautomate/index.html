@@ -3,7 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0a0612" />
+    <meta name="theme-color" content="#060a10" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <link rel="icon" type="image/png" href="/favicon/favicon-96x96.png" sizes="96x96" />
     <link rel="shortcut icon" href="/favicon/favicon.ico" />
     <link rel="apple-touch-icon" sizes="180x180" href="/favicon/apple-touch-icon.png" />
@@ -41,10 +47,10 @@
     </script>
     <style>
       /* Boot loader — Preyone Home (violet/cyan theme). */
-      #boot-loader{--bl-bg:#0a0612;--bl-ring:#b026ff,#7c3aed,#2d5bff,#00d4ff,#b026ff;--bl-text:#c084fc,#b026ff,#00d4ff;--bl-glow-1:rgba(176,38,255,.32);--bl-glow-2:rgba(0,212,255,.20);--bl-font:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(20px,5vh,40px);background:var(--bl-bg,#0a0612);transition:opacity .4s ease,visibility .4s ease}
+      #boot-loader{--bl-bg:#060a10;--bl-ring:#22d3ee,#0284c7,#0ea5e9,#00d4ff,#22d3ee;--bl-text:#7dd3fc,#22d3ee,#00d4ff;--bl-glow-1:rgba(34,  211,238,.32);--bl-glow-2:rgba(0,212,255,.20);--bl-font:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(20px,5vh,40px);background:var(--bl-bg,#060a10);transition:opacity .4s ease,visibility .4s ease}
       #root:not(:empty)~#boot-loader,#boot-loader.is-hidden{opacity:0;visibility:hidden;pointer-events:none}
       .boot-spinner{width:clamp(80px,20vw,160px);height:clamp(80px,20vw,160px);border-radius:50%;position:relative;display:flex;align-items:center;justify-content:center;background:conic-gradient(from 0deg,var(--bl-ring));animation:boot-spin 1.4s cubic-bezier(.45,.05,.55,.95) infinite;box-shadow:0 0 clamp(20px,5vw,60px) var(--bl-glow-1),0 0 clamp(40px,8vw,100px) var(--bl-glow-2)}
-      .boot-spinner-inner{width:clamp(60px,15vw,128px);height:clamp(60px,15vw,128px);border-radius:50%;background:var(--bl-bg,#0a0612);display:flex;align-items:center;justify-content:center;position:absolute}
+      .boot-spinner-inner{width:clamp(60px,15vw,128px);height:clamp(60px,15vw,128px);border-radius:50%;background:var(--bl-bg,#060a10);display:flex;align-items:center;justify-content:center;position:absolute}
       .boot-spinner-inner img{width:clamp(32px,8vw,72px);height:clamp(32px,8vw,72px);display:block;animation:boot-pulse 1.5s ease-in-out infinite}
       .boot-text{font-family:var(--bl-font,'Inter',system-ui,sans-serif);font-size:clamp(11px,2.5vw,16px);font-weight:600;letter-spacing:.2em;text-transform:uppercase;text-align:center;padding:0 1.5rem;background:linear-gradient(90deg,var(--bl-text));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;animation:boot-pulse-text 1.5s ease-in-out infinite}
       @keyframes boot-spin{to{transform:rotate(360deg)}}
