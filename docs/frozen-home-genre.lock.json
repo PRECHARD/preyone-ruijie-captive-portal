@@ -1,0 +1,14 @@
+{
+  "lock": "home-carbon-control-room-genre",
+  "lockedAt": "2026-12-12T18:12:43.194Z",
+  "reason": "User-approved freeze of the Preyone Home (homeautomate.preyone.com) carbon control-room design: carbon/graphite surfaces, electric cyan (#22d3ee) signal color, sky depth, amber energy/warning accent, signal-green live states, Space Grotesk display type + JetBrains Mono telemetry type. Locked after deployment and end-to-end verification on 2026-12-12.",
+  "unlock": "Explicit user approval required. Update this manifest with the new SHA-256 hashes in the same change that unlocks it.",
+  "hashNote": "Hashes are SHA-256 of LF-normalized bytes (CRLF-insensitive), so Windows and Linux checkouts agree. Verify with: npm run verify:home-genre-lock",
+  "files": {
+    "homeautomate/index.html": "8e0e4205939e9b2183e8e80cee0c30e3782e55f7df4e8b371e53788a912de633",
+    "homeautomate/src/main.tsx": "63692395b744974ab1ff11fbcef81d00784f425e3a736b464290976460c33f7c",
+    "homeautomate/src/styles.css": "84de961d6b94f44936f1cd25cdc3d80348a1db54ea2d634cc79e9878b2049368",
+    "homeautomate/src/landing.css": "e260564b21ebbe53badf113169b9e9072c398d7ae471a1b287c040ccb7226591",
+    "homeautomate/src/theme.ts": "39f1fbbcc9a6acfba420103b1b08c762dfb14fea09323abc54fa90e38f186a77"
+  }
+}

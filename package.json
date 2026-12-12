@@ -19,7 +19,8 @@
     "sync:ruijie-mappings": "node -r ts-node/register/transpile-only scripts/sync-ruijie-mappings.ts",
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "verify:route-templates": "ts-node -T scripts/verify-route-templates.ts"
+    "verify:route-templates": "ts-node -T scripts/verify-route-templates.ts",
+    "verify:home-genre-lock": "node scripts/verify-home-genre-lock.mjs"
   },
   "dependencies": {
     "axios": "^1.18.1",
