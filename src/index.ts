@@ -25,6 +25,7 @@ import { systemAdminRouter } from './routes/systemAdmin';
 import { starlinkRouter } from './routes/starlink';
 import { starlinkAdminRouter } from './routes/starlinkAdmin';
 import { homeAutomateRouter } from './routes/homeautomate';
+import { homeSignupRouter } from './routes/homeSignup';
 import { marketingRouter } from './routes/marketing';
 import { ruijieRouter } from './routes/ruijie';
 import { currencyRouter } from './routes/currency';
@@ -691,6 +692,9 @@ app.use('/api/starlink', starlinkRouter);
 // Home automation (homeautomate.preyone.com): device CRUD, telemetry, triggers
 // and the StarLink uptime feed. The live push channel is the WebSocket upgrade
 // handler attached to the HTTP server below (/api/homeautomate/stream).
+// Public home account lifecycle (signup/verify/reset) mounts FIRST on the same
+// prefix: it only defines /auth/* and falls through to the protected router.
+app.use('/api/homeautomate', homeSignupRouter);
 app.use('/api/homeautomate', homeAutomateRouter);
 // Public marketing copy for the Home Automation SPA pages (/platform, /scenes,
 // /solutions/*, /how-it-works, /contact). Read-only static JSON; mounted with an

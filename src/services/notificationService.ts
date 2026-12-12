@@ -75,7 +75,7 @@ function senderAddress(): string {
   return 'support@preyone.com';
 }
 
-async function sendMail(
+export async function sendMail(
   to: string,
   subject: string,
   html: string,

@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildHomePasswordChangedHtml,
+  buildHomePasswordResetHtml,
+  buildHomeVerificationHtml,
+  buildHomeWelcomeHtml,
+  HOME_BASE_URL,
+} from '../src/services/homeEmail';
+
+describe('Preyone Home email templates', () => {
+  it('verification links to the home verify page with the token', () => {
+    const html = buildHomeVerificationHtml('Tendai M', 'tok123');
+    expect(html).toContain(`${HOME_BASE_URL}/verify-email?token=tok123`);
+    expect(html).toContain('Verify email address');
+    // Carbon control-room genre: carbon panel + electric cyan action.
+    expect(html).toContain('#060a10');
+    expect(html).toContain('#0891b2');
+  });
+
+  it('welcome names the home and links to home sign-in', () => {
+    const html = buildHomeWelcomeHtml('Tendai M', 'The Mbare Home');
+    expect(html).toContain('The Mbare Home');
+    expect(html).toContain(`${HOME_BASE_URL}/login`);
+  });
+
+  it('password reset links to the home reset page, valid 1 hour', () => {
+    const html = buildHomePasswordResetHtml('Tendai M', 'tok456');
+    expect(html).toContain(`${HOME_BASE_URL}/reset-password?token=tok456`);
+    expect(html).toContain('1 hour');
+  });
+
+  it('password-changed notice points back to sign-in', () => {
+    const html = buildHomePasswordChangedHtml('Tendai M');
+    expect(html).toContain('Password changed');
+    expect(html).toContain(`${HOME_BASE_URL}/login`);
+  });
+
+  it('escapes HTML in user-supplied names', () => {
+    const html = buildHomeVerificationHtml('<script>alert(1)</script>', 'tok');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;script&gt;');
+  });
+});
