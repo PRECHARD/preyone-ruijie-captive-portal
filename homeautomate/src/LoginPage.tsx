@@ -71,16 +71,17 @@ function LoginPanel({ onSignedIn, onBack, onSignup }: { onSignedIn: () => void; 
             ← Back to home
           </button>
         )}
-        <div className="auth-brand">
+        <div className="auth-brand ha-auth-brand">
           <img
-            className="ha-logo ha-logo-sm"
+            className="ha-logo-white ha-logo-sm"
             src="/images/preyonenoneglow-logo-400.png"
             alt="Preyone"
-            width={130}
-            height={26}
+            width={150}
+            height={36}
             decoding="async"
           />
-          <span>Home</span>
+          <span className="ha-brand-divider" aria-hidden />
+          <span className="ha-auth-home">HOME</span>
         </div>
         <h1>{challenge ? 'Two-factor code' : forgot ? (forgotSent ? 'Check your inbox' : 'Reset your password') : 'Welcome back'}</h1>
         <p>
@@ -199,7 +200,7 @@ export function LoginPage({ onBack, onSignedIn, onSignup }: { onBack: () => void
     <div className="login-page">
       <aside className="login-aside">
         <a
-          className="ha-brand"
+          className="ha-brand ha-auth-brand"
           href="/"
           onClick={(e) => {
             e.preventDefault();
@@ -207,15 +208,17 @@ export function LoginPage({ onBack, onSignedIn, onSignup }: { onBack: () => void
           }}
         >
           <img
-            className="ha-logo"
+            className="ha-logo-white"
             src="/images/preyonenoneglow-logo-400.png"
             alt="Preyone"
-            width={168}
-            height={36}
+            width={220}
+            height={64}
             decoding="async"
           />
-          <span className="ha-brand-text">
-            <small>Home</small>
+          <span className="ha-brand-divider" aria-hidden />
+          <span className="ha-brand-stack">
+            <span className="ha-brand-kicker">Preyone 360</span>
+            <strong>HOME</strong>
           </span>
         </a>
         <h2>The intelligent home starts here.</h2>

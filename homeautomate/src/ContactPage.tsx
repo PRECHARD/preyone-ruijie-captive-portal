@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './icons';
 import { MarketingShell } from './PageShell';
+import { PageSpinner } from './PageSpinner';
 import { applyPageMeta, fetchMarketingPage, type ContactPageData } from './marketing';
 
 type LoadState =
@@ -39,10 +40,7 @@ export function ContactPage({
   return (
     <MarketingShell path="/contact" onNavigate={onNavigate} onLogin={onLogin}>
       {state.status === 'loading' ? (
-        <div className="ha-page-loading" aria-busy="true">
-          <span className="ha-page-spinner" aria-hidden />
-          <p>Connecting you to the team…</p>
-        </div>
+        <PageSpinner label="Connecting you to the team…" />
       ) : state.status === 'error' ? (
         <div className="ha-page-error" role="alert">
           <span className="ha-page-error-icon"><Icon name="satellite" /></span>

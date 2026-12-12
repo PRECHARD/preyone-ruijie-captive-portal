@@ -1,7 +1,6 @@
 import type { MouseEvent } from 'react';
 import { Icon } from './icons';
 import { MarketingShell } from './PageShell';
-import { HouseArt } from './HouseArt';
 import { GADGETS, PACKAGES, SERVICES } from './catalogue';
 
 /**
@@ -26,7 +25,7 @@ export function ProductsPage({
   return (
     <MarketingShell path="/products" onNavigate={onNavigate} onLogin={onLogin}>
       <section className="ha-products-hero">
-        <HouseArt variant="exterior" className="ha-house-bg" />
+        <img className="ha-house-bg" src="/images/houses/luxury-home-night.jpg" alt="Luxury smart home glowing at dusk" decoding="async" />
         <div className="ha-products-hero-overlay">
           <span className="ha-eyebrow"><span className="ha-pulse" /> Products &amp; packages</span>
           <h1>A smart home, installed.</h1>
@@ -103,7 +102,7 @@ export function ProductsPage({
         </div>
 
         <figure className="ha-house-band">
-          <HouseArt variant="interior" className="ha-house-band-art" />
+          <img className="ha-house-band-art" src="/images/houses/smart-living-evening.jpg" alt="Spacious living room with panoramic windows in the evening" loading="lazy" decoding="async" />
           <figcaption>
             <strong>Evenings, automated.</strong>
             <span> Curtains close at sunset, lighting warms to scene level and the gate locks itself — from one tap.</span>

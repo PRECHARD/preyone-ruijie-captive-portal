@@ -2,7 +2,6 @@ import { Icon, type IconName } from './icons';
 import './landing.css';
 import { MarketingNav } from './MarketingNav';
 import { SiteFooter } from './SiteFooter';
-import { HouseArt } from './HouseArt';
 import { GADGETS, PACKAGES } from './catalogue';
 
 /**
@@ -368,14 +367,14 @@ export function LandingPage({
           </div>
           <div className="ha-house-duo">
             <figure className="ha-house-card">
-              <HouseArt variant="exterior" className="ha-house-card-art" />
+              <img className="ha-house-card-art" src="/images/houses/luxury-home-night.jpg" alt="Luxury smart home glowing at dusk" loading="lazy" decoding="async" />
               <figcaption>
                 <strong>Arrive home to lights, gate and climate already right.</strong>
                 <span> Geofence scenes run your arrival routine before you reach the door.</span>
               </figcaption>
             </figure>
             <figure className="ha-house-card">
-              <HouseArt variant="interior" className="ha-house-card-art" />
+              <img className="ha-house-card-art" src="/images/houses/dark-living-room.jpg" alt="Dark modern living room with media wall, ambient shelf lighting and automated curtains" loading="lazy" decoding="async" />
               <figcaption>
                 <strong>Evenings on one tap.</strong>
                 <span> Curtains, lighting, audio and security respond as one scene.</span>

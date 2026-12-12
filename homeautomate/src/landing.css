@@ -1659,3 +1659,57 @@ a.ha-contact-channel:hover {
 .ha-terms { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.55; color: #9db4c8; margin: 4px 0 16px; cursor: pointer; }
 .ha-terms input { margin-top: 3px; accent-color: #22d3ee; width: 16px; height: 16px; flex: 0 0 auto; }
 .gate-icon svg { width: 22px; height: 22px; color: #22d3ee; }
+
+/* ── Unified full-page spinner (mirrors the boot loader) ───────────── */
+.ha-boot {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: clamp(20px, 5vh, 40px);
+  background: #060a10;
+}
+.ha-boot-ring {
+  width: clamp(80px, 20vw, 160px); height: clamp(80px, 20vw, 160px);
+  border-radius: 50%; position: relative;
+  display: flex; align-items: center; justify-content: center;
+  background: conic-gradient(from 0deg, #22d3ee, #0284c7, #38bdf8, #ffb020, #22d3ee);
+  animation: ha-boot-spin 1.4s cubic-bezier(.45, .05, .55, .95) infinite;
+  box-shadow: 0 0 clamp(20px, 5vw, 60px) rgba(34, 211, 238, 0.32), 0 0 clamp(40px, 8vw, 100px) rgba(255, 176, 32, 0.18);
+}
+.ha-boot-ring-inner {
+  width: clamp(60px, 15vw, 128px); height: clamp(60px, 15vw, 128px);
+  border-radius: 50%; background: #060a10;
+  display: flex; align-items: center; justify-content: center; position: absolute;
+}
+.ha-boot-ring-inner img { width: clamp(32px, 8vw, 72px); height: clamp(32px, 8vw, 72px); display: block; animation: ha-boot-pulse 1.5s ease-in-out infinite; }
+.ha-boot-text {
+  font-family: 'JetBrains Mono', monospace; font-size: clamp(11px, 2.5vw, 15px); font-weight: 600;
+  letter-spacing: 0.22em; text-transform: uppercase; text-align: center; padding: 0 1.5rem;
+  background: linear-gradient(90deg, #7dd3fc, #22d3ee, #ffb020);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: transparent;
+  animation: ha-boot-pulse 1.5s ease-in-out infinite;
+}
+@keyframes ha-boot-spin { to { transform: rotate(360deg); } }
+@keyframes ha-boot-pulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .ha-boot-ring { animation-duration: 3s; }
+  .ha-boot-ring-inner img, .ha-boot-text { animation: none; }
+}
+
+/* ── White nav-style logo for auth surfaces ────────────────────────── */
+.ha-logo-white {
+  height: 44px; width: auto; max-width: 230px; object-fit: contain;
+  filter: brightness(0) invert(1) drop-shadow(0 0 16px rgba(255, 255, 255, 0.2));
+}
+.ha-logo-white.ha-logo-sm { height: 30px; max-width: 170px; }
+.ha-auth-brand { display: flex; align-items: center; gap: 16px; }
+.ha-auth-brand .ha-brand-divider { height: 38px; flex: 0 0 auto; }
+.ha-auth-home {
+  font-family: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  font-weight: 700; font-size: 17px; letter-spacing: 0.18em; color: #f2f8ff; line-height: 1;
+}
+
+/* Real house photography */
+.ha-house-bg { object-fit: cover; object-position: center; }
+.ha-house-band-art { aspect-ratio: 16 / 7; object-fit: cover; object-position: center; }
+.ha-house-card-art { aspect-ratio: 4 / 3; object-fit: cover; object-position: center; }

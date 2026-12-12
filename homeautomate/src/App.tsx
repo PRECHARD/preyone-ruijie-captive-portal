@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { LandingPage } from './LandingPage';
+import { PageSpinner } from './PageSpinner';
 import { applyPageMeta, isMarketingPath } from './marketing';
 
 /**
@@ -85,12 +86,8 @@ function routeFromPath(pathname: string): Route {
 }
 
 function RouteFallback() {
-  return (
-    <div className="ha-page-loading" aria-busy="true">
-      <span className="ha-page-spinner" aria-hidden />
-      <p>Loading Preyone Home…</p>
-    </div>
-  );
+  // The single full-page spinner (same design as the boot loader).
+  return <PageSpinner />;
 }
 
 export default function App() {

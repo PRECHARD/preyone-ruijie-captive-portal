@@ -33,9 +33,13 @@ async function postJson(path: string, body: Record<string, unknown>): Promise<{ 
 function BrandAside({ heading, points, foot }: { heading: string; points: string[]; foot: string }) {
   return (
     <aside className="login-aside">
-      <div className="ha-brand">
-        <img className="ha-logo" src="/images/preyonenoneglow-logo-400.png" alt="Preyone" width={168} height={36} decoding="async" />
-        <span className="ha-brand-text"><small>Home</small></span>
+      <div className="ha-brand ha-auth-brand">
+        <img className="ha-logo-white" src="/images/preyonenoneglow-logo-400.png" alt="Preyone" width={220} height={64} decoding="async" />
+        <span className="ha-brand-divider" aria-hidden />
+        <span className="ha-brand-stack">
+          <span className="ha-brand-kicker">Preyone 360</span>
+          <strong>HOME</strong>
+        </span>
       </div>
       <h2>{heading}</h2>
       <ul>
@@ -135,9 +139,10 @@ export function SignUpPage({ onBack, onLogin }: { onBack: () => void; onLogin: (
               </>
             ) : (
               <form onSubmit={submit} noValidate={false}>
-                <div className="auth-brand">
-                  <img className="ha-logo ha-logo-sm" src="/images/preyonenoneglow-logo-400.png" alt="Preyone" width={130} height={26} decoding="async" />
-                  <span>Home</span>
+                <div className="auth-brand ha-auth-brand">
+                  <img className="ha-logo-white ha-logo-sm" src="/images/preyonenoneglow-logo-400.png" alt="Preyone" width={150} height={36} decoding="async" />
+                  <span className="ha-brand-divider" aria-hidden />
+                  <span className="ha-auth-home">HOME</span>
                 </div>
                 <h1>Create your account</h1>
                 <p>Set up your Preyone Home in under a minute. We’ll email a verification link to activate it.</p>

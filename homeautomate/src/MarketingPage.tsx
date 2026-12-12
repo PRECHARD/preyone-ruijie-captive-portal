@@ -1,6 +1,7 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { Icon, type IconName } from './icons';
 import { MarketingShell } from './PageShell';
+import { PageSpinner } from './PageSpinner';
 import { applyPageMeta, fetchMarketingPage, type MarketingPageData } from './marketing';
 
 type LoadState =
@@ -136,12 +137,7 @@ function Article({
 }
 
 function LoadingState() {
-  return (
-    <div className="ha-page-loading" aria-busy="true">
-      <span className="ha-page-spinner" aria-hidden />
-      <p>Loading command centre…</p>
-    </div>
-  );
+  return <PageSpinner label="Loading command centre…" />;
 }
 
 function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {

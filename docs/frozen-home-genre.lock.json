@@ -1,14 +1,14 @@
 {
   "lock": "home-carbon-control-room-genre",
-  "lockedAt": "2026-12-12T18:48:06.119Z",
-  "reason": "User-approved freeze of the Preyone Home (homeautomate.preyone.com) carbon control-room design: carbon/graphite surfaces, electric cyan (#22d3ee) signal color, sky depth, amber energy/warning accent, signal-green live states, Space Grotesk display type + JetBrains Mono telemetry type. Locked after deployment and end-to-end verification on 2026-12-12; re-locked the same day after the approved catalogue/pricing showcase, signup/verify/reset pages and dashboard filter expansion (palette and typography preserved, hashes updated).",
+  "lockedAt": "2026-12-12T19:11:05.280Z",
+  "reason": "User-approved freeze of the Preyone Home (homeautomate.preyone.com) carbon control-room design: carbon/graphite surfaces, electric cyan (#22d3ee) signal color, sky depth, amber energy/warning accent, signal-green live states, Space Grotesk display type + JetBrains Mono telemetry type. Locked after deployment and end-to-end verification on 2026-12-12; re-locked the same day after the approved catalogue/pricing showcase, signup/verify/reset pages and dashboard filter expansion (palette and typography preserved, hashes updated); re-locked again after the approved unified-spinner, white auth-logo and real house photography pass.",
   "unlock": "Explicit user approval required. Update this manifest with the new SHA-256 hashes in the same change that unlocks it.",
   "hashNote": "Hashes are SHA-256 of LF-normalized bytes (CRLF-insensitive), so Windows and Linux checkouts agree. Verify with: npm run verify:home-genre-lock",
   "files": {
     "homeautomate/index.html": "8e0e4205939e9b2183e8e80cee0c30e3782e55f7df4e8b371e53788a912de633",
     "homeautomate/src/main.tsx": "63692395b744974ab1ff11fbcef81d00784f425e3a736b464290976460c33f7c",
     "homeautomate/src/styles.css": "0186ebb8e2bfe45b70814f08cd1ef5be5b88363f25b37a47b15f85fb830ad737",
-    "homeautomate/src/landing.css": "795e76b70bc5c7dd4dbff6ece62125ef21cf04de01c3fb479afd1c4c8074f704",
+    "homeautomate/src/landing.css": "d2eb07c3268c2198865f1e7797c69b71151a92edf17e997a71f1d0e6587a4d01",
     "homeautomate/src/theme.ts": "39f1fbbcc9a6acfba420103b1b08c762dfb14fea09323abc54fa90e38f186a77"
   }
 }
