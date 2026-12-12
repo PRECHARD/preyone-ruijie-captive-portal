@@ -2,6 +2,8 @@ import { Icon, type IconName } from './icons';
 import './landing.css';
 import { MarketingNav } from './MarketingNav';
 import { SiteFooter } from './SiteFooter';
+import { HouseArt } from './HouseArt';
+import { GADGETS, PACKAGES } from './catalogue';
 
 /**
  * Public landing page for homeautomate.preyone.com.
@@ -61,10 +63,12 @@ export function LandingPage({
   onLogin,
   onSubscribe,
   onNavigate,
+  onSignup,
 }: {
   onLogin: () => void;
   onSubscribe: () => void;
   onNavigate: (path: string) => void;
+  onSignup: () => void;
 }) {
   return (
     <div className="ha-landing ha-landing--nav">
@@ -315,6 +319,81 @@ export function LandingPage({
               <h3>Control</h3>
               <p>Sign in from any browser. Commands land on the device in under 120 ms and stream back instantly.</p>
             </div>
+          </div>
+        </section>
+
+        <section className="ha-section" id="pricing">
+          <div className="ha-section-head">
+            <span className="ha-eyebrow"><span className="ha-pulse" /> Packages &amp; pricing</span>
+            <h2>Smart from $1,500. Fully intelligent from $3,000.</h2>
+            <p>Both packages are designed, installed and programmed for you — devices, scenes, app and voice control included.</p>
+          </div>
+          <div className="ha-tier-grid">
+            {PACKAGES.map((tier) => (
+              <article className={`ha-tier-card${tier.featured ? ' is-featured' : ''}`} key={tier.id}>
+                {tier.featured && <span className="ha-tier-badge">Most complete</span>}
+                <span className="ha-eyebrow"><span className="ha-pulse" /> {tier.level}</span>
+                <h3>{tier.name}</h3>
+                <p className="ha-tier-best">{tier.bestFor}</p>
+                <p className="ha-tier-blurb">{tier.blurb}</p>
+                <div className="ha-tier-price">
+                  <span>{tier.price}</span>
+                  <small>{tier.priceNote}{tier.leadTime ? ` · ${tier.leadTime}` : ''}</small>
+                </div>
+                <ul className="ha-tier-features">
+                  {tier.features.slice(0, 6).map((feature) => (
+                    <li key={feature}><Icon name="check" /> {feature}</li>
+                  ))}
+                </ul>
+                <div className="ha-cta-row">
+                  <button className="ha-btn ha-btn-primary" type="button" onClick={onSignup}>
+                    <Icon name="key" />
+                    {tier.cta}
+                  </button>
+                  <button className="ha-btn ha-btn-ghost" type="button" onClick={() => onNavigate('/products')}>
+                    Full catalogue
+                    <Icon name="arrow" />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="ha-section ha-page-section" id="showcase">
+          <div className="ha-section-head">
+            <span className="ha-eyebrow"><span className="ha-pulse" /> Inside real homes</span>
+            <h2>High-class homes, quietly intelligent.</h2>
+            <p>Every switch, curtain, lock and camera in the showcase below is part of one Preyone Home system.</p>
+          </div>
+          <div className="ha-house-duo">
+            <figure className="ha-house-card">
+              <HouseArt variant="exterior" className="ha-house-card-art" />
+              <figcaption>
+                <strong>Arrive home to lights, gate and climate already right.</strong>
+                <span> Geofence scenes run your arrival routine before you reach the door.</span>
+              </figcaption>
+            </figure>
+            <figure className="ha-house-card">
+              <HouseArt variant="interior" className="ha-house-card-art" />
+              <figcaption>
+                <strong>Evenings on one tap.</strong>
+                <span> Curtains, lighting, audio and security respond as one scene.</span>
+              </figcaption>
+            </figure>
+          </div>
+          <div className="ha-gadget-strip" aria-label="Home automation devices">
+            {GADGETS.map((gadget) => (
+              <span className={`ha-gadget-chip tone-${gadget.tone}`} key={gadget.name}>
+                <Icon name={gadget.icon} /> {gadget.name}
+              </span>
+            ))}
+          </div>
+          <div className="ha-cta-row ha-showcase-cta">
+            <button className="ha-btn ha-btn-ghost" type="button" onClick={() => onNavigate('/products')}>
+              Explore every product
+              <Icon name="arrow" />
+            </button>
           </div>
         </section>
 

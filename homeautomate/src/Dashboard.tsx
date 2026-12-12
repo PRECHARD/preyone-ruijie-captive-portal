@@ -8,7 +8,6 @@ import {
   type IotEvent,
   type StreamEvent,
   type Summary,
-  type ThemeResponse,
   type Trigger,
   type UptimeSummary,
 } from './api';
@@ -190,6 +189,39 @@ export function Dashboard({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showTriggerForm, setShowTriggerForm] = useState(false);
   const [showDeviceForm, setShowDeviceForm] = useState(false);
+  const [query, setQuery] = useState('');
+  const [roomFilter, setRoomFilter] = useState('__all__');
+  const [onlineOnly, setOnlineOnly] = useState(false);
+
+  const rooms = useMemo(() => {
+    const set = new Set<string>();
+    devices.forEach((d) => { if (d.room) set.add(d.room); });
+    return [...set].sort();
+  }, [devices]);
+
+  const filteredDevices = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return devices.filter((d) => {
+      if (q && !`${d.name} ${d.room ?? ''} ${d.kind} ${d.transport}`.toLowerCase().includes(q)) return false;
+      if (roomFilter !== '__all__' && (d.room || 'Unassigned') !== roomFilter) return false;
+      if (onlineOnly && !d.online) return false;
+      return true;
+    });
+  }, [devices, query, roomFilter, onlineOnly]);
+
+  const groupedDevices = useMemo(() => {
+    const groups = new Map<string, IotDevice[]>();
+    filteredDevices.forEach((d) => {
+      const room = d.room || 'Unassigned';
+      const list = groups.get(room) ?? [];
+      list.push(d);
+      groups.set(room, list);
+    });
+    return [...groups.entries()];
+  }, [filteredDevices]);
+
+  const groupedMode = roomFilter === '__all__' && !query.trim() && !onlineOnly;
+  const clearFilters = () => { setQuery(''); setRoomFilter('__all__'); setOnlineOnly(false); };
 
   const socketRef = useRef<WebSocket | null>(null);
   const retriesRef = useRef(0);
@@ -217,10 +249,10 @@ export function Dashboard({
     setLoading(true);
     setError(null);
     try {
-      // Auth probe: the portal answers 401/403 for signed-out staff, and that
-      // gates the console. The merchant palette in the payload is ignored —
-      // Preyone Home always wears the Preyone 360 brand.
-      await api.get<ThemeResponse>('/api/pos/theme');
+      // Boot through the home API itself: 401/403 there gates the console.
+      // (The old /api/pos/theme probe also required the POS module, which
+      // locked home-only customer companies out of their own dashboard.)
+      // Preyone Home always wears the fixed Preyone brand tokens.
       applyPreyoneBrand();
       await refreshAll();
       setAuthError(null);
@@ -395,6 +427,15 @@ export function Dashboard({
   const maxEnergy = Math.max(1, ...energySeries);
   const energyCost = (summary?.energy.kwhToday ?? 0) * (summary?.energy.ratePerKwh ?? 0);
 
+  const renderDeviceCard = (device: IotDevice) => (
+    <DeviceCard
+      key={device.id}
+      device={device}
+      busy={busyId === device.id}
+      onCommand={(action, value) => void runCommand(device, action, value)}
+    />
+  );
+
   if (authError) return <AccessGate failure={authError} onLogin={onLogin} onHome={onHome} />;
 
   return (
@@ -522,16 +563,60 @@ export function Dashboard({
                     No devices yet. <button className="btn" type="button" onClick={() => void seedDemo()}>Create a demo home</button>
                   </div>
                 ) : (
-                  <div className="grid devices">
-                    {devices.map((device) => (
-                      <DeviceCard
-                        key={device.id}
-                        device={device}
-                        busy={busyId === device.id}
-                        onCommand={(action, value) => void runCommand(device, action, value)}
+                  <>
+                    <div className="dash-filters">
+                      <input
+                        className="input dash-search"
+                        type="search"
+                        placeholder="Search devices, rooms, types…"
+                        aria-label="Search devices"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
                       />
-                    ))}
-                  </div>
+                      <button
+                        className={`filter-chip${roomFilter === '__all__' ? ' is-active' : ''}`}
+                        type="button"
+                        onClick={() => setRoomFilter('__all__')}
+                      >
+                        All rooms
+                      </button>
+                      {rooms.map((room) => (
+                        <button
+                          key={room}
+                          className={`filter-chip${roomFilter === room ? ' is-active' : ''}`}
+                          type="button"
+                          onClick={() => setRoomFilter(room)}
+                        >
+                          {room}
+                        </button>
+                      ))}
+                      <button
+                        className={`filter-chip${onlineOnly ? ' is-active' : ''}`}
+                        type="button"
+                        aria-pressed={onlineOnly}
+                        onClick={() => setOnlineOnly((v) => !v)}
+                      >
+                        Online only
+                      </button>
+                      <span className="muted small">{filteredDevices.length} of {devices.length} devices</span>
+                    </div>
+
+                    {filteredDevices.length === 0 ? (
+                      <div className="empty">
+                        No devices match your filters.{' '}
+                        <button className="btn" type="button" onClick={clearFilters}>Clear filters</button>
+                      </div>
+                    ) : groupedMode ? (
+                      groupedDevices.map(([room, list]) => (
+                        <div key={room}>
+                          <div className="device-group-title">{room} · {list.length}</div>
+                          <div className="grid devices">{list.map(renderDeviceCard)}</div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="grid devices">{filteredDevices.map(renderDeviceCard)}</div>
+                    )}
+                  </>
                 )}
               </section>
 

@@ -20,7 +20,14 @@ export type IconName =
   | 'phone'
   | 'chat'
   | 'pin'
-  | 'menu';
+  | 'menu'
+  | 'speaker'
+  | 'curtain'
+  | 'garage'
+  | 'frost'
+  | 'intercom'
+  | 'sensor'
+  | 'hub';
 
 const ICON_PATHS: Record<IconName, ReactNode> = {
   bolt: <path d="M13 2 4.5 13.5H11l-1 8.5L19.5 10H13Z" />,
@@ -108,6 +115,51 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  speaker: (
+    <>
+      <circle cx="12" cy="12" r="3.2" />
+      <path d="M12 5.6a6.4 6.4 0 0 1 6.4 6.4M12 2.8a9.2 9.2 0 0 1 9.2 9.2" />
+      <path d="M12 18.4a6.4 6.4 0 0 1-6.4-6.4M12 21.2A9.2 9.2 0 0 1 2.8 12" />
+    </>
+  ),
+  curtain: (
+    <>
+      <path d="M3 4h18M5 4v16M9.5 4v16M14.5 4v16M19 4v16M3 20h18" />
+      <path d="M5 8h4.5M14.5 8H19M5 14h4.5M14.5 14H19" />
+    </>
+  ),
+  garage: (
+    <>
+      <path d="M4 21V9l8-5 8 5v12" />
+      <path d="M8 21v-8h8v8M8 16.5h8M8 19h8" />
+    </>
+  ),
+  frost: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <path d="M12 7v10M7.5 9.5l9 5M16.5 9.5l-9 5" />
+    </>
+  ),
+  intercom: (
+    <>
+      <rect x="3.5" y="5" width="17" height="12" rx="2" />
+      <circle cx="12" cy="11" r="2.6" />
+      <path d="M9 21h6" />
+    </>
+  ),
+  sensor: (
+    <>
+      <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+      <path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14" />
+    </>
+  ),
+  hub: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="4" />
+      <circle cx="12" cy="12" r="2.4" />
+      <path d="M12 4v3M12 17v3M4 12h3M17 12h3" />
+    </>
+  ),
 };
 
 export function Icon({ name }: { name: IconName }) {

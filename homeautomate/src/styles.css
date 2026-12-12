@@ -296,3 +296,32 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   outline: 2px solid #22d3ee;
   outline-offset: 2px;
 }
+
+/* ── Dashboard filter bar ──────────────────────────────────────────── */
+.dash-filters {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-bottom: 18px;
+}
+.dash-search { flex: 1 1 230px; max-width: 340px; }
+.filter-chip {
+  font-family: var(--ha-mono); font-size: 11px; font-weight: 600;
+  letter-spacing: 0.06em; text-transform: uppercase;
+  padding: 7px 14px; border-radius: 999px; cursor: pointer;
+  color: var(--pos-text-muted);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--pos-border);
+  transition: all 0.18s ease;
+}
+.filter-chip:hover { color: #f2f8ff; border-color: rgba(34, 211, 238, 0.55); }
+.filter-chip.is-active {
+  color: #04121c; background: linear-gradient(135deg, #22d3ee, #38bdf8);
+  border-color: transparent; box-shadow: 0 6px 18px rgba(34, 211, 238, 0.3);
+}
+.device-group-title {
+  font-family: var(--ha-mono); font-size: 11px; font-weight: 600;
+  letter-spacing: 0.16em; text-transform: uppercase; color: #7dd3fc;
+  margin: 20px 0 10px;
+}
+.device-group-title:first-of-type { margin-top: 4px; }
+.device .btn { min-width: 104px; justify-content: center; }
+.banner.ok { border-color: rgba(46, 230, 168, 0.45); background: rgba(46, 230, 168, 0.1); color: #a7f3d0; }

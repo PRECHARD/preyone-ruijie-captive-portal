@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 
 const FOOTER_LINKS: Array<{ label: string; href: string; external?: boolean }> = [
   { label: 'Platform', href: '/platform' },
+  { label: 'Products & Packages', href: '/products' },
   { label: 'Scenes', href: '/scenes' },
   { label: 'Security', href: '/security' },
   { label: 'How it works', href: '/how-it-works' },

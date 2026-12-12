@@ -19,10 +19,22 @@ const MarketingPage = lazy(() =>
 const ContactPage = lazy(() =>
   import('./ContactPage').then((m) => ({ default: m.ContactPage })),
 );
+const ProductsPage = lazy(() =>
+  import('./ProductsPage').then((m) => ({ default: m.ProductsPage })),
+);
+const SignUpPage = lazy(() =>
+  import('./SignupPage').then((m) => ({ default: m.SignUpPage })),
+);
+const VerifyEmailPage = lazy(() =>
+  import('./SignupPage').then((m) => ({ default: m.VerifyEmailPage })),
+);
+const ResetPasswordPage = lazy(() =>
+  import('./SignupPage').then((m) => ({ default: m.ResetPasswordPage })),
+);
 
-type Route = 'home' | 'login' | 'app' | 'marketing' | 'contact';
+type Route = 'home' | 'login' | 'app' | 'marketing' | 'contact' | 'products' | 'signup' | 'verify' | 'reset';
 
-const ROUTE_META: Record<Exclude<Route, 'marketing' | 'contact'>, { title: string; description: string }> = {
+const ROUTE_META: Record<'home' | 'login' | 'app' | 'products' | 'signup', { title: string; description: string }> = {
   home: {
     title: 'Preyone Home — Intelligent Home Automation',
     description:
@@ -35,6 +47,15 @@ const ROUTE_META: Record<Exclude<Route, 'marketing' | 'contact'>, { title: strin
   app: {
     title: 'Command centre · Preyone Home',
     description: 'Your Preyone Home command centre — live devices, automations, energy and Starlink telemetry.',
+  },
+  products: {
+    title: 'Products & Packages · Preyone Home',
+    description:
+      'Smart Starter from $1,500 and Premium Smart Home from $3,000 installed — switches, curtains, locks, cameras, speakers and full home automation.',
+  },
+  signup: {
+    title: 'Create account · Preyone Home',
+    description: 'Create your free Preyone Home account, verify your email, and sign in to your command centre.',
   },
 };
 
@@ -55,6 +76,10 @@ function routeFromPath(pathname: string): Route {
     return 'app';
   }
   if (path === '/contact') return 'contact';
+  if (path === '/products' || path.startsWith('/products/')) return 'products';
+  if (path === '/signup') return 'signup';
+  if (path === '/verify-email') return 'verify';
+  if (path === '/reset-password') return 'reset';
   if (isMarketingPath(path)) return 'marketing';
   return 'home';
 }
@@ -87,7 +112,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (route === 'marketing' || route === 'contact') {
+    if (route === 'marketing' || route === 'contact' || route === 'verify' || route === 'reset') {
       // Title/description are set from the fetched page copy; only the
       // canonical/OG URL changes with the route here.
       applyPageMeta(undefined, undefined, path);
@@ -123,7 +148,39 @@ export default function App() {
   if (route === 'login') {
     return (
       <Suspense fallback={<RouteFallback />}>
-        <LoginPage onBack={() => go('/')} onSignedIn={() => go('/app', true)} />
+        <LoginPage onBack={() => go('/')} onSignedIn={() => go('/app', true)} onSignup={() => go('/signup')} />
+      </Suspense>
+    );
+  }
+
+  if (route === 'signup') {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <SignUpPage onBack={() => go('/')} onLogin={() => go('/login')} />
+      </Suspense>
+    );
+  }
+
+  if (route === 'verify') {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <VerifyEmailPage onLogin={() => go('/login')} onSignup={() => go('/signup')} />
+      </Suspense>
+    );
+  }
+
+  if (route === 'reset') {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <ResetPasswordPage onLogin={() => go('/login')} />
+      </Suspense>
+    );
+  }
+
+  if (route === 'products') {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <ProductsPage onNavigate={go} onLogin={() => go('/login')} onSignup={() => go('/signup')} />
       </Suspense>
     );
   }
@@ -163,6 +220,7 @@ export default function App() {
         window.location.href = 'https://preyone.com/business-apps';
       }}
       onNavigate={go}
+      onSignup={() => go('/signup')}
     />
   );
 }

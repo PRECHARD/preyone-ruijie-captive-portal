@@ -12,6 +12,7 @@ import { Icon, type IconName } from './icons';
 const NAV_LINKS: Array<{ label: string; href: string }> = [
   { label: 'Home', href: '/' },
   { label: 'Platform', href: '/platform' },
+  { label: 'Products', href: '/products' },
   { label: 'Scenes', href: '/scenes' },
   { label: 'Security', href: '/security' },
 ];
