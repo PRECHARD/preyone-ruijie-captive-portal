@@ -65,7 +65,8 @@ function homeEmailShell(opts: {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${T.bg};padding:32px 16px">
     <tr><td align="center">
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background:${T.panel};border:1px solid ${T.line};border-radius:20px;overflow:hidden">
-        <tr><td style="padding:30px 36px 0;text-align:center">
+        <tr><td style="padding:28px 36px 0;text-align:center">
+          <img src="${HOME_BASE_URL}/images/preyone-logo-white.png" alt="Preyone" height="40" style="display:block;margin:0 auto 10px;height:40px;width:auto">
           <div style="font-family:${MONO};font-size:11px;letter-spacing:2.4px;text-transform:uppercase;color:${T.cyan};font-weight:bold">Preyone Home</div>
           <h1 style="margin:10px 0 0;font-family:${DISPLAY};font-size:26px;line-height:1.25;color:${T.text};font-weight:700">${opts.title}</h1>
           <div style="height:3px;width:72px;margin:16px auto 0;background:${T.cyanStrong};border-radius:2px"></div>
