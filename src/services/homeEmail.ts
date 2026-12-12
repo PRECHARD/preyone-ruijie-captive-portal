@@ -66,8 +66,17 @@ function homeEmailShell(opts: {
     <tr><td align="center">
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;background:${T.panel};border:1px solid ${T.line};border-radius:20px;overflow:hidden">
         <tr><td style="padding:28px 36px 0;text-align:center">
-          <img src="${HOME_BASE_URL}/images/preyone-logo-white.png" alt="Preyone" height="40" style="display:block;margin:0 auto 10px;height:40px;width:auto">
-          <div style="font-family:${MONO};font-size:11px;letter-spacing:2.4px;text-transform:uppercase;color:${T.cyan};font-weight:bold">Preyone Home</div>
+          <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto 6px;border-collapse:collapse">
+            <tr>
+              <td style="vertical-align:middle;padding-right:14px">
+                <img src="${HOME_BASE_URL}/images/preyone-logo-cyan.png" alt="Preyone" height="52" style="display:block;height:52px;width:auto;color:${T.muted}">
+              </td>
+              <td style="vertical-align:middle;text-align:left">
+                <div style="font-family:${DISPLAY};font-size:23px;font-weight:700;letter-spacing:3.5px;line-height:1;color:${T.text}">PREYONE</div>
+                <div style="font-family:${MONO};font-size:11px;letter-spacing:5px;line-height:1;margin-top:5px;color:${T.cyan}">HOME</div>
+              </td>
+            </tr>
+          </table>
           <h1 style="margin:10px 0 0;font-family:${DISPLAY};font-size:26px;line-height:1.25;color:${T.text};font-weight:700">${opts.title}</h1>
           <div style="height:3px;width:72px;margin:16px auto 0;background:${T.cyanStrong};border-radius:2px"></div>
         </td></tr>

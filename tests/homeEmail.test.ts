@@ -15,9 +15,11 @@ describe('Preyone Home email templates', () => {
     // Carbon control-room genre: carbon panel + electric cyan action.
     expect(html).toContain('#060a10');
     expect(html).toContain('#0891b2');
-    // White Preyone logo mark, hosted on the homeautomate domain.
-    expect(html).toContain(`${HOME_BASE_URL}/images/preyone-logo-white.png`);
+    // Cyan Preyone logo lockup (genre-matched, trimmed mark), hosted on the
+    // homeautomate domain, with a text wordmark that survives image blocking.
+    expect(html).toContain(`${HOME_BASE_URL}/images/preyone-logo-cyan.png`);
     expect(html).toContain('alt="Preyone"');
+    expect(html).toContain('>PREYONE<');
   });
 
   it('welcome names the home and links to home sign-in', () => {
