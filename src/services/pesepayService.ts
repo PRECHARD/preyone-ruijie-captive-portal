@@ -506,6 +506,13 @@ export interface PesepayGatewayRequest {
    * /starlink/portal instead of the WiFi payment-status page.
    */
   returnUrl?: string;
+  /**
+   * Per-flow override for the server-to-server callback (additive, optional).
+   * Preyone Budget owns its own callback route, and the URL carries a
+   * per-payment token so unknown callers cannot settle a budget payment.
+   * When omitted the shared `PESEPAY_RESULT_URL`/portal webhook is used.
+   */
+  resultUrl?: string;
 }
 
 export interface PesepayGatewayResponse {
@@ -581,7 +588,7 @@ export async function initiatePesepayPayment(
       amountDetails: { amount, currencyCode: currency },
       reasonForPayment: paymentRequest.reasonForPayment,
       returnUrl: paymentRequest.returnUrl || getPesepayReturnUrl(),
-      resultUrl: getPesepayResultUrl(),
+      resultUrl: paymentRequest.resultUrl || getPesepayResultUrl(),
       merchantReference: paymentRequest.reference,
     };
 

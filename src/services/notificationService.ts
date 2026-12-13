@@ -1414,6 +1414,94 @@ export async function sendPortalForgotPassword(email: string, token: string, ful
 }
 
 // ── Transit staff password setup ──────────────────────────────────────
+// ── Budget password reset ─────────────────────────────────────────────────────
+
+/**
+ * Preyone Budget mail shell — the same genre as the logged-in Budget app:
+ * warm paper page, white card, soft warm lines, emerald accent.
+ */
+function budgetEmailShell(opts: {
+  title: string;
+  bodyHtml: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  footNote?: string;
+}): string {
+  const baseUrl = (process.env.BUDGET_BASE_URL || 'https://budget.preyone.com').replace(/\/$/, '');
+  return `<div style="background:#f5f3ef;padding:36px 16px;font-family:'Segoe UI',Arial,sans-serif">
+    <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e8e4dc;border-radius:20px;overflow:hidden;box-shadow:0 1px 2px rgba(20,24,22,0.04),0 16px 36px -24px rgba(20,24,22,0.22)">
+      <div style="padding:26px 34px 0">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+          <td style="vertical-align:middle"><img src="${baseUrl}/preyone-mark.png" width="40" height="40" alt="Preyone" style="display:block"></td>
+          <td style="vertical-align:middle;padding-left:12px">
+            <div style="font-size:15px;font-weight:700;color:#141816;letter-spacing:-0.02em;line-height:1.3">Preyone Budget</div>
+            <div style="font-size:11px;color:#6e756e;line-height:1.3">Personal budgeting</div>
+          </td>
+        </tr></table>
+      </div>
+      <div style="padding:22px 34px 6px">
+        <h1 style="margin:0 0 12px;font-size:22px;line-height:1.25;font-weight:700;color:#141816;letter-spacing:-0.02em">${opts.title}</h1>
+        <div style="font-size:14px;line-height:1.65;color:#2b322e">${opts.bodyHtml}</div>
+        <div style="margin:24px 0 8px;text-align:center">
+          <a href="${opts.ctaUrl}" style="display:inline-block;background:#0e7a5f;color:#ffffff;padding:13px 34px;border-radius:11px;text-decoration:none;font-weight:700;font-size:14px">${opts.ctaLabel}</a>
+        </div>
+        ${opts.footNote ? `<p style="margin:10px 0 0;font-size:12.5px;color:#6e756e;line-height:1.55;text-align:center">${opts.footNote}</p>` : ''}
+      </div>
+      <div style="padding:18px 34px 24px;border-top:1px solid #efebe4;margin-top:18px">
+        <p style="margin:0;font-size:11px;color:#969c96;line-height:1.55;text-align:center">Preyone Technologies · <a href="${baseUrl}" style="color:#0e7a5f;text-decoration:none">budget.preyone.com</a></p>
+      </div>
+    </div>
+  </div>`;
+}
+
+/** One-time reset link for a Preyone Budget account (budget.preyone.com). */
+export async function sendBudgetPasswordReset(email: string, token: string, fullName: string): Promise<boolean> {
+  const baseUrl = (process.env.BUDGET_BASE_URL || 'https://budget.preyone.com').replace(/\/$/, '');
+  const resetUrl = `${baseUrl}/?resetToken=${encodeURIComponent(token)}`;
+  const safeName = escapeEmailHtml(fullName || 'there');
+  return sendMail(
+    email,
+    'Reset your Preyone Budget password',
+    budgetEmailShell({
+      title: 'Reset your password',
+      bodyHtml: `<p style="margin:0 0 10px">Hi <strong style="color:#141816">${safeName}</strong>,</p>
+        <p style="margin:0">We received a request to reset your Preyone Budget password. Click below to choose a new one. This link expires in <strong style="color:#0a6450">1 hour</strong> and can only be used once.</p>`,
+      ctaLabel: 'Reset password',
+      ctaUrl: resetUrl,
+      footNote: "If you didn't request this, you can safely ignore this email — your password will not change.",
+    }),
+    'Preyone Budget'
+  );
+}
+
+/** Sent when a Budget subscription becomes active (payment or voucher). */
+export async function sendBudgetSubscriptionActivated(
+  email: string,
+  fullName: string,
+  expiresAt: string,
+  methodLabel: string
+): Promise<boolean> {
+  const baseUrl = (process.env.BUDGET_BASE_URL || 'https://budget.preyone.com').replace(/\/$/, '');
+  const safeName = escapeEmailHtml(fullName || 'there');
+  const safeMethod = escapeEmailHtml(methodLabel || 'Preyone Payment');
+  const until = escapeEmailHtml(
+    new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(expiresAt))
+  );
+  return sendMail(
+    email,
+    'Preyone Budget is active',
+    budgetEmailShell({
+      title: 'Your budget is unlocked',
+      bodyHtml: `<p style="margin:0 0 10px">Hi <strong style="color:#141816">${safeName}</strong>,</p>
+        <p style="margin:0">Your Preyone Budget subscription is now active via <strong style="color:#141816">${safeMethod}</strong>. You have full access until <strong style="color:#0a6450">${until}</strong> — every account, currency, goal and cloud sync included.</p>`,
+      ctaLabel: 'Open Preyone Budget',
+      ctaUrl: baseUrl,
+      footNote: 'Renew anytime for $1 or with a Preyone voucher worth $1 or more. Every payment adds 30 days.',
+    }),
+    'Preyone Budget'
+  );
+}
+
 /** One-time setup link for Preyone Transit staff (transit_users, not portal users). */
 export async function sendTransitPasswordSetup(
   email: string,

@@ -2341,6 +2341,35 @@ const SQL = `
       console.warn(`Skipped AI knowledge schema: ${v9KnowledgePath} not found.`);
     }
 
+    // Preyone Budget accounts: budget_users, budget_states and budget_payments.
+    // Idempotent; the $1/month subscription is independent of the POS/Invoice
+    // company plans.
+    const v10BudgetPath = path.resolve(__dirname, '../../db/migrations/v10_budget_accounts.sql');
+    if (fs.existsSync(v10BudgetPath)) {
+      await client.query(fs.readFileSync(v10BudgetPath, 'utf8'));
+      console.log('Applied db/migrations/v10_budget_accounts.sql (budget accounts + payments).');
+    } else {
+      console.warn(`Skipped budget accounts schema: ${v10BudgetPath} not found.`);
+    }
+
+    // Preyone Budget voucher payments: a $1+ WiFi voucher can activate 30 days.
+    const v11BudgetVouchersPath = path.resolve(__dirname, '../../db/migrations/v11_budget_vouchers.sql');
+    if (fs.existsSync(v11BudgetVouchersPath)) {
+      await client.query(fs.readFileSync(v11BudgetVouchersPath, 'utf8'));
+      console.log('Applied db/migrations/v11_budget_vouchers.sql (budget voucher payments).');
+    } else {
+      console.warn(`Skipped budget voucher schema: ${v11BudgetVouchersPath} not found.`);
+    }
+
+    // Preyone Budget password reset: single-use token + expiry on budget_users.
+    const v12BudgetResetPath = path.resolve(__dirname, '../../db/migrations/v12_budget_password_reset.sql');
+    if (fs.existsSync(v12BudgetResetPath)) {
+      await client.query(fs.readFileSync(v12BudgetResetPath, 'utf8'));
+      console.log('Applied db/migrations/v12_budget_password_reset.sql (budget password reset).');
+    } else {
+      console.warn(`Skipped budget password reset schema: ${v12BudgetResetPath} not found.`);
+    }
+
     console.log('Migration complete. Packages + transit + RBAC seeded.');
   } finally {
     client.release();

@@ -16,6 +16,7 @@ import { posRouter } from './routes/pos';
 import { adminAuthRouter } from './routes/adminAuth';
 import { paymentsRouter, startPaymentReconciliation } from './routes/payments';
 import { subscriptionRouter } from './routes/subscription';
+import { budgetRouter } from './routes/budget';
 import { siteInvoicesRouter } from './routes/siteInvoices';
 import { gatewayRouter, connectAuthRouter } from './routes/gateway';
 import { transitRouter } from './routes/transit';
@@ -670,6 +671,7 @@ app.use('/api/v1/transit', transitWebRouter);
 app.use('/api/payments', paymentsRouter);
 // 3-tier plan browsing + Pesepay hosted checkout for Upgrade My Plan.
 app.use('/api/subscription', subscriptionRouter);
+app.use('/api/budget', budgetRouter);
 // Public Starlink checkout for the marketing site. No session: the invoice is
 // created from a server-side plan catalog and settled by the Pesepay callback.
 app.use('/api/site', siteInvoicesRouter);
