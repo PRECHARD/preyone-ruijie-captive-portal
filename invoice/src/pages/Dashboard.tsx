@@ -827,7 +827,9 @@ export default function DashboardPage({
           </div>
         </div>
         {initialLoading ? (
-          <div className="dash-empty">Loading ledger movement…</div>
+          <div className="dash-skeletons" role="status" aria-label="Loading ledger movement">
+            <div className="skeleton sk-chart" aria-hidden />
+          </div>
         ) : (
           <RevenueChart data={chartData} />
         )}
@@ -854,7 +856,17 @@ export default function DashboardPage({
           </div>
 
           <div className="dash-mix-list">
-            {initialLoading && <div className="dash-empty">Loading document mix…</div>}
+            {initialLoading && (
+              <div className="dash-skeletons" role="status" aria-label="Loading document mix">
+                {Array.from({ length: 3 }, (_, i) => (
+                  <div className="sk-row" key={i} aria-hidden>
+                    <div className="skeleton" />
+                    <div className="skeleton" />
+                    <div className="skeleton" />
+                  </div>
+                ))}
+              </div>
+            )}
             {!initialLoading && mixRows.map((row) => (
               <div className="dash-mix-row" key={row.key}>
                 <div className="dash-mix-head">
@@ -913,7 +925,17 @@ export default function DashboardPage({
             </button>
           </div>
           <div className="dash-aging-list">
-            {initialLoading && <div className="dash-empty">Loading AR aging…</div>}
+            {initialLoading && (
+              <div className="dash-skeletons" role="status" aria-label="Loading AR aging">
+                {Array.from({ length: 3 }, (_, i) => (
+                  <div className="sk-row" key={i} aria-hidden>
+                    <div className="skeleton" />
+                    <div className="skeleton" />
+                    <div className="skeleton" />
+                  </div>
+                ))}
+              </div>
+            )}
             {!initialLoading && agingBuckets.map((bucket) => (
               <div className="dash-aging-row" key={bucket.label}>
                 <span>{bucket.label}</span>
@@ -966,7 +988,17 @@ export default function DashboardPage({
             </div>
           </div>
           <div className="dash-customer-list">
-            {initialLoading && <div className="dash-empty">Loading customers…</div>}
+            {initialLoading && (
+              <div className="dash-skeletons" role="status" aria-label="Loading customers">
+                {Array.from({ length: 3 }, (_, i) => (
+                  <div className="sk-row" key={i} aria-hidden>
+                    <div className="skeleton" />
+                    <div className="skeleton" />
+                    <div className="skeleton" />
+                  </div>
+                ))}
+              </div>
+            )}
             {!initialLoading && customers.length === 0 && (
               <div className="dash-empty">No customer revenue in this period.</div>
             )}
@@ -1007,7 +1039,17 @@ export default function DashboardPage({
             </button>
           </div>
           <div className="dash-activity-list">
-            {initialLoading && <div className="dash-empty">Loading recent activity…</div>}
+            {initialLoading && (
+              <div className="dash-skeletons" role="status" aria-label="Loading recent activity">
+                {Array.from({ length: 3 }, (_, i) => (
+                  <div className="sk-row" key={i} aria-hidden>
+                    <div className="skeleton" />
+                    <div className="skeleton" />
+                    <div className="skeleton" />
+                  </div>
+                ))}
+              </div>
+            )}
             {!initialLoading && recent.length === 0 && (
               <div className="dash-empty">No ledger entries in this period.</div>
             )}

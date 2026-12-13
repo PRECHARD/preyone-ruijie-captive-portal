@@ -37,6 +37,7 @@ import { cashChange, cashQuickAmounts } from './cashAmounts';
 import { ConfirmDialog, type ConfirmOptions } from './ConfirmDialog';
 import Sidebar, { type View } from './components/Sidebar';
 import Modal from './components/Modal';
+import Icon from './components/Icon';
 import ThemeToggle from './components/ThemeToggle';
 import SettingsPage from './pages/Settings';
 import AccountingPage from './pages/Accounting';
@@ -1092,7 +1093,7 @@ function Composer({
             <p className="sheet-sub">Drafts never touch stock — issue them from here, send, then take payment.</p>
           </div>
           <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close" disabled={busy}>
-            ✕
+            <Icon name="close" />
           </button>
         </div>
 
@@ -1155,7 +1156,7 @@ function Composer({
                   value={customerMode === 'existing' ? customerId : '__new'}
                   onChange={(e) => chooseCustomer(e.target.value)}
                 >
-                  <option value="__new">＋ New client</option>
+                  <option value="__new">+ New client</option>
                   {customers.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -1264,7 +1265,13 @@ function Composer({
                 setNewStockOpen((open) => !open);
               }}
             >
-              {newStockOpen ? 'Close new stock' : '＋ New stock item'}
+              {newStockOpen ? (
+                'Close new stock'
+              ) : (
+                <>
+                  <Icon name="plus" /> New stock item
+                </>
+              )}
             </button>
           </div>
 
@@ -2336,7 +2343,7 @@ function DocumentDrawer({
                           setEditingNumber(true);
                         }}
                       >
-                        ✎
+                        <Icon name="edit" />
                       </button>
                     )}
                   </>
@@ -2360,12 +2367,12 @@ function DocumentDrawer({
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-            ✕
+            <Icon name="close" />
           </button>
         </div>
 
         {error && <div className="banner error" role="alert">{error}</div>}
-        {savedAt && !error && <div className="banner ok">All changes saved.</div>}
+        {savedAt && !error && <div className="banner ok" role="status">All changes saved.</div>}
         {!doc && !error && <div className="skeleton" style={{ height: 120 }} />}
 
         {doc && (
@@ -4211,7 +4218,7 @@ export default function App() {
               {catalog?.company.currency || 'USD'} ledger
             </span>
             <button className="btn ghost" type="button" onClick={refreshAll} disabled={docsLoading}>
-              {docsLoading ? <span className="spinner" aria-hidden /> : <span className="btn-glyph" aria-hidden>↻</span>}
+              {docsLoading ? <span className="spinner" aria-hidden /> : <span className="btn-glyph" aria-hidden><Icon name="refresh" /></span>}
               {docsLoading ? 'Syncing…' : 'Refresh'}
             </button>
             <button className="btn primary" type="button" onClick={() => openComposer()}>
@@ -4284,14 +4291,27 @@ export default function App() {
                         : 'All documents'}
               </div>
               <div className="panel-tools">
-                <input
-                  className="input"
-                  type="search"
-                  aria-label="Search documents by number, document ID or customer"
-                  placeholder="Search number, document ID or customer…"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
+                <span style={{ position: 'relative', flex: '1 1 200px', minWidth: 0 }}>
+                  <input
+                    className="input"
+                    type="search"
+                    aria-label="Search documents by number, document ID or customer"
+                    placeholder="Search number, document ID or customer…"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    style={query ? { paddingRight: 44, width: '100%' } : { width: '100%' }}
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      className="search-clear-btn"
+                      aria-label="Clear search"
+                      onClick={() => setQuery('')}
+                    >
+                      <Icon name="close" />
+                    </button>
+                  )}
+                </span>
                 <select
                   className="select"
                   aria-label="Filter by status"
@@ -4332,7 +4352,15 @@ export default function App() {
             </div>
 
             {docsLoading && docs.length === 0 ? (
-              <div className="empty" role="status">Loading documents…</div>
+              <div className="doc-skeletons" role="status" aria-label="Loading documents">
+                {Array.from({ length: 6 }, (_, i) => (
+                  <div className="doc-skeleton-row" key={i} aria-hidden>
+                    {Array.from({ length: 8 }, (_, j) => (
+                      <div className="skeleton" key={j} />
+                    ))}
+                  </div>
+                ))}
+              </div>
             ) : docs.length === 0 ? (
               filtersActive ? (
                 <div className="empty">

@@ -4,6 +4,7 @@ import { productVisual } from '../productVisuals';
 import { formatMoney } from '../utils/money';
 import { ConfirmDialog, type ConfirmOptions } from './ConfirmDialog';
 import Modal from './Modal';
+import Icon from './Icon';
 
 interface Draft {
   id?: string;
@@ -304,12 +305,12 @@ export default function StockManager({ onChanged }: { onChanged?: () => void }) 
                   )}
                 </td>
                 <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-                  <button className="qty-btn" title="Receive / adjust stock" onClick={() => setAdjusting({ p, delta: '', reason: '' })}>±</button>{' '}
-                  <button className="qty-btn" title="Edit" onClick={() => openEdit(p)}>✎</button>{' '}
+                  <button className="qty-btn" title="Receive / adjust stock" aria-label={`Receive or adjust stock for ${p.name}`} onClick={() => setAdjusting({ p, delta: '', reason: '' })}><Icon name="adjust" /></button>{' '}
+                  <button className="qty-btn" title="Edit" aria-label={`Edit ${p.name}`} onClick={() => openEdit(p)}><Icon name="edit" /></button>{' '}
                   {p.active ? (
-                    <button className="qty-btn" title="Archive" onClick={() => archive(p)}>🗑</button>
+                    <button className="qty-btn" title="Archive" aria-label={`Archive ${p.name}`} onClick={() => archive(p)}><Icon name="trash" /></button>
                   ) : (
-                    <button className="qty-btn" title="Restore" onClick={() => restore(p)}>↺</button>
+                    <button className="qty-btn" title="Restore" aria-label={`Restore ${p.name}`} onClick={() => restore(p)}><Icon name="restore" /></button>
                   )}
                 </td>
               </tr>

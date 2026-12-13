@@ -22,10 +22,40 @@ import Modal from './components/Modal';
 import ThemeToggle from './components/ThemeToggle';
 import UpgradeModal from './components/UpgradeModal';
 import { applyCssVars } from './theme';
+import Icon from './components/Icon';
+import { formatMoney } from './utils/money';
 
 export interface Toast {
   msg: string;
   kind: 'ok' | 'error';
+}
+
+type PosView = 'home' | 'stock' | 'settings' | 'accounting';
+
+interface PosRoute {
+  view: PosView;
+  homeTab: 'register' | 'documents';
+  settingsTab: string;
+}
+
+/**
+ * Hash routing for the till: `#/register`, `#/documents`, `#/stock`,
+ * `#/finance`, `#/settings/:tab`. Refresh and the browser back button restore
+ * the view, and a view can be linked/bookmarked. Unknown hashes land on the
+ * register.
+ */
+function routeFromHash(): PosRoute {
+  const parts = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  const head = parts[0] || 'register';
+  if (head === 'documents') return { view: 'home', homeTab: 'documents', settingsTab: '' };
+  if (head === 'stock') return { view: 'stock', homeTab: 'register', settingsTab: '' };
+  if (head === 'finance' || head === 'accounting') {
+    return { view: 'accounting', homeTab: 'register', settingsTab: '' };
+  }
+  if (head === 'settings') {
+    return { view: 'settings', homeTab: 'register', settingsTab: parts[1] || '' };
+  }
+  return { view: 'home', homeTab: 'register', settingsTab: '' };
 }
 
 export default function App() {
@@ -34,8 +64,12 @@ export default function App() {
   const [shiftTotals, setShiftTotals] = useState<MethodTotal[]>([]);
   const [shiftLoading, setShiftLoading] = useState(true);
   const [showX, setShowX] = useState(false);
-  const [view, setView] = useState<'home' | 'stock' | 'settings' | 'accounting'>('home');
-  const [homeTab, setHomeTab] = useState<'register' | 'documents'>('register');
+  const [view, setView] = useState<PosView>(() => routeFromHash().view);
+  const [homeTab, setHomeTab] = useState<'register' | 'documents'>(() => routeFromHash().homeTab);
+  const [settingsTab, setSettingsTab] = useState<string>(() => routeFromHash().settingsTab);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [currency, setCurrency] = useState('USD');
+  const accountRef = useRef<HTMLDivElement>(null);
   const [switching, setSwitching] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [plan, setPlan] = useState<SubscriptionPlans['current']>(null);
@@ -59,6 +93,60 @@ export default function App() {
     toastTimer.current = null;
     setToast(null);
   }, []);
+
+  const applyRoute = useCallback((route: PosRoute) => {
+    setView(route.view);
+    setHomeTab(route.homeTab);
+    if (route.settingsTab) setSettingsTab(route.settingsTab);
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => applyRoute(routeFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [applyRoute]);
+
+  const go = useCallback(
+    (hash: string) => {
+      setAccountOpen(false);
+      if (window.location.hash === hash) {
+        applyRoute(routeFromHash());
+      } else {
+        window.location.hash = hash;
+      }
+    },
+    [applyRoute]
+  );
+
+  useEffect(() => {
+    if (!accountOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!accountRef.current?.contains(event.target as Node)) setAccountOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAccountOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [accountOpen]);
+
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    api
+      .company()
+      .then((c) => {
+        if (alive && c.currency) setCurrency(c.currency);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [user]);
 
   useEffect(() => {
     if (user) installSessionHeartbeat();
@@ -169,28 +257,106 @@ export default function App() {
               </div>
             </div>
             <div className="spacer" />
-            <button className={`chip ${view === 'home' ? 'ok' : ''}`} onClick={() => setView('home')}>HOME</button>
-            {user.role !== 'Cashier' && (
-              <button className={`chip ${view === 'stock' ? 'ok' : ''}`} onClick={() => setView('stock')}>STOCK</button>
-            )}
-            <button className={`chip ${view === 'accounting' ? 'ok' : ''}`} onClick={() => setView('accounting')}>
-              FINANCE
-            </button>
-            <button className={`chip ${view === 'settings' ? 'ok' : ''}`} onClick={() => setView('settings')}>
-              SETTINGS
-            </button>
+            <nav className="topbar-nav" aria-label="Primary">
+              <button
+                type="button"
+                className={`topnav-btn${view === 'home' && homeTab === 'register' ? ' is-active' : ''}`}
+                aria-current={view === 'home' && homeTab === 'register' ? 'page' : undefined}
+                onClick={() => go('#/register')}
+              >
+                <Icon name="register" /> Register
+              </button>
+              <button
+                type="button"
+                className={`topnav-btn${view === 'home' && homeTab === 'documents' ? ' is-active' : ''}`}
+                aria-current={view === 'home' && homeTab === 'documents' ? 'page' : undefined}
+                onClick={() => go('#/documents')}
+              >
+                <Icon name="docs" /> Documents
+              </button>
+              {user.role !== 'Cashier' && (
+                <button
+                  type="button"
+                  className={`topnav-btn${view === 'stock' ? ' is-active' : ''}`}
+                  aria-current={view === 'stock' ? 'page' : undefined}
+                  onClick={() => go('#/stock')}
+                >
+                  <Icon name="stock" /> Stock
+                </button>
+              )}
+              <button
+                type="button"
+                className={`topnav-btn${view === 'accounting' ? ' is-active' : ''}`}
+                aria-current={view === 'accounting' ? 'page' : undefined}
+                onClick={() => go('#/finance')}
+              >
+                <Icon name="finance" /> Finance
+              </button>
+              <button
+                type="button"
+                className={`topnav-btn${view === 'settings' ? ' is-active' : ''}`}
+                aria-current={view === 'settings' ? 'page' : undefined}
+                onClick={() => go('#/settings')}
+              >
+                <Icon name="settings" /> Settings
+              </button>
+            </nav>
             {shift && (
-              <button className="chip ok" onClick={() => setShowX(true)}>
-                SHIFT OPEN · ${shiftValue.toFixed(2)}
+              <button
+                type="button"
+                className="topbar-shift"
+                onClick={() => setShowX(true)}
+                title="Open the X-report / close shift"
+                aria-label={`Shift open, ${formatMoney(shiftValue, currency)} in the drawer. Open X-report.`}
+              >
+                <span className="topbar-shift-dot" aria-hidden />
+                <Icon name="shift" />
+                <span>Shift open · {formatMoney(shiftValue, currency)}</span>
               </button>
             )}
             <CloudSyncIndicator />
             <ThemeToggle className="topbar-theme-toggle" />
-            <span className="chip">{user.fullName}</span>
-            <button className="ghost-btn" onClick={() => setSwitching(true)} title="Hand the till to another cashier">
-              Switch
-            </button>
-            <button className="ghost-btn" onClick={logout}>Sign out</button>
+            <div className="account-menu-wrap" ref={accountRef}>
+              <button
+                type="button"
+                className="account-btn"
+                aria-haspopup="menu"
+                aria-expanded={accountOpen}
+                onClick={() => setAccountOpen((v) => !v)}
+              >
+                <Icon name="user" />
+                <span className="account-btn-name">{user.fullName}</span>
+                <Icon name="chevron" className={`account-chevron${accountOpen ? ' open' : ''}`} />
+              </button>
+              {accountOpen && (
+                <div className="account-menu" role="menu" aria-label="Account">
+                  <div className="account-menu-head">
+                    <strong>{user.fullName}</strong>
+                    <span>{user.role}</span>
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAccountOpen(false);
+                      setSwitching(true);
+                    }}
+                  >
+                    <Icon name="switch" /> Switch cashier
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAccountOpen(false);
+                      logout();
+                    }}
+                  >
+                    <Icon name="logout" /> Sign out
+                  </button>
+                </div>
+              )}
+            </div>
           </header>
 
           {planLapsed && (
@@ -210,11 +376,22 @@ export default function App() {
           )}
 
           {view === 'settings' ? (
-            <SettingsView user={user} notify={notify} onApiError={sessionExpired} />
+            <SettingsView
+              user={user}
+              notify={notify}
+              onApiError={sessionExpired}
+              initialTab={settingsTab}
+              onTabChange={(tab) => go(`#/settings/${tab}`)}
+            />
           ) : view === 'accounting' ? (
             <AccountingView user={user} notify={notify} onApiError={sessionExpired} />
           ) : shiftLoading ? (
-            <div className="empty-note">Checking till…</div>
+            <div className="center-card" role="status" aria-label="Checking till">
+              <div className="skeleton sk-title" />
+              <div className="skeleton sk-line" />
+              <div className="skeleton sk-line sk-short" />
+              <div className="skeleton sk-button" />
+            </div>
           ) : !shift ? (
             <ShiftGate
               onOpened={(s) => {
@@ -226,38 +403,62 @@ export default function App() {
                 if (!sessionExpired(m)) notify(m, 'error');
               }}
             />
-          ) : view === 'stock' ? (
-            <StockManager />
-          ) : (
-            <div className="home-pane">
-              <div className="home-tabs">
-                <button
-                  className={`hist-tab${homeTab === 'register' ? ' on' : ''}`}
-                  onClick={() => setHomeTab('register')}
-                >
-                  Register
-                </button>
-                <button
-                  className={`hist-tab${homeTab === 'documents' ? ' on' : ''}`}
-                  onClick={() => setHomeTab('documents')}
-                >
-                  Invoices &amp; Quotes
-                </button>
+          ) : null}
+
+          {shift && !shiftLoading && (
+            <>
+              {view === 'stock' && <StockManager />}
+              {/* The register stays mounted (hidden) across views so an
+                  in-progress cart survives a trip to Stock, Finance, Settings
+                  or Documents. */}
+              <div
+                className="home-pane"
+                style={{ display: view === 'home' ? undefined : 'none' }}
+                aria-hidden={view !== 'home'}
+              >
+                <div className="home-tabs">
+                  <button
+                    type="button"
+                    className={`hist-tab${homeTab === 'register' ? ' on' : ''}`}
+                    aria-pressed={homeTab === 'register'}
+                    onClick={() => go('#/register')}
+                  >
+                    Register
+                  </button>
+                  <button
+                    type="button"
+                    className={`hist-tab${homeTab === 'documents' ? ' on' : ''}`}
+                    aria-pressed={homeTab === 'documents'}
+                    onClick={() => go('#/documents')}
+                  >
+                    Documents
+                  </button>
+                </div>
+                <div className="home-body">
+                  <div
+                    style={{
+                      display: homeTab === 'register' ? 'flex' : 'none',
+                      flexDirection: 'column',
+                      flex: 1,
+                      minWidth: 0,
+                      minHeight: 0,
+                    }}
+                    aria-hidden={homeTab !== 'register'}
+                  >
+                    <Terminal
+                      user={user}
+                      notify={notify}
+                      onApiError={sessionExpired}
+                      onShiftChanged={refreshShift}
+                      shiftId={shift.id}
+                    />
+                  </div>
+                  {homeTab === 'documents' && view === 'home' && (
+                    <HistoryView notify={notify} onApiError={sessionExpired} />
+                  )}
+                </div>
               </div>
-              <div className="home-body">
-                {homeTab === 'register' ? (
-                  <Terminal
-                    user={user}
-                    notify={notify}
-                    onApiError={sessionExpired}
-                    onShiftChanged={refreshShift}
-                    shiftId={shift.id}
-                  />
-                ) : (
-                  <HistoryView notify={notify} onApiError={sessionExpired} />
-                )}
-              </div>
-            </div>
+            </>
           )}
 
           {switching && (
@@ -265,6 +466,7 @@ export default function App() {
                 <h3 className="modal-title">Switch cashier</h3>
                 <p className="hint">Select the next operator and enter their PIN to hand over the till.</p>
                 <PinLogin
+                  compact
                   onLoggedIn={(t, u) => {
                     handleLoggedIn(t, u);
                     setSwitching(false);
@@ -319,7 +521,7 @@ export default function App() {
             onClick={dismissToast}
             aria-label="Dismiss notification"
           >
-            ✕
+            <Icon name="close" />
           </button>
         </div>
       )}

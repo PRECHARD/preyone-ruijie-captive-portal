@@ -145,8 +145,8 @@
   .fin-donut { width: 164px; height: 164px; }
   .fin-legend { flex: 1 1 100%; min-width: 0; }
   .fin-bar-row { grid-template-columns: minmax(84px, 104px) minmax(0, 1fr) auto; gap: 8px; }
-  .fin-bar-value { font-size: 11px; }
-  .fin-rail-value { font-size: 11px; }
+  .fin-bar-value { font-size: 12px; }
+  .fin-rail-value { font-size: 12px; }
   .zar-source { padding: 5px 14px 0; }
   .zar-note { padding: 0 14px 14px; }
 }
@@ -185,4 +185,39 @@
   .sidebar,
   .topbar,
   .sheet { scroll-behavior: auto; }
+}
+
+
+/* ── Phase 2 mobile navigation: app bar + slide-over rail ──────────────────
+   Below tablet width the grouped rail becomes a drawer so the workspace
+   content starts at the top of the screen instead of under a stacked nav. */
+@media (max-width: 980px) {
+  .mobile-nav-bar {
+    display: flex; align-items: center; gap: 10px;
+    position: sticky; top: 0; z-index: 70;
+    padding: 10px 14px;
+    background: var(--pos-glass-strong);
+    border-bottom: 1px solid var(--pos-glass-edge);
+    backdrop-filter: blur(18px) saturate(130%);
+    -webkit-backdrop-filter: blur(18px) saturate(130%);
+  }
+  .mobile-nav-bar .mobile-nav-title {
+    font-size: var(--pos-text-sm); font-weight: 700; letter-spacing: 0.04em;
+  }
+  .sidebar {
+    position: fixed; inset: 0 auto 0 0; z-index: 75;
+    width: min(300px, 86vw); height: 100dvh;
+    transform: translateX(-105%);
+    transition: transform 0.28s var(--pos-ease-out);
+    box-shadow: 24px 0 70px rgba(0, 0, 0, 0.45);
+  }
+  .sidebar.open { transform: translateX(0); }
+  .mobile-nav-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 74;
+    background: rgba(3, 6, 12, 0.55);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
+  .doc-skeleton-row { grid-template-columns: 100px 130px 1fr 90px; }
+  .doc-skeleton-row .skeleton:nth-child(n + 5) { display: none; }
 }

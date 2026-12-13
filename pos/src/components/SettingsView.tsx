@@ -142,15 +142,25 @@ export default function SettingsView({
   notify,
   onApiError,
   onCompanyUpdated,
+  initialTab,
+  onTabChange,
 }: {
   user: StaffUser;
   notify: (msg: string, tone?: 'ok' | 'error') => void;
   onApiError: (e: unknown) => boolean;
   onCompanyUpdated?: (c: CompanyProfile) => void;
+  /** Deep-link tab from the hash route (`#/settings/team`); role-gated tabs fall back. */
+  initialTab?: string;
+  onTabChange?: (tab: TabKey) => void;
 }) {
   const manager = isManagerRole(user.role);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<TabKey>('company');
+  const [activeTabState, setActiveTabState] = useState<TabKey>('company');
+  const activeTab = activeTabState;
+  const setActiveTab = (tab: TabKey) => {
+    setActiveTabState(tab);
+    onTabChange?.(tab);
+  };
 
   const [plans, setPlans] = useState<SubscriptionPlans | null>(null);
   const [company, setCompany] = useState<CompanyProfile | null>(null);
@@ -411,6 +421,13 @@ export default function SettingsView({
       ] satisfies { key: TabKey; label: string; caption: string }[],
     [manager]
   );
+
+  // The hash route is the source of truth for deep links and back/forward.
+  useEffect(() => {
+    if (initialTab && tabs.some((t) => t.key === initialTab)) {
+      setActiveTabState(initialTab as TabKey);
+    }
+  }, [initialTab, tabs]);
 
   const filteredClients = useMemo(() => {
     const q = clientQuery.trim().toLowerCase();

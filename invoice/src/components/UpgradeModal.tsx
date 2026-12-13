@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { mergePlanTiers } from '../plans';
 import '../upgradeCheckout.css';
+import Icon from './Icon';
 
 interface SubscriptionPlans {
   tenantId: string;
@@ -210,7 +211,7 @@ export default function UpgradeModal({
               {phase === 'success' ? 'Payment received' : phase === 'failed' ? 'Payment was unsuccessful' : 'Upgrade my plan'}
             </h3>
           </div>
-          <button className="up-close" type="button" onClick={onClose} aria-label="Close">✕</button>
+          <button className="up-close" type="button" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
         </header>
 
         {loadErr && <div className="banner error">{loadErr}</div>}
@@ -307,7 +308,7 @@ export default function UpgradeModal({
             <button className="pay-submit" type="button" disabled={busy || !plans || !selected?.checkoutReady} onClick={start}>
               {busy ? 'Starting secure payment…' : `Pay ${amountLabel} with ${selectedRail?.label}`}
             </button>
-            <p className="up-secure">🔒 Secure payment by Preyone. Your invoice is emailed as soon as the payment settles.</p>
+            <p className="up-secure"><Icon name="lock" /> Secure payment by Preyone. Your invoice is emailed as soon as the payment settles.</p>
           </>
         )}
 

@@ -174,7 +174,14 @@ export default function HistoryView({ notify, onApiError }: HistoryViewProps) {
       </div>
 
       {loading ? (
-        <div className="empty-note">Loading…</div>
+        <div className="history-list" role="status" aria-label="Loading sales and documents">
+          {Array.from({ length: 5 }, (_, i) => (
+            <div className="history-skeleton" key={i} aria-hidden>
+              <div className="skeleton sk-line" />
+              <div className="skeleton sk-line sk-short" />
+            </div>
+          ))}
+        </div>
       ) : visible.length === 0 ? (
         <div className="empty-note">{emptyText}</div>
       ) : (
