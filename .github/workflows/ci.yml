@@ -22,8 +22,17 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            pos/package-lock.json
 
       - run: npm ci
+
+      # POS tests import POS source through Vite (receipt PDFs need jspdf,
+      # receipt images need html-to-image). Those dependencies live in pos/,
+      # not in the root workspace.
+      - run: npm ci
+        working-directory: pos
 
       - run: npm run build
 
