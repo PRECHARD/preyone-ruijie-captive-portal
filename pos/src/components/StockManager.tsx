@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, type Product } from '../api';
 import { productVisual } from '../productVisuals';
+import { formatMoney } from '../utils/money';
 import { ConfirmDialog, type ConfirmOptions } from './ConfirmDialog';
-
-const money = (n: number): string => `$${(Number(n) || 0).toFixed(2)}`;
+import Modal from './Modal';
 
 interface Draft {
   id?: string;
@@ -73,11 +73,34 @@ export default function StockManager({ onChanged }: { onChanged?: () => void }) 
   const [busy, setBusy] = useState(false);
   const [imageBusy, setImageBusy] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmOptions | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [currency, setCurrency] = useState('USD');
+  const money = (n: number): string => formatMoney(n, currency);
 
-  const load = () => {
-    api.products(showArchived).then(setProducts).catch(() => {});
-  };
-  useEffect(load, [showArchived]);
+  const load = useCallback(async () => {
+    try {
+      setLoadError('');
+      setProducts(await api.products(showArchived));
+    } catch {
+      setLoadError('Could not load products. Check your connection and try again.');
+    }
+  }, [showArchived]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .company()
+      .then((c) => {
+        if (alive && c.currency) setCurrency(c.currency);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -296,11 +319,24 @@ export default function StockManager({ onChanged }: { onChanged?: () => void }) 
       </table>
       </div>
 
-      {filtered.length === 0 && <div className="empty-note">No products yet — add your first one.</div>}
+      {loadError ? (
+        <div className="empty-note" role="alert">
+          <p>{loadError}</p>
+          <button type="button" className="secondary-btn" onClick={() => void load()}>
+            Retry
+          </button>
+        </div>
+      ) : (
+        filtered.length === 0 && <div className="empty-note">No products yet — add your first one.</div>
+      )}
 
       {draft && (
-        <div className="modal-backdrop" onClick={() => setDraft(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <Modal
+          onClose={() => setDraft(null)}
+          dismissible={!busy}
+          closeOnEscape={!busy}
+          ariaLabel={draft.id ? 'Edit product' : 'New product'}
+        >
             <h3 className="modal-title">{draft.id ? 'Edit product' : 'New product'}</h3>
             {error && <div className="err-msg">{error}</div>}
             <div className="form-grid">
@@ -365,8 +401,8 @@ export default function StockManager({ onChanged }: { onChanged?: () => void }) 
               {field('SKU', 'sku')}
               {field('Barcode', 'barcode')}
               {field('Category', 'category', { wide: true })}
-              {field('Selling price ($)', 'price', { type: 'number' })}
-              {field('Cost price ($)', 'costPrice', { type: 'number' })}
+              {field(`Selling price (${currency})`, 'price', { type: 'number' })}
+              {field(`Cost price (${currency})`, 'costPrice', { type: 'number' })}
               {field('Opening stock', 'stockQty', { type: 'number' })}
               {field('Low-stock alert at', 'lowStockThreshold', { type: 'number' })}
             </div>
@@ -382,13 +418,16 @@ export default function StockManager({ onChanged }: { onChanged?: () => void }) 
               {busy ? 'Saving…' : 'Save product'}
             </button>
             <button className="secondary-btn" onClick={() => setDraft(null)}>Cancel</button>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {adjusting && (
-        <div className="modal-backdrop" onClick={() => setAdjusting(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <Modal
+          onClose={() => setAdjusting(null)}
+          dismissible={!busy}
+          closeOnEscape={!busy}
+          ariaLabel={`Adjust stock for ${adjusting.p.name}`}
+        >
             <h3 className="modal-title">Stock · {adjusting.p.name}</h3>
             {error && <div className="err-msg">{error}</div>}
             <p style={{ color: 'var(--muted)', fontSize: '0.82rem', margin: '0 0 0.6rem' }}>
@@ -406,8 +445,7 @@ export default function StockManager({ onChanged }: { onChanged?: () => void }) 
             </label>
             <button className="primary-btn" disabled={busy} onClick={applyAdjustment}>Apply adjustment</button>
             <button className="secondary-btn" onClick={() => setAdjusting(null)}>Cancel</button>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {confirm && <ConfirmDialog options={confirm} onClose={() => setConfirm(null)} />}

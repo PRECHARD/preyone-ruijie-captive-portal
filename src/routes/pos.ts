@@ -2868,6 +2868,18 @@ router.get('/documents', async (req, res) => {
     params.push(cashier);
     where.push(`d.cashier_id = $${params.length}`);
   }
+  // Cursor pagination: `before` is the created_at of the last row the client
+  // already has and `beforeId` its id. The (created_at, id) tuple keeps pages
+  // stable even when many documents share a timestamp, and the response shape
+  // stays a plain array so existing callers are unaffected.
+  const before = str(req.query.before);
+  const beforeId = str(req.query.beforeId);
+  if (before && beforeId && UUID_RE.test(beforeId) && !Number.isNaN(Date.parse(before))) {
+    params.push(before);
+    const beforeIdx = params.length;
+    params.push(beforeId);
+    where.push(`(d.created_at, d.id) < ($${beforeIdx}::timestamptz, $${params.length}::uuid)`);
+  }
   params.push(Math.min(Math.max(parseInt(str(req.query.limit) || '100', 10) || 100, 1), 500));
   const limitIdx = params.length;
   const { rows } = await pool.query(
@@ -2877,7 +2889,7 @@ router.get('/documents', async (req, res) => {
        LEFT JOIN pos_customers c ON c.id = d.customer_id
        LEFT JOIN admin_users u ON u.id = d.cashier_id
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-      ORDER BY d.created_at DESC
+      ORDER BY d.created_at DESC, d.id DESC
       LIMIT $${limitIdx}`,
     params
   );

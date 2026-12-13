@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, type MethodTotal, type Shift } from '../api';
-
-const money = (n: number): string => `$${(Number(n) || 0).toFixed(2)}`;
+import { formatMoney } from '../utils/money';
+import Modal from './Modal';
 
 export default function XReportModal({
   shift,
@@ -20,6 +20,21 @@ export default function XReportModal({
   const [counted, setCounted] = useState('');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Shift | null>(null);
+  const [currency, setCurrency] = useState('USD');
+  const money = (n: number): string => formatMoney(n, currency);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .company()
+      .then((c) => {
+        if (alive && c.currency) setCurrency(c.currency);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const cashTotal = Number(totals.find((t) => t.method === 'cash')?.total || 0);
   const expectedCash = (Number(shift.opening_float) || 0) + cashTotal;
@@ -41,8 +56,12 @@ export default function XReportModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={stage === 'view' ? onClose : undefined}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+    <Modal
+      onClose={onClose}
+      dismissible={stage === 'view'}
+      closeOnEscape={stage === 'view'}
+      ariaLabel="X-Report for the current shift"
+    >
         {stage === 'view' && (
           <>
             <h3 className="modal-title">X-Report · current shift</h3>
@@ -77,7 +96,7 @@ export default function XReportModal({
               is honest.
             </p>
             <label className="field-label">
-              Cash counted ($)
+              Cash counted ({currency})
               <input
                 type="number"
                 min="0"
@@ -110,7 +129,6 @@ export default function XReportModal({
             <button className="primary-btn" onClick={onClosed}>Done</button>
           </>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }

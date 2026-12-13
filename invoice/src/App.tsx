@@ -36,6 +36,7 @@ import { DocumentSheet, TemplateThumb, type SheetDoc } from './DocumentSheet';
 import { cashChange, cashQuickAmounts } from './cashAmounts';
 import { ConfirmDialog, type ConfirmOptions } from './ConfirmDialog';
 import Sidebar, { type View } from './components/Sidebar';
+import Modal from './components/Modal';
 import ThemeToggle from './components/ThemeToggle';
 import SettingsPage from './pages/Settings';
 import AccountingPage from './pages/Accounting';
@@ -344,7 +345,7 @@ function UnlockPanel({
         <span className="auth-state-chip">
           <i aria-hidden /> Inactivity lock · session preserved
         </span>
-        {error && <div className="banner error">{error}</div>}
+        {error && <div className="banner error" role="alert">{error}</div>}
         <PasswordField
           label="Password"
           value={password}
@@ -561,7 +562,7 @@ function LoginPanel({ onSignedIn, initialNotice }: { onSignedIn: () => void; ini
     >
       <form className="auth-form" onSubmit={recoveryMode ? sendRecovery : submit} noValidate>
         {notice && <div className="banner ok">{notice}</div>}
-        {error && <div className="banner error">{error}</div>}
+        {error && <div className="banner error" role="alert">{error}</div>}
         {challenge && expired && !error && (
           <div className="banner error">That code has expired. Request a new one.</div>
         )}
@@ -739,7 +740,7 @@ function ResetPasswordPanel({ token, onDone }: { token: string; onDone: () => vo
         </button>
       ) : (
         <form className="auth-form" onSubmit={submit} noValidate>
-          {error && <div className="banner error">{error}</div>}
+          {error && <div className="banner error" role="alert">{error}</div>}
           <PasswordField
             label="New password"
             value={password}
@@ -1042,20 +1043,60 @@ function Composer({
     }
   };
 
+  const [discardConfirm, setDiscardConfirm] = useState<ConfirmOptions | null>(null);
+  const isDirty = Boolean(
+    customerName.trim() ||
+      customerEmail.trim() ||
+      customerAddress.trim() ||
+      docNumber.trim() ||
+      poNumber.trim() ||
+      reference.trim() ||
+      notes.trim() ||
+      lines.some(
+        (l) =>
+          l.description.trim() ||
+          l.details.trim() ||
+          l.productId ||
+          Number(l.price) !== 0 ||
+          Number(l.qty) !== 1 ||
+          Number(l.trade_in_figure) !== 0
+      )
+  );
+  const requestClose = () => {
+    if (busy) return;
+    if (!isDirty) {
+      onClose();
+      return;
+    }
+    setDiscardConfirm({
+      title: 'Discard this draft?',
+      message: 'This document has not been saved yet. Closing now will lose everything you have typed.',
+      confirmLabel: 'Discard draft',
+      tone: 'danger',
+      onConfirm: () => onClose(),
+    });
+  };
+
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <>
+    <Modal
+      onClose={requestClose}
+      dismissible={!busy}
+      closeOnEscape={!busy}
+      labelledBy="composer-title"
+    >
       <form className="sheet wide" onSubmit={submit}>
         <div className="sheet-head">
           <div>
-            <h2 className="sheet-title">New {typeLabel(types, docType)}</h2>
+            <h2 id="composer-title" className="sheet-title">New {typeLabel(types, docType)}</h2>
             <p className="sheet-sub">Drafts never touch stock — issue them from here, send, then take payment.</p>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close" disabled={busy}>
             ✕
           </button>
         </div>
 
-        {error && <div className="banner error">{error}</div>}
+        {error && <div className="banner error" role="alert">{error}</div>}
 
         <div className="composer-layout">
           <div>
@@ -1280,7 +1321,7 @@ function Composer({
                   />
                 </label>
               </div>
-              {stockError && <div className="banner error">{stockError}</div>}
+              {stockError && <div className="banner error" role="alert">{stockError}</div>}
               <div className="stock-new-actions">
                 <button
                   type="button"
@@ -1403,7 +1444,7 @@ function Composer({
             </label>
 
             <div className="form-actions">
-              <button type="button" className="btn ghost" onClick={onClose}>
+              <button type="button" className="btn ghost" onClick={requestClose} disabled={busy}>
                 Cancel
               </button>
               <button className="btn primary" disabled={busy} type="submit">
@@ -1425,6 +1466,7 @@ function Composer({
           </aside>
         </div>
       </form>
+    </Modal>
 
       {/* Print the draft exactly as previewed, from a body-level copy so the
           sheet is never clipped by the modal's scroll container. */}
@@ -1434,7 +1476,11 @@ function Composer({
         </div>,
         document.body
       )}
-    </div>
+
+      {discardConfirm && (
+        <ConfirmDialog options={discardConfirm} onClose={() => setDiscardConfirm(null)} />
+      )}
+    </>
   );
 }
 
@@ -1697,7 +1743,7 @@ function SendDocumentModal({
           />
         </label>
 
-        {error && <div className="banner error">{error}</div>}
+        {error && <div className="banner error" role="alert">{error}</div>}
         {status && <div className="banner ok">{status}</div>}
 
         <div className="send-actions">
@@ -2240,11 +2286,16 @@ function DocumentDrawer({
 
   return (
     <>
-      <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <Modal
+        onClose={onClose}
+        dismissible={!editMode}
+        closeOnEscape={!editMode}
+        labelledBy="drawer-title"
+      >
         <div className="sheet wide">
         <div className="sheet-head">
           <div>
-            <h2 className="sheet-title">
+            <h2 id="drawer-title" className="sheet-title">
               {doc ? (
                 editingNumber ? (
                   <span className="doc-number-edit">
@@ -2313,7 +2364,7 @@ function DocumentDrawer({
           </button>
         </div>
 
-        {error && <div className="banner error">{error}</div>}
+        {error && <div className="banner error" role="alert">{error}</div>}
         {savedAt && !error && <div className="banner ok">All changes saved.</div>}
         {!doc && !error && <div className="skeleton" style={{ height: 120 }} />}
 
@@ -2882,7 +2933,7 @@ function DocumentDrawer({
           </>
         )}
         </div>
-      </div>
+      </Modal>
 
       {onlineOpen && doc && (
         <OnlinePaymentModal
@@ -3605,7 +3656,7 @@ function ZarLedgerPage() {
         </div>
       </div>
 
-      {error && <div className="banner error">{error}</div>}
+      {error && <div className="banner error" role="alert">{error}</div>}
 
       {!rows ? (
         <div className="skeleton" style={{ height: 160 }} />
@@ -3717,6 +3768,9 @@ export default function App() {
   );
   const [docs, setDocs] = useState<PosDocument[]>([]);
   const [docsLoading, setDocsLoading] = useState(false);
+  const [docsHasMore, setDocsHasMore] = useState(false);
+  const [docsLoadingMore, setDocsLoadingMore] = useState(false);
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [aging, setAging] = useState<ArAging | null>(null);
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -3823,6 +3877,14 @@ export default function App() {
     }
   }, []);
 
+  // Debounce the search box so every keystroke does not fire a request.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const DOCS_PAGE_SIZE = 200;
+
   const loadDocs = useCallback(async () => {
     setDocsLoading(true);
     try {
@@ -3830,15 +3892,46 @@ export default function App() {
       if (typeFilter !== 'all') params.set('type', typeFilter);
       if (statusFilter !== 'all') params.set('status', statusFilter);
       if (channelFilter !== 'all') params.set('channel', channelFilter);
-      if (query.trim()) params.set('q', query.trim());
-      params.set('limit', '200');
-      setDocs(await api.get<PosDocument[]>(`/api/pos/documents?${params.toString()}`));
+      if (debouncedQuery) params.set('q', debouncedQuery);
+      params.set('limit', String(DOCS_PAGE_SIZE));
+      const rows = await api.get<PosDocument[]>(`/api/pos/documents?${params.toString()}`);
+      setDocs(rows);
+      setDocsHasMore(rows.length === DOCS_PAGE_SIZE);
     } catch (err) {
       setError(errorText(err));
     } finally {
       setDocsLoading(false);
     }
-  }, [channelFilter, query, statusFilter, typeFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channelFilter, debouncedQuery, statusFilter, typeFilter]);
+
+  const loadMoreDocs = useCallback(async () => {
+    if (docsLoadingMore || !docsHasMore) return;
+    const last = docs[docs.length - 1];
+    if (!last?.created_at || !last?.id) return;
+    setDocsLoadingMore(true);
+    try {
+      const params = new URLSearchParams();
+      if (typeFilter !== 'all') params.set('type', typeFilter);
+      if (statusFilter !== 'all') params.set('status', statusFilter);
+      if (channelFilter !== 'all') params.set('channel', channelFilter);
+      if (debouncedQuery) params.set('q', debouncedQuery);
+      params.set('limit', String(DOCS_PAGE_SIZE));
+      params.set('before', last.created_at);
+      params.set('beforeId', last.id);
+      const rows = await api.get<PosDocument[]>(`/api/pos/documents?${params.toString()}`);
+      setDocs((prev) => {
+        const seen = new Set(prev.map((d) => d.id));
+        return [...prev, ...rows.filter((d) => !seen.has(d.id))];
+      });
+      setDocsHasMore(rows.length === DOCS_PAGE_SIZE);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setDocsLoadingMore(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channelFilter, debouncedQuery, docs, docsHasMore, docsLoadingMore, statusFilter, typeFilter]);
 
   const loadAging = useCallback(async () => {
     try {
@@ -3898,6 +3991,15 @@ export default function App() {
     const billed = paid + outstanding;
     return { outstanding, paid, count: docs.length, collectionRate: billed > 0 ? Math.round((paid / billed) * 100) : 0 };
   }, [docs]);
+
+  const filtersActive =
+    query.trim() !== '' || typeFilter !== 'all' || statusFilter !== 'all' || channelFilter !== 'all';
+  const clearFilters = () => {
+    setQuery('');
+    setTypeFilter('all');
+    setStatusFilter('all');
+    setChannelFilter('all');
+  };
 
   const documentsHeadline =
     statusFilter === 'unpaid' ? 'Outstanding' : statusFilter === 'paid' ? 'Paid ledger' : 'Documents';
@@ -4184,18 +4286,30 @@ export default function App() {
               <div className="panel-tools">
                 <input
                   className="input"
+                  type="search"
+                  aria-label="Search documents by number, document ID or customer"
                   placeholder="Search number, document ID or customer…"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
-                <select className="select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <select
+                  className="select"
+                  aria-label="Filter by status"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
                   {['all', 'draft', 'sent', 'unpaid', 'partial', 'paid', 'void'].map((s) => (
                     <option key={s} value={s}>
                       {s === 'all' ? 'Any status' : s}
                     </option>
                   ))}
                 </select>
-                <select className="select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+                <select
+                  className="select"
+                  aria-label="Filter by document type"
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value)}
+                >
                   <option value="all">All types</option>
                   {types.map((t) => (
                     <option key={t.type} value={t.type}>
@@ -4205,6 +4319,7 @@ export default function App() {
                 </select>
                 <select
                   className="select"
+                  aria-label="Filter by source"
                   value={channelFilter}
                   onChange={(e) => setChannelFilter(e.target.value as 'all' | 'till' | 'office' | 'online')}
                 >
@@ -4217,11 +4332,21 @@ export default function App() {
             </div>
 
             {docsLoading && docs.length === 0 ? (
-              <div className="empty">Loading documents…</div>
+              <div className="empty" role="status">Loading documents…</div>
             ) : docs.length === 0 ? (
-              <div className="empty">
-                No documents yet. <button className="btn" type="button" onClick={() => openComposer()}>Create the first one</button>
-              </div>
+              filtersActive ? (
+                <div className="empty">
+                  No documents match{' '}
+                  {query.trim() ? <>“{query.trim()}”</> : 'the current filters'}.{' '}
+                  <button className="btn" type="button" onClick={clearFilters}>
+                    Clear filters
+                  </button>
+                </div>
+              ) : (
+                <div className="empty">
+                  No documents yet. <button className="btn" type="button" onClick={() => openComposer()}>Create the first one</button>
+                </div>
+              )
             ) : (
               <div className="table-wrap">
                 <table>
@@ -4269,6 +4394,34 @@ export default function App() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {docs.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                  padding: '14px 18px',
+                }}
+              >
+                <span className="muted small" role="status">
+                  Showing {docs.length} document{docs.length === 1 ? '' : 's'}
+                  {docsHasMore ? ' — older documents are one click away' : ''}
+                </span>
+                {docsHasMore && (
+                  <button
+                    className="btn ghost"
+                    type="button"
+                    onClick={() => void loadMoreDocs()}
+                    disabled={docsLoadingMore || docsLoading}
+                  >
+                    {docsLoadingMore ? 'Loading older documents…' : 'Load older documents'}
+                  </button>
+                )}
               </div>
             )}
           </div>

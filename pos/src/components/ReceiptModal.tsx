@@ -12,8 +12,7 @@ import {
   type PaperWidth,
 } from '../utils/paper';
 import ReceiptPoweredBy from './ReceiptPoweredBy';
-
-const money = (n: number): string => `$${(Number(n) || 0).toFixed(2)}`;
+import { formatMoney } from '../utils/money';
 
 /** Bundled wordmark: always available, even when a tenant logo URL is stale. */
 const FALLBACK_LOGO = '/Preyone.svg';
@@ -174,6 +173,8 @@ export default function ReceiptModal({
     .filter(Boolean)
     .join(' · ');
   const brandFooter = branded?.footerText || liveCompany?.receipt_footer || '';
+  const currencyCode = String(liveCompany?.currency || 'USD').trim().toUpperCase() || 'USD';
+  const money = (n: number): string => formatMoney(n, currencyCode);
   const receiptLogo =
     typeof branded?.receipt?.logoUrl === 'string' && branded.receipt.logoUrl.trim()
       ? branded.receipt.logoUrl.trim()
@@ -318,6 +319,7 @@ export default function ReceiptModal({
         registrationNumber: branded?.registrationNumber || '',
         tagline: brandTagline,
         footerText: brandFooter,
+        currency: currencyCode,
       },
       logoDataUri: resolvedLogo?.uri,
       logoNatural: resolvedLogo ? { w: resolvedLogo.w, h: resolvedLogo.h } : undefined,
@@ -342,6 +344,7 @@ export default function ReceiptModal({
     logoUrl,
     paper,
     settleLogo,
+    currencyCode,
   ]);
 
   const downloadPdf = async () => {

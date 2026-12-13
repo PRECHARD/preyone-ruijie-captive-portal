@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type PosDocument } from '../api';
 import { cashChange, cashQuickAmounts } from '../utils/cashAmounts';
-
-const money = (n: number): string => `$${(Number(n) || 0).toFixed(2)}`;
+import { formatMoney } from '../utils/money';
+import Modal from './Modal';
 
 // Same verified Preyone Payment rails the till offers (see CheckoutModal).
 // PayGo is intentionally absent (ZiG-only, not offered in the POS).
@@ -31,6 +31,8 @@ export default function PaymentModal({
   onSaved: (updated: PosDocument & { balanceDue?: number }) => void;
 }) {
   const balance = Math.max(Number(doc.total) - Number(doc.amount_paid), 0);
+  const currencyCode = String(doc.currency || 'USD').trim().toUpperCase() || 'USD';
+  const money = (n: number): string => formatMoney(n, currencyCode);
   const [amount, setAmount] = useState(String(balance.toFixed(2)));
   const [method, setMethod] = useState('cash');
   const [reference, setReference] = useState('');
@@ -51,7 +53,8 @@ export default function PaymentModal({
   const applied = method === 'cash' ? Math.round(Math.min(tendered, balance) * 100) / 100 : tendered;
   const change = method === 'cash' ? cashChange(tendered, applied) : 0;
   const quickAmounts = useMemo(() => cashQuickAmounts(balance), [balance]);
-  const canSubmit = !busy && tendered > 0 && (manual || !rail || method === 'cash');
+  const exceedsBalance = method !== 'cash' && tendered > balance + 0.005;
+  const canSubmit = !busy && tendered > 0 && !exceedsBalance && (manual || !rail || method === 'cash');
 
   const finish = async () => {
     const fresh = await api.document(doc.id);
@@ -158,8 +161,7 @@ export default function PaymentModal({
     statusState === 'SUCCESS' ? 'ok' : statusState === 'FAILED' ? 'bad' : statusState === 'PROCESSING' ? 'live' : 'warn';
 
   return (
-    <div className="modal-backdrop" onClick={onCancel}>
-      <div className="modal-card up-card checkout-glass" onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onCancel} cardClassName="up-card checkout-glass" ariaLabel="Record payment">
         <h3 className="modal-title">Record payment</h3>
         <div style={{ fontSize: '0.78rem', color: 'var(--muted)', marginBottom: '0.6rem' }}>
           {doc.doc_type === 'quotation' ? 'Quotation' : 'Invoice'} {doc.doc_number}
@@ -211,7 +213,7 @@ export default function PaymentModal({
             </div>
 
             <label className="field-label">
-              {method === 'cash' ? 'Cash tendered ($)' : 'Amount ($)'}
+              {method === 'cash' ? `Cash tendered (${currencyCode})` : `Amount (${currencyCode})`}
               <input
                 type="number"
                 min="0"
@@ -221,6 +223,11 @@ export default function PaymentModal({
                 onChange={(e) => setAmount(e.target.value)}
               />
             </label>
+            {exceedsBalance && (
+              <div className="err-msg">
+                Amount exceeds the balance due of {money(balance)}.
+              </div>
+            )}
 
             {method === 'cash' && (
               <>
@@ -334,7 +341,6 @@ export default function PaymentModal({
         <button className="secondary-btn" onClick={onCancel}>
           Close
         </button>
-      </div>
-    </div>
+    </Modal>
   );
 }

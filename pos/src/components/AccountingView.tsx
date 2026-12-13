@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { accountingApi, type StaffUser } from '../api';
+import { formatMoney } from '../utils/money';
 
 interface Overview {
   role?: string;
@@ -15,6 +16,7 @@ interface Overview {
   byRail?: Record<string, number>;
   stockValuation?: number;
   vatRate?: number;
+  currency?: string;
 }
 
 interface LedgerRow {
@@ -28,8 +30,7 @@ interface LedgerRow {
   net_amount: number;
 }
 
-const money = (n?: number) =>
-  `$${(Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// money() is bound to the overview currency inside the component below.
 
 const POLL_MS = 20_000;
 
@@ -48,6 +49,7 @@ export default function AccountingView({
   const [loading, setLoading] = useState(true);
   const [live, setLive] = useState(false);
   const full = user.role === 'CEO' || user.role === 'Manager' || user.role === 'Admin';
+  const money = (n?: number): string => formatMoney(n, overview?.currency || 'USD');
 
   const load = useCallback(
     async (quiet = false) => {

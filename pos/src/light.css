@@ -5,6 +5,8 @@
 
 [data-preyone-theme='light'] {
   color-scheme: light;
+  /* Darker muted ink so secondary text stays ≥4.5:1 on white surfaces. */
+  --muted: #565073;
   --pos-primary: #059669 !important;
   --pos-primary-strong: #047857 !important;
   --pos-primary-soft: rgba(5, 150, 105, 0.12) !important;

@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import { code128Bars, verificationBarcodePayload } from './code128.ts';
 import { RECEIPT_POWERED_BY, receiptFooterWebsite } from './receiptPoweredBy.ts';
 import { paperSpec, type PaperWidth } from './paper.ts';
+import { formatMoney } from './money.ts';
 
 export interface ReceiptPdfOptions {
   docNumber: string;
@@ -30,6 +31,7 @@ export interface ReceiptPdfOptions {
     registrationNumber?: string;
     tagline?: string;
     footerText?: string;
+    currency?: string;
   };
   logoDataUri?: string;
   logoNatural?: { w: number; h: number };
@@ -51,7 +53,7 @@ const C = {
   redWash: [254, 226, 226] as const,
 };
 
-const money = (value: number) => `$${(Number(value) || 0).toFixed(2)}`;
+// money() is bound to the receipt currency inside drawReceipt() below.
 
 /**
  * Margins live in utils/paper.ts: 80mm paper is only ~72mm printable on most
@@ -101,6 +103,7 @@ function centeredLines(
  * the verification micro-label.
  */
 function drawReceipt(doc: jsPDF, opts: ReceiptPdfOptions, pw: number, m: number): number {
+  const money = (value: number): string => formatMoney(value, opts.company.currency || 'USD');
   const right = pw - m;
   const center = pw / 2;
   const inner = pw - m * 2;

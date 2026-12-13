@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Product, type StaffUser, type CheckoutResult, type CompanyProfile } from '../api';
 import { productVisual } from '../productVisuals';
+import { formatMoney } from '../utils/money';
+import { ConfirmDialog, type ConfirmOptions } from './ConfirmDialog';
 import CheckoutModal from './CheckoutModal';
 import ReceiptModal from './ReceiptModal';
 
@@ -14,7 +16,6 @@ interface Props {
 
 type DocType = 'sale' | 'invoice' | 'quotation';
 
-const money = (n: number): string => `$${(Number(n) || 0).toFixed(2)}`;
 const zig = (n: number, rate: number): string => `ZiG ${(Math.round(n * rate * 100) / 100).toFixed(2)}`;
 
 /** Stock descriptions become one bullet per line/• separator on the receipt. */
@@ -41,6 +42,12 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
   const [receipt, setReceipt] = useState<CheckoutResult | null>(null);
   const [company, setCompany] = useState<CompanyProfile | null>(null);
   const [zigRate, setZigRate] = useState<number | null>(null);
+  const [clearConfirm, setClearConfirm] = useState<ConfirmOptions | null>(null);
+
+  const currency = company?.currency || 'USD';
+  const money = (n: number): string => formatMoney(n, currency);
+  // ZiG equivalence is only meaningful for USD-denominated documents.
+  const showZig = zigRate !== null && currency.toUpperCase() === 'USD';
 
   interface CartLineState {
     productId: string | null;
@@ -310,8 +317,8 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
                     </span>
                     <span className="p-price-row">
                       <span className="p-price">{money(Number(p.price))}</span>
-                      {zigRate !== null && (
-                        <span className="p-zig">≈ {zig(Number(p.price), zigRate)}</span>
+                      {showZig && (
+                        <span className="p-zig">≈ {zig(Number(p.price), zigRate!)}</span>
                       )}
                     </span>
                   </span>
@@ -326,7 +333,23 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
       <aside className="cart-pane">
         <div className="cart-head">
           <span>CURRENT SALE</span>
-          <button className="remove-btn" onClick={() => setCart([])} title="Clear sale">🗑</button>
+          <button
+            className="remove-btn"
+            onClick={() => {
+              if (cart.length === 0) return;
+              setClearConfirm({
+                title: 'Clear this sale?',
+                message: `${cart.length} line${cart.length === 1 ? '' : 's'} totalling ${money(total)} will be removed from the till. This cannot be undone.`,
+                confirmLabel: 'Clear sale',
+                tone: 'danger',
+                onConfirm: () => setCart([]),
+              });
+            }}
+            title="Clear sale"
+            aria-label="Clear sale"
+          >
+            🗑
+          </button>
         </div>
 
         <div className="cart-lines">
@@ -420,8 +443,8 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
           {(Number(discountPct) || 0) > 0 && <div className="tot-row"><span>Discount</span><span>−{money(disc)}</span></div>}
           {taxPctNum > 0 && <div className="tot-row"><span>VAT {taxPctNum}% (INCL.)</span><span>{money(vatIncluded)}</span></div>}
           <div className="tot-row grand"><span>Total</span><span>{money(total)}</span></div>
-          {zigRate !== null && total > 0 && (
-            <div className="tot-row zig-line"><span>Local currency</span><span>≈ {zig(total, zigRate)}</span></div>
+          {showZig && total > 0 && (
+            <div className="tot-row zig-line"><span>Local currency</span><span>≈ {zig(total, zigRate!)}</span></div>
           )}
 
           <button
@@ -437,12 +460,17 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
       {checkoutOpen && (
         <CheckoutModal
           total={total}
+          currency={currency}
           cashierName={user.fullName}
           shiftId={shiftId}
           allowUnpaid={docType !== 'sale'}
           onCancel={() => setCheckoutOpen(false)}
           onComplete={completeSale}
         />
+      )}
+
+      {clearConfirm && (
+        <ConfirmDialog options={clearConfirm} onClose={() => setClearConfirm(null)} />
       )}
 
       {receipt && (

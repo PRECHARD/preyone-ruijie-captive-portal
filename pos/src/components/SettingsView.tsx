@@ -13,6 +13,8 @@ import UpgradeModal from './UpgradeModal';
 import { ConfirmDialog, type ConfirmOptions } from './ConfirmDialog';
 import { mergePlanTiers } from '../plans';
 import { PAPER, PAPER_WIDTHS, loadPaperWidth, savePaperWidth, type PaperWidth } from '../utils/paper';
+import { formatMoney } from '../utils/money';
+import Modal from './Modal';
 
 const fmtDate = (t: string | null): string =>
   !t || Number.isNaN(Date.parse(t))
@@ -864,11 +866,11 @@ export default function SettingsView({
                   <span className="settings-list-main">
                     <strong>{fmtDateTime(s.opened_at)}</strong>
                     <small>
-                      {s.cashier_name || '—'} · float ${(Number(s.opening_float) || 0).toFixed(2)}
+                      {s.cashier_name || '—'} · float {formatMoney(s.opening_float, company?.currency)}
                       {s.status === 'closed' && (
                         <>
-                          {' '}· counted ${(Number(s.counted_cash) || 0).toFixed(2)}
-                          {' '}· variance ${(Number(s.variance) || 0).toFixed(2)}
+                          {' '}· counted {formatMoney(s.counted_cash, company?.currency)}
+                          {' '}· variance {formatMoney(s.variance, company?.currency)}
                           {s.close_receipt_sent_at ? ' · proof emailed' : ''}
                         </>
                       )}
@@ -1013,8 +1015,12 @@ export default function SettingsView({
       )}
 
       {clientDraft && (
-        <div className="modal-backdrop" onClick={() => setClientDraft(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <Modal
+          onClose={() => setClientDraft(null)}
+          dismissible={!clientBusy}
+          closeOnEscape={!clientBusy}
+          ariaLabel={clientDraft.id ? 'Edit client' : 'New client'}
+        >
             <h3 className="modal-title">{clientDraft.id ? 'Edit client' : 'New client'}</h3>
             <label className="field-label">
               Name *
@@ -1063,8 +1069,7 @@ export default function SettingsView({
             <button className="secondary-btn" onClick={() => setClientDraft(null)}>
               Cancel
             </button>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {confirm && <ConfirmDialog options={confirm} onClose={() => setConfirm(null)} />}

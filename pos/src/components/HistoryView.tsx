@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, type CompanyProfile, type PosDocument } from '../api';
 import ReceiptModal from './ReceiptModal';
 import PaymentModal from './PaymentModal';
-
-const money = (n: number): string => `$${(Number(n) || 0).toFixed(2)}`;
+import { formatMoney as money } from '../utils/money';
 
 type Filter =
   | ''
@@ -197,11 +196,11 @@ export default function HistoryView({ notify, onApiError }: HistoryViewProps) {
                       <span className={`hr-tag ${d.doc_type}`}>{d.doc_type}</span>
                     )}
                     <span className={`hr-status ${d.status}`}>{d.status}</span>
-                    <span className="hr-amt">{money(d.total)}</span>
+                    <span className="hr-amt">{money(d.total, d.currency)}</span>
                     <span className="hr-arrow">›</span>
                   </div>
                   <div className="hr-sub">
-                    {payable ? `due ${money(due)} • ` : ''}
+                    {payable ? `due ${money(due, d.currency)} • ` : ''}
                     {fmtDate(d.created_at)}
                     {d.cashier_name ? ` • Served by: ${d.cashier_name}` : ''}
                     {d.customer_name ? ` • ${d.customer_name}` : ''}

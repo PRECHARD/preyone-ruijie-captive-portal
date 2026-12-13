@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, type CheckoutResult, type PosPaymentStatus } from '../api';
 import { cashChange, cashQuickAmounts } from '../utils/cashAmounts';
+import { formatMoney } from '../utils/money';
+import Modal from './Modal';
 
 interface PaymentPart {
   amount: number;
@@ -29,7 +31,7 @@ const METHOD_LABELS: Record<string, string> = {
   ...Object.fromEntries(PESEPAY_RAILS.map((r) => [r.key, r.label])),
 };
 
-const money = (n: number): string => `$${(Number(n) || 0).toFixed(2)}`;
+// money() is bound to the document currency inside the component below.
 
 // Real rail logos, shared with the Invoice checkout card. The tiles render the
 // logo alone (no text label) with object-fit: contain.
@@ -48,6 +50,7 @@ const STATE_LABEL: Record<string, string> = {
 
 export default function CheckoutModal({
   total,
+  currency = 'USD',
   cashierName,
   shiftId,
   allowUnpaid = false,
@@ -55,12 +58,15 @@ export default function CheckoutModal({
   onComplete,
 }: {
   total: number;
+  currency?: string;
   cashierName: string;
   shiftId?: string | null;
   allowUnpaid?: boolean;
   onCancel: () => void;
   onComplete: (payments: PaymentPart[], customerName?: string) => Promise<CheckoutResult>;
 }) {
+  const currencyCode = String(currency || 'USD').trim().toUpperCase() || 'USD';
+  const money = (n: number): string => formatMoney(n, currencyCode);
   const [method, setMethod] = useState<string>('cash');
   const [tendered, setTendered] = useState('');
   const [reference, setReference] = useState('');
@@ -266,8 +272,7 @@ export default function CheckoutModal({
         : 'warn';
 
   return (
-    <div className="modal-backdrop" onClick={onCancel}>
-      <div className="modal-card up-card checkout-glass" onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onCancel} cardClassName="up-card checkout-glass" ariaLabel="Take payment">
         <h3 className="modal-title">Take payment</h3>
         <div style={{ fontSize: '0.72rem', color: 'var(--muted)', marginBottom: '0.6rem' }}>
           Cashier: {cashierName}
@@ -341,7 +346,7 @@ export default function CheckoutModal({
             </div>
 
             <label className="field-label">
-              {method === 'cash' ? 'Cash tendered ($)' : `${METHOD_LABELS[method]} amount ($)`}
+              {method === 'cash' ? `Cash tendered (${currencyCode})` : `${METHOD_LABELS[method]} amount (${currencyCode})`}
               <input
                 type="number"
                 min="0"
@@ -472,7 +477,6 @@ export default function CheckoutModal({
         <button className="secondary-btn" onClick={onCancel}>
           Cancel
         </button>
-      </div>
-    </div>
+    </Modal>
   );
 }

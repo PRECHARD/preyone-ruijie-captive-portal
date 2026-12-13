@@ -129,6 +129,35 @@ describe('POS cross-tenant isolation', () => {
     expect(listCall![0]).toMatch(/WHERE d\.company_id = \$1/);
   });
 
+  it('paginates the document list with a (created_at, id) cursor', async () => {
+    (pool.query as any).mockImplementation(async () => ({ rows: [], rowCount: 0 }));
+    const cursorId = '123e4567-e89b-42d3-a456-426614174000';
+    const cursorAt = '2026-12-07T13:02:45.891218+00:00';
+    await request(createApp()).get(
+      `/api/pos/documents?limit=200&before=${encodeURIComponent(cursorAt)}&beforeId=${cursorId}`
+    );
+
+    const listCall = (pool.query as any).mock.calls.find((c: any[]) =>
+      typeof c[0] === 'string' && c[0].includes('FROM pos_documents d')
+    );
+    expect(listCall).toBeTruthy();
+    expect(listCall![0]).toMatch(/\(d\.created_at, d\.id\) < \(\$2::timestamptz, \$3::uuid\)/);
+    expect(listCall![0]).toMatch(/ORDER BY d\.created_at DESC, d\.id DESC/);
+    expect(listCall![1][1]).toBe(cursorAt);
+    expect(listCall![1][2]).toBe(cursorId);
+  });
+
+  it('ignores a malformed pagination cursor instead of failing the list', async () => {
+    (pool.query as any).mockImplementation(async () => ({ rows: [], rowCount: 0 }));
+    const res = await request(createApp()).get('/api/pos/documents?before=not-a-date&beforeId=nope');
+    expect(res.status).toBe(200);
+
+    const listCall = (pool.query as any).mock.calls.find((c: any[]) =>
+      typeof c[0] === 'string' && c[0].includes('FROM pos_documents d')
+    );
+    expect(listCall![0]).not.toMatch(/\(d\.created_at, d\.id\) </);
+  });
+
   it('404s an installment payment against a foreign document instead of mutating it', async () => {
     const release = vi.fn();
     const client = {

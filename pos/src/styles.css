@@ -31,7 +31,8 @@
   --navy-700: #122b70;
   --violet: #36116a;
   --line-soft: #e5e5f5;
-  --muted: #6d6786;
+  /* ≥4.5:1 on the dark surfaces below (was #6d6786 at ~3.4–3.7:1). */
+  --muted: #9b94b5;
   --ok: #1c7a37;
   --warn: #a05e03;
   --danger: #b3261e;
@@ -1342,12 +1343,23 @@ select option,
 .toast {
   position: fixed; bottom: 18px; left: 50%;
   transform: translateX(-50%);
+  display: flex; align-items: center; gap: 0.6rem;
+  max-width: min(92vw, 560px);
   background: var(--ink-900); color: #fff;
-  padding: 0.6rem 1.1rem; border-radius: 10px;
+  padding: 0.6rem 0.6rem 0.6rem 1.1rem; border-radius: 10px;
   font-size: 0.82rem; z-index: 90;
   box-shadow: 0 6px 20px rgba(5, 14, 36, 0.4);
 }
 .toast.error { background: var(--danger); }
+.toast-msg { overflow-wrap: anywhere; }
+.toast-close {
+  flex: none; min-width: 44px; min-height: 44px;
+  display: grid; place-items: center;
+  border: 0; background: transparent; color: inherit;
+  font-size: 1.05rem; line-height: 1; cursor: pointer;
+  border-radius: 8px; padding: 0.2rem;
+}
+.toast-close:hover { background: rgba(255, 255, 255, 0.16); }
 
 /* â”€â”€ Stock manager â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 

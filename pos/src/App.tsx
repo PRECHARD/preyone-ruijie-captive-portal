@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   api,
   auth,
@@ -18,6 +18,7 @@ import HistoryView from './components/HistoryView';
 import SettingsView from './components/SettingsView';
 import AccountingView from './components/AccountingView';
 import CloudSyncIndicator from './components/CloudSyncIndicator';
+import Modal from './components/Modal';
 import ThemeToggle from './components/ThemeToggle';
 import UpgradeModal from './components/UpgradeModal';
 import { applyCssVars } from './theme';
@@ -41,9 +42,22 @@ export default function App() {
   const [planNonce, setPlanNonce] = useState(0);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
+  const toastTimer = useRef<number | null>(null);
   const notify = useCallback((msg: string, kind: 'ok' | 'error' = 'ok') => {
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    toastTimer.current = null;
     setToast({ msg, kind });
-    window.setTimeout(() => setToast(null), 2600);
+    // Errors stay until dismissed: a failed sale/payment must never vanish
+    // before the cashier has read it. Success notices fade after 3s.
+    if (kind === 'ok') {
+      toastTimer.current = window.setTimeout(() => setToast(null), 3000);
+    }
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    toastTimer.current = null;
+    setToast(null);
   }, []);
 
   useEffect(() => {
@@ -247,8 +261,7 @@ export default function App() {
           )}
 
           {switching && (
-            <div className="modal-backdrop" onClick={() => setSwitching(false)}>
-              <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <Modal onClose={() => setSwitching(false)} ariaLabel="Switch cashier">
                 <h3 className="modal-title">Switch cashier</h3>
                 <p className="hint">Select the next operator and enter their PIN to hand over the till.</p>
                 <PinLogin
@@ -259,8 +272,7 @@ export default function App() {
                   }}
                 />
                 <button className="secondary-btn" onClick={() => setSwitching(false)}>Cancel</button>
-              </div>
-            </div>
+            </Modal>
           )}
         </div>
       )}
@@ -294,7 +306,23 @@ export default function App() {
         />
       )}
 
-      {toast && <div className={`toast ${toast.kind}`}>{toast.msg}</div>}
+      {toast && (
+        <div
+          className={`toast ${toast.kind}`}
+          role={toast.kind === 'error' ? 'alert' : 'status'}
+          aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
+        >
+          <span className="toast-msg">{toast.msg}</span>
+          <button
+            type="button"
+            className="toast-close"
+            onClick={dismissToast}
+            aria-label="Dismiss notification"
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </>
   );
 }

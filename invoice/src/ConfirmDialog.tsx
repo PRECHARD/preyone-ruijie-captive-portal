@@ -41,6 +41,18 @@ export function ConfirmDialog({
     }
   }, [options.input]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [busy, onClose]);
+
   const confirm = async () => {
     if (options.input?.required && !value.trim()) {
       setError(`${options.input.label} is required.`);
