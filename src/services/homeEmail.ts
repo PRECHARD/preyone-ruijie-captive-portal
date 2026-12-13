@@ -29,8 +29,8 @@ const DISPLAY = "'Space Grotesk',Arial,Helvetica,sans-serif";
 const BODY = "Arial,Helvetica,sans-serif";
 const MONO = "'Courier New',monospace";
 
-export function escapeHomeEmailHtml(value: string): string {
-  return value
+export function escapeHomeEmailHtml(value: unknown): string {
+  return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -236,11 +236,15 @@ export interface HomeLeadEmail {
   homeType: string;
   budget: string;
   message: string;
-  createdAt: string;
+  /** Postgres returns a Date for timestamptz; tests and callers may pass ISO. */
+  createdAt: string | Date;
 }
 
 export function buildHomeLeadEmailHtml(lead: HomeLeadEmail): string {
-  const safe = (value: string) => escapeHomeEmailHtml(value || 'not provided');
+  const safe = (value: unknown) =>
+    escapeHomeEmailHtml(value instanceof Date ? value.toISOString() : value || 'not provided');
+  const received =
+    lead.createdAt instanceof Date ? lead.createdAt.toISOString() : lead.createdAt;
   const row = (label: string, value: string) =>
     `<tr><td style="padding:6px 14px 6px 0;font-family:${MONO};font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:${T.dim};white-space:nowrap;vertical-align:top">${label}</td><td style="padding:6px 0;color:${T.text}">${value}</td></tr>`;
   return homeEmailShell({
@@ -254,7 +258,7 @@ export function buildHomeLeadEmailHtml(lead: HomeLeadEmail): string {
         ${row('Location', safe(lead.location))}
         ${row('Home type', safe(lead.homeType))}
         ${row('Budget', safe(lead.budget))}
-        ${row('Received', safe(lead.createdAt))}
+        ${row('Received', safe(received))}
       </table>
       <div style="margin-top:16px;padding:14px 16px;background:${T.panelSoft};border:1px solid ${T.line};border-radius:12px;color:${T.text};white-space:pre-wrap">${safe(lead.message)}</div>
       <p style="margin:14px 0 0;font-size:12px;color:${T.dim}">Lead ID ${safe(lead.id)}. Reply directly to the visitor at ${safe(lead.email)}.</p>`,

@@ -782,7 +782,7 @@ homeAutomateRouter.post('/seed', async (req: Request, res: Response) => {
           await client.query(
             `INSERT INTO starlink_uptime_samples (company_id, device_id, online, latency_ms, down_mbps, up_mbps, recorded_at)
              VALUES ($1,$2,$3,$4,$5,$6, NOW() - ($7::int * INTERVAL '1 hour'))`,
-            [cid, rows[0].id, i !== 7, 35 + Math.random() * 25, 120 + Math.random() * 60, 18 + Math.random() * 8, i]
+            [cid, rows[0].id, i !== 7, Math.round(35 + Math.random() * 25), 120 + Math.random() * 60, 18 + Math.random() * 8, i]
           );
         }
       }

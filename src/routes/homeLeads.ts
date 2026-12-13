@@ -57,7 +57,7 @@ homeLeadsRouter.post('/leads', leadLimiter, async (req: Request, res: Response) 
   }
 
   const source = str(req.body?.source, 160) || 'homeautomate.preyone.com/contact';
-  const { rows } = await pool.query<{ id: string; created_at: string }>(
+  const { rows } = await pool.query<{ id: string; created_at: Date }>(
     `INSERT INTO home_leads (name, email, phone, location, home_type, budget, message, source)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
      RETURNING id, created_at`,
@@ -76,9 +76,14 @@ homeLeadsRouter.post('/leads', leadLimiter, async (req: Request, res: Response) 
     budget,
     message,
     createdAt: rows[0].created_at,
-  }).catch((err) => {
-    console.error('[home-leads] notification email failed:', err instanceof Error ? err.message : err);
-  });
+  })
+    .then((sent) => {
+      if (sent) console.log(`[home-leads] notification sent for ${rows[0].id}`);
+      else console.error(`[home-leads] notification not sent for ${rows[0].id}`);
+    })
+    .catch((err) => {
+      console.error('[home-leads] notification email failed:', err instanceof Error ? err.message : err);
+    });
 
   res.status(201).json({ received: true, id: rows[0].id });
 });

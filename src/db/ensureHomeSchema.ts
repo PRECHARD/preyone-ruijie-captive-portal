@@ -8,7 +8,14 @@ import { pool } from '../db/pool';
  * instead of a 500 on the first scene. Never blocks boot.
  */
 export async function ensureHomeSchema(): Promise<void> {
-  await pool.query(`
+  const client = await pool.connect();
+  try {
+    // Two pm2 cluster workers boot together. CREATE TABLE IF NOT EXISTS is not
+    // atomic against pg_type, so serialize the whole bootstrap with a
+    // transaction-scoped advisory lock instead of racing duplicate-type errors.
+    await client.query('BEGIN');
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('preyone_home_schema_v13'))`);
+    await client.query(`
     CREATE TABLE IF NOT EXISTS iot_scenes (
       id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       company_id   UUID NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -47,4 +54,11 @@ export async function ensureHomeSchema(): Promise<void> {
 
     ALTER TABLE companies ADD COLUMN IF NOT EXISTS product_line TEXT NOT NULL DEFAULT 'wifi';
   `);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
 }

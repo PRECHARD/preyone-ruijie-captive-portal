@@ -793,7 +793,9 @@ export function Dashboard({
           </section>
 
           <div className="grid two">
-            <div>
+            {/* minWidth 0: grid items must shrink below content size or the
+                triggers table forces the whole column wider than a phone. */}
+            <div style={{ minWidth: 0 }}>
               <section className="glass section">
                 <div className="section-head">
                   <div>
@@ -1021,7 +1023,7 @@ export function Dashboard({
               </section>
             </div>
 
-            <div>
+            <div style={{ minWidth: 0 }}>
               <section className="glass section">
                 <div className="section-head">
                   <div>

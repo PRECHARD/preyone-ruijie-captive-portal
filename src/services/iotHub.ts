@@ -52,22 +52,37 @@ function parseToken(req: IncomingMessage): string | null {
 }
 
 /**
- * Resolve the company for a socket. Admin sessions carry `portalCompanyId`;
- * unassigned accounts are only allowed while exactly one company exists, which
- * mirrors requireCompany() rather than granting a silent first-company fallback.
+ * Resolve the company for a socket.
+ *
+ * Real admin session tokens carry only `id` (+ role/email/fullName/company_id
+ * transit id + sid) — never `portalCompanyId` — so the portal company has to be
+ * read back from `admin_users`, exactly as requireAdminAuth/requireCompany do
+ * for HTTP. Unassigned accounts are only allowed while exactly one company
+ * exists, which mirrors requireCompany() rather than granting a silent
+ * first-company fallback. Challenge/payment tokens are not sessions.
  */
-async function resolveSocketCompany(token: string | null): Promise<string | null> {
+export async function resolveSocketCompany(token: string | null): Promise<string | null> {
   if (!token) return null;
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET || '', {
+    const payload = jwt.verify(token, process.env.JWT_SECRET || 'preyone-jwt-secret-change-in-production', {
       algorithms: ['HS256'],
     }) as Record<string, unknown>;
-    const companyId =
-      (payload.portalCompanyId as string | undefined) ??
-      (payload.companyId as string | undefined) ??
-      null;
-    if (companyId) return companyId;
+    if (payload.purpose != null || payload.type != null) return null;
+    const direct =
+      (payload.portalCompanyId as string | undefined) ?? (payload.companyId as string | undefined) ?? null;
+    if (typeof direct === 'string' && direct) return direct;
+
     const { pool } = await import('../db/pool');
+    const userId = typeof payload.id === 'string' ? payload.id : null;
+    if (userId) {
+      const { rows } = await pool.query<{ portal_company_id: string | null; approved: boolean | null }>(
+        'SELECT portal_company_id, approved FROM admin_users WHERE id = $1',
+        [userId]
+      );
+      if (rows.length === 0 || !rows[0].approved) return null;
+      if (rows[0].portal_company_id) return rows[0].portal_company_id;
+      // Approved but unassigned: fall through to the singleton rule below.
+    }
     const { rows } = await pool.query('SELECT id FROM companies ORDER BY created_at LIMIT 2');
     return rows.length === 1 ? rows[0].id : null;
   } catch {

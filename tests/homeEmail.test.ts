@@ -66,4 +66,20 @@ describe('Preyone Home email templates', () => {
     expect(html).toContain('lead-1');
     expect(html).toContain('mailto:tendai%40example.com');
   });
+
+  it('lead notification renders a Postgres Date without crashing', () => {
+    const html = buildHomeLeadEmailHtml({
+      id: 'lead-2',
+      name: 'Rudo',
+      email: 'rudo@example.com',
+      phone: '',
+      location: 'Bulawayo',
+      homeType: '',
+      budget: '',
+      message: 'Please quote for garden lights and a gate motor.',
+      createdAt: new Date('2026-12-13T08:00:00.000Z'),
+    });
+    expect(html).toContain('2026-12-13T08:00:00.000Z');
+    expect(html).toContain('not provided');
+  });
 });
