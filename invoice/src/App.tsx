@@ -39,6 +39,8 @@ import Sidebar, { type View } from './components/Sidebar';
 import Modal from './components/Modal';
 import Icon from './components/Icon';
 import CommandPalette, { type CommandItem } from './components/CommandPalette';
+import { formatMoneyCode } from '../../shared/ui/src/money';
+import StatusBadge from '../../shared/ui/src/StatusBadge';
 import ThemeToggle from './components/ThemeToggle';
 import SettingsPage from './pages/Settings';
 import AccountingPage from './pages/Accounting';
@@ -73,12 +75,7 @@ const FALLBACK_TYPES: DocType[] = [
 }));
 
 function money(value: unknown, currency = 'USD'): string {
-  const n = Number(value) || 0;
-  const formatted = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(n);
-  return `${currency} ${formatted}`;
+  return formatMoneyCode(value, currency);
 }
 
 function dateLabel(value?: string | null): string {
@@ -150,11 +147,6 @@ function errorText(err: unknown): string {
 }
 
 /* ────────────────────────────── chrome ─────────────────────────────── */
-
-function StatusBadge({ status }: { status: string }) {
-  const key = ['paid', 'unpaid', 'partial', 'draft', 'sent', 'void'].includes(status) ? status : 'sent';
-  return <span className={`badge ${key}`}>{status}</span>;
-}
 
 function ChannelBadge({ channel, docType }: { channel?: string | null; docType: string }) {
   if (channel !== 'till' && docType !== 'sale') return null;

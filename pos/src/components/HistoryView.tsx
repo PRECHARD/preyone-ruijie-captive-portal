@@ -3,6 +3,7 @@ import { api, type CompanyProfile, type PosDocument } from '../api';
 import ReceiptModal from './ReceiptModal';
 import PaymentModal from './PaymentModal';
 import { formatMoney as money } from '../utils/money';
+import SharedStatusBadge from '../../../shared/ui/src/StatusBadge';
 
 type Filter =
   | ''
@@ -300,7 +301,7 @@ export default function HistoryView({ notify, onApiError }: HistoryViewProps) {
                     {d.doc_type !== 'sale' && (
                       <span className={`hr-tag ${d.doc_type}`}>{d.doc_type}</span>
                     )}
-                    <span className={`hr-status ${d.status}`}>{d.status}</span>
+                    <SharedStatusBadge variant="pos" status={d.status} />
                     <span className="hr-amt">{money(d.total, d.currency)}</span>
                     <span className="hr-arrow">›</span>
                   </div>

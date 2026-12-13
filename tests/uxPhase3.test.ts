@@ -65,13 +65,10 @@ describe('POS Phase 3 fixes + structure', () => {
   });
 
   it('loads design tokens before the component styles in both apps', () => {
-    for (const [main, tokens] of [
-      ['pos/src/main.tsx', 'pos/src/tokens.css'],
-      ['invoice/src/main.tsx', 'invoice/src/tokens.css'],
-    ] as const) {
-      expect(existsSync(join(root, tokens))).toBe(true);
+    for (const main of ['pos/src/main.tsx', 'invoice/src/main.tsx'] as const) {
+      expect(existsSync(join(root, 'shared/ui/src/tokens.css'))).toBe(true);
       const src = read(main);
-      expect(src.indexOf("import './tokens.css'")).toBeLessThan(src.indexOf("import './styles.css'"));
+      expect(src.indexOf("shared/ui/src/tokens.css")).toBeLessThan(src.indexOf("import './styles.css'"));
     }
   });
 });

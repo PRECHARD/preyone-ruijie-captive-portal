@@ -23,6 +23,7 @@ import ThemeToggle from './components/ThemeToggle';
 import UpgradeModal from './components/UpgradeModal';
 import { applyCssVars } from './theme';
 import Icon from './components/Icon';
+import SharedToast from '../../shared/ui/src/Toast';
 import { formatMoney } from './utils/money';
 
 export interface Toast {
@@ -532,23 +533,7 @@ export default function App() {
         />
       )}
 
-      {toast && (
-        <div
-          className={`toast ${toast.kind}`}
-          role={toast.kind === 'error' ? 'alert' : 'status'}
-          aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
-        >
-          <span className="toast-msg">{toast.msg}</span>
-          <button
-            type="button"
-            className="toast-close"
-            onClick={dismissToast}
-            aria-label="Dismiss notification"
-          >
-            <Icon name="close" />
-          </button>
-        </div>
-      )}
+      <SharedToast toast={toast} onDismiss={dismissToast} />
     </>
   );
 }

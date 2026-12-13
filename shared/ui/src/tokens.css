@@ -1,14 +1,14 @@
 /*
- * POS design tokens (Phase 3 foundation).
+ * @preyone/ui design tokens — the single source both SPAs consume.
  *
- * Colour still comes from the merchant theme (--pos-*, applied at runtime
- * from Settings & Branding); these tokens own everything the theme does not:
- * spacing, radius, type scale, shadows, stacking and motion. New CSS should
- * consume these tokens instead of introducing fresh literals. Loaded before
- * styles.css so the merchant palette always wins.
+ * Colour comes from the merchant theme (--pos-*, applied at runtime from
+ * Settings & Branding in each app); these tokens own spacing, radius, type
+ * scale, elevation, stacking, motion and touch targets. Apps load this file
+ * before their own stylesheets so merchant overrides always win. The locked
+ * A4 document sheet and thermal receipt paper intentionally do not use it.
  */
 :root {
-  /* Spacing scale */
+  /* Spacing */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -17,17 +17,22 @@
   --space-6: 32px;
 
   /* Radius */
-  --radius-sm: 10px;
+  --radius-sm: 11px;
   --radius-md: 16px;
   --radius-lg: 22px;
   --radius-pill: 999px;
 
-  /* Type scale (floor: nothing below xs on screen surfaces) */
+  /* Type scale (screen floor: nothing below xs) */
   --text-xs: 12px;
   --text-sm: 13px;
   --text-md: 15px;
   --text-lg: 18px;
   --text-xl: 22px;
+  --pos-text-xs: 12px;
+  --pos-text-sm: 13px;
+  --pos-text-md: 15px;
+  --pos-text-lg: 18px;
+  --pos-text-xl: 22px;
 
   /* Elevation + focus */
   --shadow-card: 0 18px 40px rgba(0, 0, 0, 0.45);
@@ -36,6 +41,9 @@
 
   /* Stacking + motion */
   --z-topbar: 60;
+  --z-sidebar: 60;
+  --z-mobile-bar: 70;
+  --z-drawer: 75;
   --z-menu: 80;
   --z-modal: 90;
   --z-toast: 95;
@@ -49,7 +57,7 @@
   --surface: var(--pos-surface, #1a0f30);
   --surface-2: var(--pos-surface-2, #22143c);
   --border: var(--pos-border, #33224f);
-  --text: var(--pos-text, #f8fafc);
+  --text: var(--pos-text, #f3efff);
   --text-muted: var(--pos-text-muted, #a79bc4);
   --primary: var(--pos-primary, #7c3aed);
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import SharedInput from '../../../shared/ui/src/Input';
 
 export interface CommandItem {
   id: string;
@@ -85,7 +86,7 @@ export default function CommandPalette({
       }}
     >
       <div className="command-panel" role="dialog" aria-modal="true" aria-label="Command palette">
-        <input
+        <SharedInput
           ref={inputRef}
           className="command-input"
           type="text"

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, auth, ApiError, type StaffUser, type TillOperator } from '../api';
 import ThemeToggle from './ThemeToggle';
+import SharedInput from '../../../shared/ui/src/Input';
 
 const TENANT_KEY = 'pos_tenant';
 const LAST_OPERATOR_KEY = 'pos_last_operator';
@@ -453,7 +454,7 @@ export default function PinLogin({
             {challenge ? (
               <label className="field-label">
                 6-digit code sent to {masked || 'your email'}
-                <input
+                <SharedInput
                   value={otp}
                   onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   inputMode="numeric"
@@ -467,7 +468,7 @@ export default function PinLogin({
               <>
                 <label className="field-label">
                   Email
-                  <input
+                  <SharedInput
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -478,7 +479,7 @@ export default function PinLogin({
                 </label>
                 <label className="field-label">
                   Password
-                  <input
+                  <SharedInput
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
