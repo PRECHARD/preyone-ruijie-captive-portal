@@ -3,6 +3,29 @@
 ## Project Overview
 Ruijie captive portal system for Preyone UltraNet Wi-Fi. Voucher-based internet access with gateway integration via RADIUS and ext_login.
 
+## SCOPE LOCK — Preyone Home design genre FROZEN (2026-12-12)
+
+> **DO NOT MODIFY** the files listed in `docs/frozen-home-genre.lock.json` without
+> **explicit user approval**. The user locked the `homeautomate.preyone.com`
+> "carbon control-room" design on 2026-12-12 after the electric-cyan/amber
+> re-theme was deployed and verified end to end.
+>
+> Frozen scope:
+> - `homeautomate/index.html` — boot loader, fonts, SEO/OG meta, AI widget
+> - `homeautomate/src/main.tsx` — stylesheet load order
+> - `homeautomate/src/styles.css` — dashboard/login theme tokens
+> - `homeautomate/src/landing.css` — public marketing surface
+> - `homeautomate/src/theme.ts` — runtime brand tokens
+>
+> Genre: carbon/graphite surfaces, electric cyan `#22d3ee`, sky depth,
+> amber `#ffb020` energy accents, signal-green live states, Space Grotesk
+> display type + JetBrains Mono telemetry type.
+>
+> Verify the freeze at any time with `npm run verify:home-genre-lock`. A hash
+> mismatch means the lock was broken. To unlock, the user must explicitly
+> approve it, then update `docs/frozen-home-genre.lock.json` with the new
+> SHA-256 hashes in the same change. Do not silently bypass this lock.
+
 ## SCOPE LOCK — /data Data-Usage PWA FROZEN (2026-11-22)
 
 > **DO NOT MODIFY** the files listed in `docs/frozen-data-pwa.lock.json` without
