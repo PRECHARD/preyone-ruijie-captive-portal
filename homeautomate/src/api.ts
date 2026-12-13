@@ -69,6 +69,27 @@ export interface Trigger {
   last_fired_at: string | null;
 }
 
+export type SceneActionName = 'on' | 'off' | 'toggle' | 'set' | 'lock' | 'unlock';
+
+export interface SceneAction {
+  deviceId: string;
+  action: SceneActionName;
+  value?: number;
+}
+
+export interface Scene {
+  id: string;
+  name: string;
+  description: string | null;
+  icon: string;
+  actions: SceneAction[];
+  action_count: number;
+  enabled: boolean;
+  last_run_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface UptimeSample {
   recorded_at: string;
   online: boolean;
@@ -97,7 +118,7 @@ export interface IotEvent {
 }
 
 export interface Summary {
-  company: { id: string; name: string };
+  company: { id: string; name: string; productLine?: string };
   devices: { total: number; online: number; offline: number; gateways: number; healthPct: number };
   energy: { kwhToday: number; currency: string; ratePerKwh: number };
   starlink: { uptimePct: number; latencyMs: number; lastSampleAt: string | null };

@@ -223,6 +223,57 @@ export async function sendHomePasswordChangedEmail(email: string, fullName: stri
     'support@preyone.com',
     undefined,
     undefined,
-    `Hi ${fullName},\n\nYour Preyone Home password was changed and other sessions were signed out. If this was not you, contact support@preyone.com immediately.\n\nPreyone Home · support@preyone.com`,
+    `Hi ${fullName},\n\nYour Preyone Home password was changed and other sessions were signed out. If this was not you, contact support@preyone.com immediately.\n\nPreyone Home - support@preyone.com`,
+  );
+}
+
+export interface HomeLeadEmail {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  location: string;
+  homeType: string;
+  budget: string;
+  message: string;
+  createdAt: string;
+}
+
+export function buildHomeLeadEmailHtml(lead: HomeLeadEmail): string {
+  const safe = (value: string) => escapeHomeEmailHtml(value || 'not provided');
+  const row = (label: string, value: string) =>
+    `<tr><td style="padding:6px 14px 6px 0;font-family:${MONO};font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:${T.dim};white-space:nowrap;vertical-align:top">${label}</td><td style="padding:6px 0;color:${T.text}">${value}</td></tr>`;
+  return homeEmailShell({
+    eyebrow: 'New enquiry',
+    title: 'A home automation lead just landed',
+    preheader: `${lead.name} enquired about ${lead.homeType || 'home automation'} in ${lead.location || 'Zimbabwe'}.`,
+    bodyHtml: `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;font-family:${BODY};font-size:14px;line-height:1.6">
+        ${row('Name', safe(lead.name))}
+        ${row('Email', `<a href="mailto:${safe(lead.email)}" style="color:${T.cyan};text-decoration:none">${safe(lead.email)}</a>`)}
+        ${row('Phone', safe(lead.phone))}
+        ${row('Location', safe(lead.location))}
+        ${row('Home type', safe(lead.homeType))}
+        ${row('Budget', safe(lead.budget))}
+        ${row('Received', safe(lead.createdAt))}
+      </table>
+      <div style="margin-top:16px;padding:14px 16px;background:${T.panelSoft};border:1px solid ${T.line};border-radius:12px;color:${T.text};white-space:pre-wrap">${safe(lead.message)}</div>
+      <p style="margin:14px 0 0;font-size:12px;color:${T.dim}">Lead ID ${safe(lead.id)}. Reply directly to the visitor at ${safe(lead.email)}.</p>`,
+    ctaLabel: 'Reply to the lead',
+    ctaUrl: `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent('Your Preyone Home enquiry')}`,
+    footerNote: 'Preyone Home - lead notification',
+  });
+}
+
+export async function sendHomeLeadEmail(lead: HomeLeadEmail): Promise<boolean> {
+  const to = process.env.HOME_LEADS_EMAIL || 'support@preyone.com';
+  return sendMail(
+    to,
+    `Home automation enquiry: ${lead.name} (${lead.location || 'Zimbabwe'})`,
+    buildHomeLeadEmailHtml(lead),
+    'Preyone Home',
+    'support@preyone.com',
+    undefined,
+    undefined,
+    `New Preyone Home enquiry\n\nName: ${lead.name}\nEmail: ${lead.email}\nPhone: ${lead.phone || 'not provided'}\nLocation: ${lead.location || 'not provided'}\nHome type: ${lead.homeType || 'not provided'}\nBudget: ${lead.budget || 'not provided'}\n\n${lead.message}\n\nLead ID: ${lead.id}`,
   );
 }

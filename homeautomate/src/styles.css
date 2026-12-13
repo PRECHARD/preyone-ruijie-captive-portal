@@ -325,3 +325,52 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .device-group-title:first-of-type { margin-top: 4px; }
 .device .btn { min-width: 104px; justify-content: center; }
 .banner.ok { border-color: rgba(46, 230, 168, 0.45); background: rgba(46, 230, 168, 0.1); color: #a7f3d0; }
+
+/* Device management */
+.btn-xs { padding: 5px 10px !important; font-size: 11px !important; border-radius: 8px; }
+.btn.ghost.danger { color: #fca5a5; border-color: rgba(248, 113, 113, 0.32); }
+.btn.ghost.danger:hover { border-color: #f87171; box-shadow: 0 0 18px rgba(248, 113, 113, 0.18); }
+.device .btn.btn-xs, .device-actions .btn.btn-xs { min-width: 0; flex: 0 0 auto; }
+.device-edit {
+  display: grid; gap: 10px; padding: 12px; border-radius: 12px;
+  border: 1px solid rgba(34, 211, 238, 0.24); background: rgba(6, 10, 16, 0.5);
+}
+.device-edit .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.device-edit-actions { display: flex; gap: 8px; }
+.row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Scenes */
+.scene-grid { display: grid; gap: 10px; }
+.scene-card {
+  padding: 14px; border-radius: 14px;
+  border: 1px solid rgba(34, 211, 238, 0.22);
+  background: linear-gradient(155deg, rgba(13, 20, 32, 0.72), rgba(6, 10, 16, 0.66));
+}
+.scene-card.is-off { opacity: 0.62; }
+.scene-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.scene-name { font-weight: 700; font-size: 14px; }
+.scene-desc { color: #9db4c8; font-size: 12px; margin-top: 3px; }
+.scene-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.scene-form { padding: 16px; margin-bottom: 16px; display: grid; gap: 12px; }
+.scene-rows { display: grid; gap: 10px; }
+.scene-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.scene-row .field { flex: 1 1 150px; }
+.scene-form-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Telemetry charts */
+.chart-block { margin-top: 14px; }
+.chart-block:first-of-type { margin-top: 0; }
+.chart-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 12px; color: #9db4c8; margin-bottom: 6px;
+}
+.chart-head strong { color: #f2f8ff; font-family: var(--ha-mono); font-size: 11.5px; }
+.chart {
+  width: 100%; height: 84px; display: block; border-radius: 10px;
+  background: rgba(6, 10, 16, 0.55); border: 1px solid rgba(34, 211, 238, 0.14);
+}
+.chart-empty {
+  padding: 18px 12px; border-radius: 10px;
+  border: 1px dashed rgba(34, 211, 238, 0.22);
+  color: #6b8296; font-size: 12px; text-align: center;
+}

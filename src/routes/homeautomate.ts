@@ -4,6 +4,7 @@ import { pool } from '../db/pool';
 import { requireAdminAuth } from '../middleware/adminAuth';
 import { requireCompany } from '../middleware/company';
 import { broadcastToCompany, iotHubStats } from '../services/iotHub';
+import { applyDeviceAction, parseSceneActions, type SceneAction } from '../utils/homeScenes';
 
 /**
  * Home automation module (`homeautomate.preyone.com`).
@@ -112,11 +113,23 @@ homeAutomateRouter.post('/devices', async (req: Request, res: Response) => {
 });
 
 homeAutomateRouter.patch('/devices/:id', async (req: Request, res: Response) => {
+  const kind = str(req.body?.kind);
+  const transport = str(req.body?.transport);
+  if (kind && !(KINDS as readonly string[]).includes(kind)) {
+    res.status(422).json({ error: `kind must be one of ${KINDS.join(', ')}` });
+    return;
+  }
+  if (transport && !(TRANSPORTS as readonly string[]).includes(transport)) {
+    res.status(422).json({ error: `transport must be one of ${TRANSPORTS.join(', ')}` });
+    return;
+  }
   const { rows } = await pool.query(
     `UPDATE iot_devices
         SET name = COALESCE($3, name),
             room = COALESCE($4, room),
             state = COALESCE($5::jsonb, state),
+            kind = COALESCE($6, kind),
+            transport = COALESCE($7, transport),
             updated_at = NOW()
       WHERE id = $1 AND company_id = $2
       RETURNING *`,
@@ -126,6 +139,8 @@ homeAutomateRouter.patch('/devices/:id', async (req: Request, res: Response) => 
       str(req.body?.name) || null,
       str(req.body?.room) || null,
       req.body?.state === undefined ? null : JSON.stringify(req.body.state),
+      kind || null,
+      transport || null,
     ]
   );
   if (rows.length === 0) {
@@ -160,37 +175,12 @@ homeAutomateRouter.post('/devices/:id/command', async (req: Request, res: Respon
     return;
   }
   const device = rows[0] as DeviceRow;
-  const state: Record<string, unknown> = { ...(device.state || {}) };
-  switch (action) {
-    case 'on':
-      state.on = true;
-      break;
-    case 'off':
-      state.on = false;
-      break;
-    case 'toggle':
-      state.on = !state.on;
-      break;
-    case 'set': {
-      const value = req.body?.value;
-      if (value === undefined) {
-        res.status(422).json({ error: 'value is required for action=set' });
-        return;
-      }
-      state.level = value;
-      if (typeof value === 'number') state.on = value > 0;
-      break;
-    }
-    case 'lock':
-      state.locked = true;
-      break;
-    case 'unlock':
-      state.locked = false;
-      break;
-    default:
-      res.status(422).json({ error: 'action must be on|off|toggle|set|lock|unlock' });
-      return;
+  const result = applyDeviceAction(device, action, req.body?.value);
+  if (!result.state) {
+    res.status(422).json({ error: result.error });
+    return;
   }
+  const state = result.state;
   const { rows: updated } = await pool.query(
     `UPDATE iot_devices SET state = $3::jsonb, online = TRUE, last_seen_at = NOW(), updated_at = NOW()
       WHERE id = $1 AND company_id = $2
@@ -206,6 +196,207 @@ homeAutomateRouter.post('/devices/:id/command', async (req: Request, res: Respon
 });
 
 // ── Telemetry ──────────────────────────────────────────────────────────────
+
+// ── Scenes ─────────────────────────────────────────────────────────────────
+
+homeAutomateRouter.get('/scenes', async (req: Request, res: Response) => {
+  const { rows } = await pool.query(
+    `SELECT s.*, jsonb_array_length(s.actions)::int AS action_count
+       FROM iot_scenes s
+      WHERE s.company_id = $1
+      ORDER BY s.created_at DESC`,
+    [companyId(req)]
+  );
+  res.json(rows);
+});
+
+/** Every action device must belong to the caller's company. */
+async function sceneDevicesOwned(company: string, actions: SceneAction[]): Promise<string[]> {
+  const ids = [...new Set(actions.map((a) => a.deviceId))];
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id FROM iot_devices WHERE company_id = $1 AND id = ANY($2::uuid[])`,
+    [company, ids]
+  );
+  const owned = new Set(rows.map((r) => r.id));
+  return ids.filter((id) => !owned.has(id));
+}
+
+homeAutomateRouter.post('/scenes', async (req: Request, res: Response) => {
+  const name = str(req.body?.name);
+  if (!name) {
+    res.status(422).json({ error: 'name is required' });
+    return;
+  }
+  const parsed = parseSceneActions(req.body?.actions);
+  if (parsed.error) {
+    res.status(422).json({ error: parsed.error });
+    return;
+  }
+  const missing = await sceneDevicesOwned(companyId(req), parsed.actions);
+  if (missing.length > 0) {
+    res.status(422).json({ error: 'Scene references a device that does not belong to this home', missing });
+    return;
+  }
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO iot_scenes (company_id, name, description, icon, actions)
+       VALUES ($1,$2,$3,$4,$5::jsonb)
+       RETURNING *, jsonb_array_length(actions)::int AS action_count`,
+      [
+        companyId(req),
+        name,
+        str(req.body?.description) || null,
+        str(req.body?.icon) || 'spark',
+        JSON.stringify(parsed.actions),
+      ]
+    );
+    await audit(req, null, 'scene_created', { sceneId: rows[0].id, name, actions: parsed.actions.length });
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    if ((err as { code?: string }).code === '23505') {
+      res.status(409).json({ error: 'A scene with that name already exists' });
+      return;
+    }
+    throw err;
+  }
+});
+
+homeAutomateRouter.patch('/scenes/:id', async (req: Request, res: Response) => {
+  let actions: SceneAction[] | null = null;
+  if (req.body?.actions !== undefined) {
+    const parsed = parseSceneActions(req.body.actions);
+    if (parsed.error) {
+      res.status(422).json({ error: parsed.error });
+      return;
+    }
+    const missing = await sceneDevicesOwned(companyId(req), parsed.actions);
+    if (missing.length > 0) {
+      res.status(422).json({ error: 'Scene references a device that does not belong to this home', missing });
+      return;
+    }
+    actions = parsed.actions;
+  }
+  try {
+    const { rows } = await pool.query(
+      `UPDATE iot_scenes
+          SET name = COALESCE($3, name),
+              description = COALESCE($4, description),
+              icon = COALESCE($5, icon),
+              actions = COALESCE($6::jsonb, actions),
+              enabled = COALESCE($7, enabled),
+              updated_at = NOW()
+        WHERE id = $1 AND company_id = $2
+        RETURNING *, jsonb_array_length(actions)::int AS action_count`,
+      [
+        req.params.id,
+        companyId(req),
+        str(req.body?.name) || null,
+        typeof req.body?.description === 'string' ? req.body.description : null,
+        str(req.body?.icon) || null,
+        actions ? JSON.stringify(actions) : null,
+        typeof req.body?.enabled === 'boolean' ? req.body.enabled : null,
+      ]
+    );
+    if (rows.length === 0) {
+      res.status(404).json({ error: 'Scene not found' });
+      return;
+    }
+    await audit(req, null, 'scene_updated', { sceneId: rows[0].id, name: rows[0].name });
+    res.json(rows[0]);
+  } catch (err) {
+    if ((err as { code?: string }).code === '23505') {
+      res.status(409).json({ error: 'A scene with that name already exists' });
+      return;
+    }
+    throw err;
+  }
+});
+
+homeAutomateRouter.delete('/scenes/:id', async (req: Request, res: Response) => {
+  const { rows } = await pool.query(
+    `DELETE FROM iot_scenes WHERE id = $1 AND company_id = $2 RETURNING id, name`,
+    [req.params.id, companyId(req)]
+  );
+  if (rows.length === 0) {
+    res.status(404).json({ error: 'Scene not found' });
+    return;
+  }
+  await audit(req, null, 'scene_deleted', { sceneId: rows[0].id, name: rows[0].name });
+  res.json({ deleted: true });
+});
+
+/** Run every action in a scene, returning the updated devices and failures. */
+homeAutomateRouter.post('/scenes/:id/run', async (req: Request, res: Response) => {
+  const cid = companyId(req);
+  const { rows: scenes } = await pool.query(`SELECT * FROM iot_scenes WHERE id = $1 AND company_id = $2`, [
+    req.params.id,
+    cid,
+  ]);
+  if (scenes.length === 0) {
+    res.status(404).json({ error: 'Scene not found' });
+    return;
+  }
+  const scene = scenes[0];
+  const parsed = parseSceneActions(scene.actions);
+  if (parsed.error) {
+    res.status(422).json({ error: `Scene is invalid: ${parsed.error}` });
+    return;
+  }
+  if (!scene.enabled) {
+    res.status(409).json({ error: 'Scene is disabled' });
+    return;
+  }
+
+  const ids = parsed.actions.map((a) => a.deviceId);
+  const { rows: devices } = await pool.query<DeviceRow & { id: string }>(
+    `SELECT * FROM iot_devices WHERE company_id = $1 AND id = ANY($2::uuid[])`,
+    [cid, ids]
+  );
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  const updated: unknown[] = [];
+  const failed: Array<{ deviceId: string; error: string }> = [];
+
+  for (const action of parsed.actions) {
+    const device = byId.get(action.deviceId);
+    if (!device) {
+      failed.push({ deviceId: action.deviceId, error: 'Device not found' });
+      continue;
+    }
+    const result = applyDeviceAction(device, action.action, action.value);
+    if (!result.state) {
+      failed.push({ deviceId: action.deviceId, error: result.error || 'Invalid action' });
+      continue;
+    }
+    const { rows } = await pool.query(
+      `UPDATE iot_devices
+          SET state = $3::jsonb, online = TRUE, last_seen_at = NOW(), updated_at = NOW()
+        WHERE id = $1 AND company_id = $2
+        RETURNING *`,
+      [device.id, cid, JSON.stringify(result.state)]
+    );
+    updated.push(rows[0]);
+    broadcastToCompany(cid, {
+      type: 'device_state',
+      payload: { device: rows[0], action: action.action, sceneId: scene.id },
+    });
+  }
+
+  await pool.query(`UPDATE iot_scenes SET last_run_at = NOW(), updated_at = NOW() WHERE id = $1 AND company_id = $2`, [
+    scene.id,
+    cid,
+  ]);
+  await audit(req, null, 'scene_run', {
+    sceneId: scene.id,
+    sceneName: scene.name,
+    ran: updated.length,
+    failed: failed.length,
+  });
+  broadcastToCompany(cid, {
+    type: 'alert',
+    payload: { kind: 'scene_run', sceneId: scene.id, name: scene.name, ran: updated.length, failed: failed.length },
+  });
+  res.json({ sceneId: scene.id, name: scene.name, ran: updated.length, devices: updated, failed });
+});
 
 homeAutomateRouter.post('/devices/:id/telemetry', ingestLimiter, async (req: Request, res: Response) => {
   const samples = Array.isArray(req.body?.samples)
@@ -342,6 +533,30 @@ homeAutomateRouter.post('/triggers', async (req: Request, res: Response) => {
   );
   await audit(req, deviceId, 'trigger_created', { name, metric, operator, threshold: num(req.body?.threshold) });
   res.status(201).json(rows[0]);
+});
+
+homeAutomateRouter.patch('/triggers/:id', async (req: Request, res: Response) => {
+  if (req.body?.enabled !== undefined && typeof req.body.enabled !== 'boolean') {
+    res.status(422).json({ error: 'enabled must be a boolean' });
+    return;
+  }
+  const { rows } = await pool.query(
+    `UPDATE iot_triggers
+        SET enabled = COALESCE($3, enabled),
+            name = COALESCE($4, name)
+      WHERE id = $1 AND company_id = $2
+      RETURNING *`,
+    [req.params.id, companyId(req), req.body?.enabled ?? null, str(req.body?.name) || null]
+  );
+  if (rows.length === 0) {
+    res.status(404).json({ error: 'Trigger not found' });
+    return;
+  }
+  await audit(req, rows[0].device_id, 'trigger_updated', {
+    triggerId: rows[0].id,
+    enabled: rows[0].enabled,
+  });
+  res.json(rows[0]);
 });
 
 homeAutomateRouter.delete('/triggers/:id', async (req: Request, res: Response) => {
@@ -486,7 +701,7 @@ homeAutomateRouter.get('/summary', async (req: Request, res: Response) => {
   const total = Number(deviceCounts.total) || 0;
   const online = Number(deviceCounts.online) || 0;
   res.json({
-    company: { id: cid, name: req.company!.name },
+    company: { id: cid, name: req.company!.name, productLine: req.company!.product_line ?? 'home' },
     devices: {
       total,
       online,

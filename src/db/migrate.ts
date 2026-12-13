@@ -2370,6 +2370,15 @@ const SQL = `
       console.warn(`Skipped budget password reset schema: ${v12BudgetResetPath} not found.`);
     }
 
+    // Preyone Home: scenes, public lead capture and the product_line marker.
+    const v13HomePath = path.resolve(__dirname, '../../db/migrations/v13_home_scenes_leads.sql');
+    if (fs.existsSync(v13HomePath)) {
+      await client.query(fs.readFileSync(v13HomePath, 'utf8'));
+      console.log('Applied db/migrations/v13_home_scenes_leads.sql (home scenes + leads).');
+    } else {
+      console.warn(`Skipped home scenes schema: ${v13HomePath} not found.`);
+    }
+
     console.log('Migration complete. Packages + transit + RBAC seeded.');
   } finally {
     client.release();

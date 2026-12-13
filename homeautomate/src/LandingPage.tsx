@@ -58,6 +58,41 @@ const SCENES = [
   { name: 'Load-shedding', detail: 'Essentials only · Inverter alert · Starlink backup', tone: 'rose' },
 ];
 
+const SERVICE_AREAS = [
+  { city: 'Harare', detail: 'Site visits, installation and aftercare across the capital.' },
+  { city: 'Bulawayo', detail: 'Whole-home projects and security upgrades in Matabeleland.' },
+  { city: 'Victoria Falls', detail: 'Hospitality and residential automation for the resort town.' },
+  { city: 'Zimbabwe-wide', detail: 'Remote design and commissioning for projects outside the main cities.' },
+  { city: 'Across Africa', detail: 'Design, hardware specification and remote support for African projects.' },
+];
+
+const FAQS = [
+  {
+    q: 'How much does home automation cost in Zimbabwe?',
+    a: 'Preyone Home packages start at $1,500 installed for a Smart Starter home and $3,000 for a full Premium Smart Home. The final price depends on the number of rooms, circuits, curtains, cameras and access points, and we confirm it after a site survey.',
+  },
+  {
+    q: 'Do you install in Harare, Bulawayo and across Zimbabwe?',
+    a: 'Yes. We run site visits and installations in Harare, Bulawayo, Victoria Falls and surrounding areas, and design projects for clients elsewhere in Zimbabwe and across Africa with remote commissioning and local installer support.',
+  },
+  {
+    q: 'Does the smart home still work during load-shedding?',
+    a: 'The Premium package uses a local hub, so lighting, scenes, locks and security keep working on your inverter or battery backup without an internet connection. Starlink failover keeps remote control and alerts online when the fixed line drops.',
+  },
+  {
+    q: 'Can I control my home from my phone when I am away?',
+    a: 'Yes. The Preyone Home dashboard runs in any browser and on your phone, with 2FA-protected sign-in. You can switch lights, open the gate, check cameras, run scenes and see live energy and Starlink telemetry from anywhere.',
+  },
+  {
+    q: 'Do you integrate Starlink and solar?',
+    a: 'We monitor Starlink uptime, latency and throughput alongside your devices, and we integrate energy meters and inverter data so you can see what the house is drawing and what the solar is producing.',
+  },
+  {
+    q: 'How long does a smart home installation take?',
+    a: 'After the site survey, most systems are sourced in one to two weeks and installed in one to three days. Larger whole-home projects are scheduled in phases so the house stays live while we work.',
+  },
+];
+
 export function LandingPage({
   onLogin,
   onSubscribe,
@@ -85,7 +120,7 @@ export function LandingPage({
         <section className="ha-hero">
           <div className="ha-hero-copy">
             <span className="ha-eyebrow">
-              <span className="ha-pulse" /> Preyone 360 · Home automation
+              <span className="ha-pulse" /> Preyone 360 · Home automation in Zimbabwe
             </span>
             <h1>
               Your home,
@@ -367,14 +402,30 @@ export function LandingPage({
           </div>
           <div className="ha-house-duo">
             <figure className="ha-house-card">
-              <img className="ha-house-card-art" src="/images/houses/luxury-home-night.jpg" alt="Luxury smart home glowing at dusk" loading="lazy" decoding="async" />
+              <img
+                className="ha-house-card-art"
+                src="/images/houses/luxury-home-night-1400.webp"
+                srcSet="/images/houses/luxury-home-night-640.webp 640w, /images/houses/luxury-home-night-960.webp 960w, /images/houses/luxury-home-night-1400.webp 1400w"
+                sizes="(max-width: 700px) 100vw, 33vw"
+                alt="Luxury smart home glowing at dusk"
+                loading="lazy"
+                decoding="async"
+              />
               <figcaption>
                 <strong>Arrive home to lights, gate and climate already right.</strong>
                 <span> Geofence scenes run your arrival routine before you reach the door.</span>
               </figcaption>
             </figure>
             <figure className="ha-house-card">
-              <img className="ha-house-card-art" src="/images/houses/dark-living-room.jpg" alt="Dark modern living room with media wall, ambient shelf lighting and automated curtains" loading="lazy" decoding="async" />
+              <img
+                className="ha-house-card-art"
+                src="/images/houses/dark-living-room-1400.webp"
+                srcSet="/images/houses/dark-living-room-640.webp 640w, /images/houses/dark-living-room-960.webp 960w, /images/houses/dark-living-room-1400.webp 1400w"
+                sizes="(max-width: 700px) 100vw, 33vw"
+                alt="Dark modern living room with media wall, ambient shelf lighting and automated curtains"
+                loading="lazy"
+                decoding="async"
+              />
               <figcaption>
                 <strong>Evenings on one tap.</strong>
                 <span> Curtains, lighting, audio and security respond as one scene.</span>
@@ -393,6 +444,52 @@ export function LandingPage({
               Explore every product
               <Icon name="arrow" />
             </button>
+          </div>
+        </section>
+
+        <section className="ha-section ha-local" id="locations">
+          <div className="ha-section-head">
+            <span className="ha-eyebrow"><span className="ha-pulse" /> Zimbabwe &amp; Africa</span>
+            <h2>Smart home automation in Zimbabwe, built for Africa.</h2>
+            <p>
+              Preyone Home is a Zimbabwean home automation company. We survey, design,
+              install and support smart homes in Harare, Bulawayo and Victoria Falls, and
+              work with clients across Africa on larger residential and hospitality
+              projects. Every system is engineered for local power, connectivity and
+              security realities — not a showroom in another country.
+            </p>
+          </div>
+          <div className="ha-local-grid">
+            {SERVICE_AREAS.map((area) => (
+              <article className="ha-local-card" key={area.city}>
+                <span className="ha-feature-icon"><Icon name="home" /></span>
+                <h3>{area.city}</h3>
+                <p>{area.detail}</p>
+              </article>
+            ))}
+          </div>
+          <div className="ha-local-proof">
+            <span><Icon name="check" /> Site survey and system design</span>
+            <span><Icon name="check" /> Installation and programming</span>
+            <span><Icon name="check" /> Load-shedding-ready local control</span>
+            <span><Icon name="check" /> Starlink and energy integration</span>
+            <span><Icon name="check" /> Aftercare and remote support</span>
+          </div>
+        </section>
+
+        <section className="ha-section ha-faq" id="faq">
+          <div className="ha-section-head">
+            <span className="ha-eyebrow"><span className="ha-pulse" /> Questions, answered</span>
+            <h2>Home automation in Zimbabwe: what homeowners ask.</h2>
+            <p>Straight answers on cost, coverage, load-shedding, Starlink and installation time.</p>
+          </div>
+          <div className="ha-faq-list">
+            {FAQS.map((item) => (
+              <details className="ha-faq-item" key={item.q}>
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
+              </details>
+            ))}
           </div>
         </section>
 

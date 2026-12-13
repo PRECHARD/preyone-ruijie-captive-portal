@@ -26,6 +26,7 @@ import { systemAdminRouter } from './routes/systemAdmin';
 import { starlinkRouter } from './routes/starlink';
 import { starlinkAdminRouter } from './routes/starlinkAdmin';
 import { homeAutomateRouter } from './routes/homeautomate';
+import { homeLeadsRouter } from './routes/homeLeads';
 import { homeSignupRouter } from './routes/homeSignup';
 import { marketingRouter } from './routes/marketing';
 import { ruijieRouter } from './routes/ruijie';
@@ -39,6 +40,7 @@ import { reportsRouter } from './routes/reports';
 import { publicVerifyRouter, renderDocumentVerifyPage, renderVoucherVerifyPage, voucherPageLimiter } from './routes/publicVerify';
 import { aiSupportRouter } from './routes/aiSupport';
 import { ensureKnowledgeSchema } from './db/knowledge';
+import { ensureHomeSchema } from './db/ensureHomeSchema';
 import { startVoucherMonitor } from './services/voucherMonitorService';
 import { startCeoNoticeDispatcher } from './services/ceoNoticeService';
 import { startVoucherPoolWorker } from './services/voucherPool';
@@ -46,11 +48,13 @@ import { startRuijieVoucherStatusWorker } from './services/ruijieVoucherStatusSy
 import { startReportScheduler } from './services/scheduler';
 import { ensureStarlinkSchema } from './db/starlink';
 import { serveSpaBundle, spaDistDir } from './utils/spaHost';
+import { homeRobotsTxt, homeSitemapXml, injectHomeSeo, normalizeHomePath } from './utils/homeSeo';
 import { starlinkAdminRedirect } from './utils/starlinkAdminEntry';
 import { errorHandler } from './middleware/errorHandler';
 import { maintenanceCheck } from './middleware/maintenanceMode';
 import { scheduleSessionCleanup } from './services/sessionCleanup';
 import { ensureVoucherRuijieSchema, startRuijieAccountingPolling } from './services/ruijieService';
+import { startHomeTelemetryRetention } from './jobs/homeTelemetryRetention';
 import { scheduleAccessLogCleanup } from './services/accessLogCleanup';
 import { scheduleHandoverReminders } from './services/handoverReminder';
 import { attachHomeAutomationSocket } from './services/iotHub';
@@ -194,7 +198,12 @@ const SITEMAP_URLS = [
 
 ];
 
-app.get('/sitemap.xml', (_req, res) => {
+app.get('/sitemap.xml', (req, res) => {
+  if (req.hostname === 'homeautomate.preyone.com') {
+    res.type('application/xml').setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(homeSitemapXml());
+    return;
+  }
   res.type('application/xml');
   const lastmod = new Date().toISOString().slice(0, 10);
   const urls = SITEMAP_URLS.map(
@@ -205,8 +214,12 @@ app.get('/sitemap.xml', (_req, res) => {
   );
 });
 
-app.get('/robots.txt', (_req, res) => {
+app.get('/robots.txt', (req, res) => {
   res.setHeader('Content-Type', 'text/plain');
+  if (req.hostname === 'homeautomate.preyone.com') {
+    res.send(homeRobotsTxt());
+    return;
+  }
   res.send('User-agent: *\nAllow: /\n\nSitemap: https://preyone.com/sitemap.xml\n');
 });
 
@@ -634,7 +647,22 @@ app.use((req, res, next) => {
   // homeautomate.preyone.com → Home Automation / IoT dashboard SPA. Same
   // contract as the other hosts: built bundle, env override, clear 503.
   if (host === 'homeautomate.preyone.com') {
-    if (serveSpaBundle(req, res, spaDistDir('HOMEAUTOMATE_DIST', path.join('homeautomate', 'dist')))) return;
+    const homeDist = spaDistDir('HOMEAUTOMATE_DIST', path.join('homeautomate', 'dist'));
+    const homeSeoPath = normalizeHomePath(req.path);
+    // Route-specific meta + JSON-LD for crawlers that do not execute JS.
+    // File requests (assets/images) skip this and use the static handler.
+    if (req.method === 'GET' && !path.extname(homeSeoPath)) {
+      const indexPath = path.join(homeDist, 'index.html');
+      if (fs.existsSync(indexPath)) {
+        const html = injectHomeSeo(fs.readFileSync(indexPath, 'utf8'), homeSeoPath, {
+          verification: process.env.GOOGLE_SITE_VERIFICATION,
+        });
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.type('html').send(html);
+        return;
+      }
+    }
+    if (serveSpaBundle(req, res, homeDist)) return;
     return res
       .status(503)
       .send('Home Automation build not found. Run `cd homeautomate && npm run build` or set HOMEAUTOMATE_DIST to an external bundle.');
@@ -697,6 +725,9 @@ app.use('/api/starlink', starlinkRouter);
 // Public home account lifecycle (signup/verify/reset) mounts FIRST on the same
 // prefix: it only defines /auth/* and falls through to the protected router.
 app.use('/api/homeautomate', homeSignupRouter);
+// Public contact-form lead capture (no account exists yet). Only defines
+// /leads; everything else falls through to the authenticated router.
+app.use('/api/homeautomate', homeLeadsRouter);
 app.use('/api/homeautomate', homeAutomateRouter);
 // Public marketing copy for the Home Automation SPA pages (/platform, /scenes,
 // /solutions/*, /how-it-works, /contact). Read-only static JSON; mounted with an
@@ -802,6 +833,18 @@ server.listen(PORT, () => {
   ensureKnowledgeSchema()
     .then(() => console.log('AI support knowledge schema ready.'))
     .catch((err) => console.error('AI support schema ensure failed:', err));
+
+  // Preyone Home: scenes + leads + product_line, additive and idempotent.
+  ensureHomeSchema()
+    .then(() => console.log('Preyone Home schema ready.'))
+    .catch((err) => console.error('Preyone Home schema ensure failed:', err));
+
+  // Keep iot_telemetry bounded (daily prune, 90-day default retention).
+  try {
+    startHomeTelemetryRetention();
+  } catch (err) {
+    console.error('Home telemetry retention failed to start:', err);
+  }
 
   // Ruijie Cloud: additive voucher columns (ADD COLUMN IF NOT EXISTS) so the
   // /api/ruijie routes work without a manual migrate step. Never blocks boot.

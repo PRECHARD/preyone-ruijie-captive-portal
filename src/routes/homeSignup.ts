@@ -91,8 +91,8 @@ homeSignupRouter.post('/auth/signup', signupLimiter, async (req: Request, res: R
     await client.query('BEGIN');
 
     const { rows: companyRows } = await client.query<{ id: string }>(
-      `INSERT INTO companies (name, email, support_phone, website, currency)
-       VALUES ($1, $2, $3, $4, 'USD') RETURNING id`,
+      `INSERT INTO companies (name, email, support_phone, website, currency, product_line)
+       VALUES ($1, $2, $3, $4, 'USD', 'home') RETURNING id`,
       [homeName, email, phone, 'https://homeautomate.preyone.com'],
     );
     const companyId = companyRows[0].id;

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-ZW">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -33,16 +33,161 @@
     <meta name="twitter:description" content="Lighting, climate, security, energy and Starlink orchestrated from one command centre. Built for modern Zimbabwean homes." />
     <meta name="twitter:image" content="https://homeautomate.preyone.com/images/preyonenoneglow-logo-800.png" />
     <meta name="robots" content="index,follow" />
+    <meta name="author" content="Preyone Technologies" />
+    <meta name="geo.region" content="ZW" />
+    <meta name="geo.placename" content="Harare, Zimbabwe" />
+    <meta name="geo.position" content="-17.8252;31.0335" />
+    <meta name="ICBM" content="-17.8252, 31.0335" />
+    <meta
+      name="keywords"
+      content="home automation Zimbabwe, smart home Zimbabwe, home automation Harare, smart home installation Africa, home automation company Zimbabwe, smart lighting, smart security, Starlink Zimbabwe"
+    />
+    <link rel="alternate" hreflang="en-ZW" href="https://homeautomate.preyone.com/" />
+    <link rel="alternate" hreflang="x-default" href="https://homeautomate.preyone.com/" />
     <link rel="canonical" href="https://homeautomate.preyone.com/" />
     <title>Preyone Home — Intelligent Home Automation</title>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "Preyone Home",
-        "url": "https://homeautomate.preyone.com/",
-        "description": "Intelligent home automation for lighting, climate, security, energy and Starlink.",
-        "publisher": { "@type": "Organization", "name": "Preyone Technologies", "url": "https://preyone.com/" }
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://homeautomate.preyone.com/#website",
+            "name": "Preyone Home",
+            "url": "https://homeautomate.preyone.com/",
+            "inLanguage": "en-ZW",
+            "description": "Intelligent home automation for lighting, climate, security, energy and Starlink in Zimbabwe and across Africa.",
+            "publisher": { "@id": "https://homeautomate.preyone.com/#organization" }
+          },
+          {
+            "@type": ["Organization", "LocalBusiness", "HomeAndConstructionBusiness"],
+            "@id": "https://homeautomate.preyone.com/#organization",
+            "name": "Preyone Home",
+            "legalName": "Preyone Technologies",
+            "url": "https://homeautomate.preyone.com/",
+            "logo": "https://homeautomate.preyone.com/images/preyonenoneglow-logo-800.png",
+            "image": "https://homeautomate.preyone.com/images/houses/luxury-home-night.jpg",
+            "email": "support@preyone.com",
+            "telephone": "+263771327202",
+            "priceRange": "$1,500 - $3,000+",
+            "currenciesAccepted": "USD",
+            "address": {
+              "@type": "PostalAddress",
+              "addressLocality": "Harare",
+              "addressCountry": "ZW"
+            },
+            "geo": { "@type": "GeoCoordinates", "latitude": -17.8252, "longitude": 31.0335 },
+            "areaServed": [
+              { "@type": "Country", "name": "Zimbabwe" },
+              { "@type": "City", "name": "Harare" },
+              { "@type": "City", "name": "Bulawayo" },
+              { "@type": "City", "name": "Victoria Falls" },
+              { "@type": "Continent", "name": "Africa" }
+            ],
+            "openingHoursSpecification": [
+              {
+                "@type": "OpeningHoursSpecification",
+                "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+                "opens": "08:00",
+                "closes": "17:00"
+              },
+              {
+                "@type": "OpeningHoursSpecification",
+                "dayOfWeek": "Saturday",
+                "opens": "09:00",
+                "closes": "13:00"
+              }
+            ],
+            "sameAs": ["https://preyone.com", "https://wa.me/263771327202"]
+          },
+          {
+            "@type": "Service",
+            "@id": "https://homeautomate.preyone.com/#service",
+            "name": "Home automation installation and smart home integration",
+            "serviceType": "Home automation",
+            "provider": { "@id": "https://homeautomate.preyone.com/#organization" },
+            "areaServed": ["Zimbabwe", "Harare", "Bulawayo", "Africa"],
+            "description": "Smart home installation in Zimbabwe: lighting and scenes, climate, security and access, energy monitoring, Starlink gateways and whole-home automation.",
+            "hasOfferCatalog": {
+              "@type": "OfferCatalog",
+              "name": "Preyone Home smart home packages",
+              "itemListElement": [
+                {
+                  "@type": "Offer",
+                  "name": "Smart Starter",
+                  "description": "Smart hub, switches, automated curtains, smart lock, video intercom, CCTV and Google speaker for 1-2 bed homes.",
+                  "price": "1500",
+                  "priceCurrency": "USD",
+                  "availability": "https://schema.org/InStock",
+                  "url": "https://homeautomate.preyone.com/products"
+                },
+                {
+                  "@type": "Offer",
+                  "name": "Premium Smart Home",
+                  "description": "Whole-home local hub, switches, curtains, locks, intercom, gate, CCTV, garage and smart frosting for 3-4 bed family homes.",
+                  "price": "3000",
+                  "priceCurrency": "USD",
+                  "availability": "https://schema.org/InStock",
+                  "url": "https://homeautomate.preyone.com/products"
+                }
+              ]
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://homeautomate.preyone.com/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How much does home automation cost in Zimbabwe?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Preyone Home packages start at $1,500 installed for a Smart Starter home and $3,000 for a full Premium Smart Home. The final price depends on the number of rooms, circuits, curtains, cameras and access points, and is confirmed after a site survey."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Do you install in Harare, Bulawayo and across Zimbabwe?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Preyone Home runs site visits and installations in Harare, Bulawayo, Victoria Falls and surrounding areas, and designs projects for clients elsewhere in Zimbabwe and across Africa with remote commissioning and local installer support."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does the smart home still work during load-shedding?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The Premium package uses a local hub, so lighting, scenes, locks and security keep working on an inverter or battery backup without an internet connection. Starlink failover keeps remote control and alerts online when the fixed line drops."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I control my home from my phone when I am away?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. The Preyone Home dashboard runs in any browser and on a phone, with 2FA-protected sign-in. You can switch lights, open the gate, check cameras, run scenes and see live energy and Starlink telemetry from anywhere."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Do you integrate Starlink and solar?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Preyone Home monitors Starlink uptime, latency and throughput alongside home devices, and integrates energy meters and inverter data so owners can see what the house is drawing and what the solar is producing."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How long does a smart home installation take?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "After the site survey, most systems are sourced in one to two weeks and installed in one to three days. Larger whole-home projects are scheduled in phases so the house stays live while work continues."
+                }
+              }
+            ]
+          }
+        ]
       }
     </script>
     <style>
@@ -61,6 +206,28 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main style="max-width:760px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;color:#e8f4ff;background:#060a10">
+        <h1>Home automation in Zimbabwe — Preyone Home</h1>
+        <p>
+          Preyone Home designs, installs and supports smart home automation for houses in
+          Harare, Bulawayo, Victoria Falls and across Zimbabwe and Africa. Lighting scenes,
+          climate control, keyless security, energy monitoring and Starlink gateways are
+          managed from one live dashboard.
+        </p>
+        <h2>Smart home packages</h2>
+        <ul>
+          <li><strong>Smart Starter</strong> — from $1,500 installed for 1–2 bedroom homes.</li>
+          <li><strong>Premium Smart Home</strong> — from $3,000 installed for 3–4 bedroom family homes.</li>
+        </ul>
+        <p>
+          <a href="/products">Products and packages</a> ·
+          <a href="/how-it-works">How installation works</a> ·
+          <a href="/contact">Request a quote</a>
+        </p>
+        <p>Call +263 771 327 202 or email support@preyone.com.</p>
+      </main>
+    </noscript>
     <div id="boot-loader" role="status" aria-live="polite" aria-label="Loading Preyone Home">
       <div class="boot-spinner">
         <div class="boot-spinner-inner">

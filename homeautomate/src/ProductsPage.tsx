@@ -25,7 +25,15 @@ export function ProductsPage({
   return (
     <MarketingShell path="/products" onNavigate={onNavigate} onLogin={onLogin}>
       <section className="ha-products-hero">
-        <img className="ha-house-bg" src="/images/houses/luxury-home-night.jpg" alt="Luxury smart home glowing at dusk" decoding="async" />
+        <img
+        className="ha-house-bg"
+        src="/images/houses/luxury-home-night-1400.webp"
+        srcSet="/images/houses/luxury-home-night-640.webp 640w, /images/houses/luxury-home-night-960.webp 960w, /images/houses/luxury-home-night-1400.webp 1400w"
+        sizes="100vw"
+        alt="Luxury smart home glowing at dusk"
+        fetchPriority="high"
+        decoding="async"
+      />
         <div className="ha-products-hero-overlay">
           <span className="ha-eyebrow"><span className="ha-pulse" /> Products &amp; packages</span>
           <h1>A smart home, installed.</h1>
@@ -102,7 +110,15 @@ export function ProductsPage({
         </div>
 
         <figure className="ha-house-band">
-          <img className="ha-house-band-art" src="/images/houses/smart-living-evening.jpg" alt="Spacious living room with panoramic windows in the evening" loading="lazy" decoding="async" />
+          <img
+        className="ha-house-band-art"
+        src="/images/houses/smart-living-evening-1400.webp"
+        srcSet="/images/houses/smart-living-evening-640.webp 640w, /images/houses/smart-living-evening-960.webp 960w, /images/houses/smart-living-evening-1400.webp 1400w"
+        sizes="(max-width: 900px) 100vw, 50vw"
+        alt="Spacious living room with panoramic windows in the evening"
+        loading="lazy"
+        decoding="async"
+      />
           <figcaption>
             <strong>Evenings, automated.</strong>
             <span> Curtains close at sunset, lighting warms to scene level and the gate locks itself — from one tap.</span>

@@ -8,6 +8,8 @@ export interface CompanyContext {
   modules: string[];
   plan_type: string | null;
   plan_name: string | null;
+  /** Descriptive line (wifi, home, pos, invoice, budget…) for UI labelling. */
+  product_line: string | null;
   /** User-facing plan name (PreTill, PreBiz, …). Kept for older callers. */
   plan_tier?: string | null;
   subscription_status: string | null;
@@ -25,7 +27,7 @@ declare global {
 export async function loadCompany(companyId: string | null | undefined, req: Request): Promise<CompanyContext | null> {
   // POS and Invoice come from companies.plan_type. Any other active module
   // (WiFi) is still read from subscriptions so the launcher can show it.
-  let query = `SELECT c.id, c.name, c.plan_type, c.subscription_status, c.subscription_expires_at,
+  let query = `SELECT c.id, c.name, c.plan_type, c.product_line, c.subscription_status, c.subscription_expires_at,
             COALESCE(
               (SELECT json_agg(s.module ORDER BY s.module)
                  FROM subscriptions s
@@ -46,6 +48,7 @@ export async function loadCompany(companyId: string | null | undefined, req: Req
     id: string;
     name: string;
     plan_type: string | null;
+    product_line: string | null;
     subscription_status: string | null;
     subscription_expires_at: string | Date | null;
     extra_modules: string[] | null;
@@ -60,6 +63,7 @@ export async function loadCompany(companyId: string | null | undefined, req: Req
     plan_type: row.plan_type ?? null,
     plan_name: planName,
     plan_tier: planName,
+    product_line: row.product_line ?? null,
     subscription_status: row.subscription_status ?? null,
     subscription_expires_at: row.subscription_expires_at ?? null,
     modules: [...modulesForPlan(row.plan_type), ...extras.filter((m) => m !== 'pos' && m !== 'invoice')],

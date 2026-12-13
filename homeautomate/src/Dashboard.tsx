@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
   api,
@@ -6,6 +6,8 @@ import {
   streamUrl,
   type IotDevice,
   type IotEvent,
+  type Scene,
+  type SceneAction,
   type StreamEvent,
   type Summary,
   type Trigger,
@@ -73,18 +75,113 @@ function stateChips(device: IotDevice): Array<{ label: string; value: string }> 
 
 /* ──────────────────────────── device card ──────────────────────────── */
 
+/** Minimal SVG sparkline that survives an empty or single-sample series. */
+function LineChart({
+  values,
+  tone = 'cyan',
+}: {
+  values: number[];
+  tone?: 'cyan' | 'amber' | 'green';
+}) {
+  const gradientId = useId();
+  const data = values.filter((value) => Number.isFinite(value));
+  if (data.length < 2) {
+    return <div className="chart-empty">Waiting for samples...</div>;
+  }
+  const width = 320;
+  const height = 96;
+  const pad = 6;
+  const min = Math.min(...data);
+  const max = Math.max(...data);
+  const span = max - min || 1;
+  const x = (index: number) => pad + (index * (width - pad * 2)) / (data.length - 1);
+  const y = (value: number) => height - pad - ((value - min) / span) * (height - pad * 2);
+  const line = data.map((value, index) => `${x(index).toFixed(1)},${y(value).toFixed(1)}`).join(' ');
+  const area = `${pad},${height - pad} ${line} ${width - pad},${height - pad}`;
+  const color = tone === 'amber' ? '#ffb020' : tone === 'green' ? '#2ee6a8' : '#22d3ee';
+
+  return (
+    <svg
+      className={`chart chart-${tone}`}
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={`${data.length} telemetry samples`}
+    >
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.32" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={area} fill={`url(#${gradientId})`} />
+      <polyline
+        points={line}
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
+
 function DeviceCard({
   device,
   busy,
   onCommand,
+  onUpdated,
+  onDeleted,
 }: {
   device: IotDevice;
   busy: boolean;
   onCommand: (action: string, value?: number) => void;
+  onUpdated: (device: IotDevice) => void;
+  onDeleted: (id: string) => void;
 }) {
   const chips = stateChips(device);
   const on = Boolean(device.state?.on) || Boolean(device.state?.locked);
   const level = Number(device.state?.level ?? 0);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [draft, setDraft] = useState({
+    name: device.name,
+    room: device.room || '',
+    kind: device.kind,
+    transport: device.transport,
+  });
+
+  const saveDevice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setEditError(null);
+    try {
+      const updated = await api.patch<IotDevice>(`/api/homeautomate/devices/${device.id}`, draft);
+      onUpdated(updated);
+      setEditing(false);
+    } catch (err) {
+      setEditError(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeDevice = async () => {
+    if (!window.confirm(`Delete ${device.name}? Telemetry history stays in the audit trail.`)) return;
+    setSaving(true);
+    setEditError(null);
+    try {
+      await api.del(`/api/homeautomate/devices/${device.id}`);
+      onDeleted(device.id);
+    } catch (err) {
+      setEditError(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
   // Draft level while dragging: the device command fires once on release,
   // not on every pixel of slider movement.
   const [draftLevel, setDraftLevel] = useState(level);
@@ -142,7 +239,68 @@ function DeviceCard({
         />
       )}
 
+      {editing && (
+        <form className="device-edit" onSubmit={(e) => void saveDevice(e)}>
+          {editError && <div className="banner error">{editError}</div>}
+          <div className="form-grid">
+            <label className="field">
+              <span>Name</span>
+              <input
+                className="input"
+                value={draft.name}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                required
+              />
+            </label>
+            <label className="field">
+              <span>Room</span>
+              <input
+                className="input"
+                value={draft.room}
+                onChange={(e) => setDraft({ ...draft, room: e.target.value })}
+              />
+            </label>
+            <label className="field">
+              <span>Kind</span>
+              <select
+                className="select"
+                value={draft.kind}
+                onChange={(e) => setDraft({ ...draft, kind: e.target.value })}
+              >
+                {Object.keys(KIND_ICON).map((k) => (
+                  <option key={k} value={k}>{k}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Transport</span>
+              <select
+                className="select"
+                value={draft.transport}
+                onChange={(e) => setDraft({ ...draft, transport: e.target.value })}
+              >
+                {['http', 'mqtt', 'starlink', 'manual'].map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="device-edit-actions">
+            <button className="btn primary" type="submit" disabled={saving}>
+              {saving ? 'Saving...' : 'Save device'}
+            </button>
+            <button className="btn ghost" type="button" onClick={() => setEditing(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+
       <div className="device-actions">
+        <button className="btn ghost btn-xs" type="button" disabled={saving} onClick={() => setEditing((v) => !v)}>
+          {editing ? 'Close' : 'Edit'}
+        </button>
+        <button className="btn ghost btn-xs danger" type="button" disabled={saving} onClick={() => void removeDevice()}>
+          Delete
+        </button>
         {isSwitchable(device.kind) && (
           <button className={`btn ${on ? 'primary' : 'ghost'}`} type="button" disabled={busy || !device.online} onClick={() => onCommand(on ? 'off' : 'on')}>
             {on ? 'Turn off' : 'Turn on'}
@@ -178,9 +336,10 @@ export function Dashboard({
   const [summary, setSummary] = useState<Summary | null>(null);
   const [devices, setDevices] = useState<IotDevice[]>([]);
   const [triggers, setTriggers] = useState<Trigger[]>([]);
+  const [scenes, setScenes] = useState<Scene[]>([]);
   const [events, setEvents] = useState<IotEvent[]>([]);
   const [uptime, setUptime] = useState<UptimeSummary | null>(null);
-  const [energySeries, setEnergySeries] = useState<number[]>([]);
+  const [energySeries, setEnergySeries] = useState<Array<{ at: string; value: number }>>([]);
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<AuthFailure | null>(null);
@@ -189,6 +348,7 @@ export function Dashboard({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showTriggerForm, setShowTriggerForm] = useState(false);
   const [showDeviceForm, setShowDeviceForm] = useState(false);
+  const [showSceneForm, setShowSceneForm] = useState(false);
   const [query, setQuery] = useState('');
   const [roomFilter, setRoomFilter] = useState('__all__');
   const [onlineOnly, setOnlineOnly] = useState(false);
@@ -231,16 +391,18 @@ export function Dashboard({
   const meter = useMemo(() => devices.find((d) => d.kind === 'meter'), [devices]);
 
   const refreshAll = useCallback(async () => {
-    const [sum, devs, trg, evt, up] = await Promise.all([
+    const [sum, devs, trg, scn, evt, up] = await Promise.all([
       api.get<Summary>('/api/homeautomate/summary'),
       api.get<IotDevice[]>('/api/homeautomate/devices'),
       api.get<Trigger[]>('/api/homeautomate/triggers'),
+      api.get<Scene[]>('/api/homeautomate/scenes'),
       api.get<IotEvent[]>('/api/homeautomate/events?limit=12'),
       api.get<UptimeSummary>('/api/homeautomate/starlink/uptime?hours=24'),
     ]);
     setSummary(sum);
     setDevices(devs);
     setTriggers(trg);
+    setScenes(scn);
     setEvents(evt);
     setUptime(up);
   }, []);
@@ -382,8 +544,12 @@ export function Dashboard({
       return;
     }
     api
-      .get<Array<{ value: number | string }>>(`/api/homeautomate/devices/${meterId}/telemetry?metric=energy_kwh&hours=24`)
-      .then((rows) => setEnergySeries(rows.map((r) => Number(r.value))))
+      .get<Array<{ recorded_at: string; value: number | string }>>(
+        `/api/homeautomate/devices/${meterId}/telemetry?metric=energy_kwh&hours=24`
+      )
+      .then((rows) =>
+        setEnergySeries(rows.map((r) => ({ at: r.recorded_at, value: Number(r.value) })))
+      )
       .catch(() => setEnergySeries([]));
   }, [meterId]);
 
@@ -424,8 +590,104 @@ export function Dashboard({
     }
   };
 
-  const maxEnergy = Math.max(1, ...energySeries);
+  const energyValues = energySeries.map((point) => point.value);
+  const maxEnergy = Math.max(1, ...energyValues);
   const energyCost = (summary?.energy.kwhToday ?? 0) * (summary?.energy.ratePerKwh ?? 0);
+
+  const updateDevice = useCallback(
+    (device: IotDevice) => {
+      upsertDevice(device);
+      scheduleRefresh();
+      setNotice(`${device.name} updated.`);
+    },
+    [scheduleRefresh, upsertDevice]
+  );
+
+  const removeDevice = useCallback((id: string) => {
+    setDevices((prev) => prev.filter((device) => device.id !== id));
+    setNotice('Device deleted.');
+  }, []);
+
+  const runScene = async (scene: Scene) => {
+    setBusyId(scene.id);
+    setNotice(null);
+    try {
+      const result = await api.post<{ ran: number; failed: unknown[] }>(
+        `/api/homeautomate/scenes/${scene.id}/run`,
+        {}
+      );
+      setNotice(
+        result.failed.length
+          ? `${scene.name}: ${result.ran} actions ran, ${result.failed.length} failed.`
+          : `${scene.name} ran (${result.ran} actions).`
+      );
+      await refreshAll();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const toggleScene = async (scene: Scene) => {
+    setBusyId(scene.id);
+    setNotice(null);
+    try {
+      const updated = await api.patch<Scene>(`/api/homeautomate/scenes/${scene.id}`, {
+        enabled: !scene.enabled,
+      });
+      setScenes((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const deleteScene = async (scene: Scene) => {
+    if (!window.confirm(`Delete the scene "${scene.name}"?`)) return;
+    setBusyId(scene.id);
+    setNotice(null);
+    try {
+      await api.del(`/api/homeautomate/scenes/${scene.id}`);
+      setScenes((prev) => prev.filter((item) => item.id !== scene.id));
+      setNotice(`Scene "${scene.name}" deleted.`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const toggleTrigger = async (trigger: Trigger) => {
+    setBusyId(trigger.id);
+    setNotice(null);
+    try {
+      const updated = await api.patch<Trigger>(`/api/homeautomate/triggers/${trigger.id}`, {
+        enabled: !trigger.enabled,
+      });
+      setTriggers((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const deleteTrigger = async (trigger: Trigger) => {
+    if (!window.confirm(`Delete the trigger "${trigger.name}"?`)) return;
+    setBusyId(trigger.id);
+    setNotice(null);
+    try {
+      await api.del(`/api/homeautomate/triggers/${trigger.id}`);
+      setTriggers((prev) => prev.filter((item) => item.id !== trigger.id));
+      setNotice(`Trigger "${trigger.name}" deleted.`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const renderDeviceCard = (device: IotDevice) => (
     <DeviceCard
@@ -433,6 +695,8 @@ export function Dashboard({
       device={device}
       busy={busyId === device.id}
       onCommand={(action, value) => void runCommand(device, action, value)}
+      onUpdated={updateDevice}
+      onDeleted={removeDevice}
     />
   );
 
@@ -508,7 +772,7 @@ export function Dashboard({
                 <small>kWh</small>
               </div>
               <div className="spark" aria-hidden>
-                {(energySeries.length ? energySeries.slice(-24) : Array.from({ length: 12 }, () => 0.3)).map((v, i) => (
+                {(energyValues.length ? energyValues.slice(-24) : Array.from({ length: 12 }, () => 0.3)).map((v, i) => (
                   <i key={i} style={{ height: `${Math.max(8, (v / maxEnergy) * 100)}%` }} />
                 ))}
               </div>
@@ -623,6 +887,80 @@ export function Dashboard({
               <section className="glass section">
                 <div className="section-head">
                   <div>
+                    <div className="section-title">Scenes</div>
+                    <p className="section-sub">One tap runs a group of device actions across the house.</p>
+                  </div>
+                  <button className="btn ghost" type="button" onClick={() => setShowSceneForm((v) => !v)}>
+                    {showSceneForm ? 'Close' : '+ Scene'}
+                  </button>
+                </div>
+
+                {showSceneForm && (
+                  <AddScene
+                    devices={devices}
+                    onDone={() => {
+                      setShowSceneForm(false);
+                      void refreshAll();
+                    }}
+                    onCancel={() => setShowSceneForm(false)}
+                  />
+                )}
+
+                {scenes.length === 0 ? (
+                  <div className="empty">
+                    No scenes yet. Build a Movie night or Away routine from your devices.
+                  </div>
+                ) : (
+                  <div className="scene-grid">
+                    {scenes.map((scene) => (
+                      <div className={`scene-card${scene.enabled ? '' : ' is-off'}`} key={scene.id}>
+                        <div className="scene-top">
+                          <div>
+                            <div className="scene-name">{scene.name}</div>
+                            <div className="scene-desc">
+                              {scene.description || `${scene.action_count} actions`}
+                            </div>
+                          </div>
+                          <span className={`pill ${scene.enabled ? 'ok' : 'off'}`}>
+                            {scene.enabled ? 'enabled' : 'paused'}
+                          </span>
+                        </div>
+                        <div className="scene-actions">
+                          <button
+                            className="btn primary btn-sm"
+                            type="button"
+                            disabled={!scene.enabled || busyId === scene.id}
+                            onClick={() => void runScene(scene)}
+                          >
+                            Run
+                          </button>
+                          <button
+                            className="btn ghost btn-sm"
+                            type="button"
+                            disabled={busyId === scene.id}
+                            onClick={() => void toggleScene(scene)}
+                          >
+                            {scene.enabled ? 'Pause' : 'Enable'}
+                          </button>
+                          <button
+                            className="btn ghost btn-sm danger"
+                            type="button"
+                            disabled={busyId === scene.id}
+                            onClick={() => void deleteScene(scene)}
+                          >
+                            Delete
+                          </button>
+                          <span className="muted small">last run {timeAgo(scene.last_run_at)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="glass section">
+                <div className="section-head">
+                  <div>
                     <div className="section-title">Automation triggers</div>
                     <p className="section-sub">Threshold rules evaluated on every telemetry sample.</p>
                   </div>
@@ -639,6 +977,7 @@ export function Dashboard({
                           <th>Condition</th>
                           <th>Action</th>
                           <th>Last fired</th>
+                          <th>Manage</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -653,6 +992,26 @@ export function Dashboard({
                               <span className={`pill ${trigger.enabled ? 'ok' : 'off'}`}>{trigger.action}</span>
                             </td>
                             <td className="muted">{timeAgo(trigger.last_fired_at)}</td>
+                            <td>
+                              <div className="row-actions">
+                                <button
+                                  className="btn ghost btn-xs"
+                                  type="button"
+                                  disabled={busyId === trigger.id}
+                                  onClick={() => void toggleTrigger(trigger)}
+                                >
+                                  {trigger.enabled ? 'Disable' : 'Enable'}
+                                </button>
+                                <button
+                                  className="btn ghost btn-xs danger"
+                                  type="button"
+                                  disabled={busyId === trigger.id}
+                                  onClick={() => void deleteTrigger(trigger)}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -710,6 +1069,43 @@ export function Dashboard({
                     </div>
                     <div className="muted small">Last sample {timeAgo(uptime?.lastSampleAt)}</div>
                   </div>
+                </div>
+              </section>
+
+              <section className="glass section">
+                <div className="section-head">
+                  <div>
+                    <div className="section-title">Telemetry</div>
+                    <p className="section-sub">Energy and Starlink trends for the last 24 hours.</p>
+                  </div>
+                </div>
+                <div className="chart-block">
+                  <div className="chart-head">
+                    <span>Energy</span>
+                    <strong>
+                      {(energyValues.length ? energyValues[energyValues.length - 1] : 0).toFixed(2)} kWh
+                    </strong>
+                  </div>
+                  <LineChart values={energyValues} tone="amber" />
+                </div>
+                <div className="chart-block">
+                  <div className="chart-head">
+                    <span>Starlink latency</span>
+                    <strong>{(uptime?.latencyMs ?? 0).toFixed(0)} ms</strong>
+                  </div>
+                  <LineChart
+                    values={(uptime?.series ?? []).map((sample) => Number(sample.latency_ms) || 0)}
+                  />
+                </div>
+                <div className="chart-block">
+                  <div className="chart-head">
+                    <span>Download</span>
+                    <strong>{(uptime?.downMbps ?? 0).toFixed(1)} Mbps</strong>
+                  </div>
+                  <LineChart
+                    values={(uptime?.series ?? []).map((sample) => Number(sample.down_mbps) || 0)}
+                    tone="green"
+                  />
                 </div>
               </section>
 
@@ -817,6 +1213,176 @@ function AddDevice({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
         <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add device'}</button>
         <button className="btn ghost" type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+const SCENE_ACTION_OPTIONS: Array<{ value: SceneAction['action']; label: string }> = [
+  { value: 'on', label: 'Turn on' },
+  { value: 'off', label: 'Turn off' },
+  { value: 'toggle', label: 'Toggle' },
+  { value: 'set', label: 'Set level (%)' },
+  { value: 'lock', label: 'Lock' },
+  { value: 'unlock', label: 'Unlock' },
+];
+
+type SceneRow = { deviceId: string; action: SceneAction['action']; value: string };
+
+function AddScene({
+  devices,
+  onDone,
+  onCancel,
+}: {
+  devices: IotDevice[];
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [rows, setRows] = useState<SceneRow[]>([
+    { deviceId: devices[0]?.id ?? '', action: 'on', value: '' },
+  ]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const updateRow = (index: number, patch: Partial<SceneRow>) => {
+    setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
+
+  const addRow = () => {
+    setRows((prev) => [...prev, { deviceId: devices[0]?.id ?? '', action: 'on', value: '' }]);
+  };
+
+  const removeRow = (index: number) => {
+    setRows((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const actions = rows
+        .filter((row) => row.deviceId)
+        .map<SceneAction>((row) =>
+          row.action === 'set'
+            ? { deviceId: row.deviceId, action: row.action, value: Number(row.value) }
+            : { deviceId: row.deviceId, action: row.action }
+        );
+      if (actions.length === 0) throw new Error('Add at least one device action to the scene.');
+      if (actions.some((action) => action.action === 'set' && !Number.isFinite(action.value))) {
+        throw new Error('Every "Set level" action needs a value between 0 and 100.');
+      }
+      await api.post('/api/homeautomate/scenes', {
+        name,
+        description: description || undefined,
+        actions,
+      });
+      onDone();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="glass scene-form" onSubmit={submit}>
+      {error && <div className="banner error">{error}</div>}
+      <div className="form-grid">
+        <label className="field">
+          <span>Scene name</span>
+          <input
+            className="input"
+            value={name}
+            placeholder="Movie night"
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
+        </label>
+        <label className="field">
+          <span>Description</span>
+          <input
+            className="input"
+            value={description}
+            placeholder="Lounge lights dim, AC to 22, notifications muted"
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </label>
+      </div>
+
+      <div className="scene-rows">
+        {rows.map((row, index) => (
+          <div className="scene-row" key={index}>
+            <label className="field">
+              <span>Device</span>
+              <select
+                className="select"
+                value={row.deviceId}
+                onChange={(e) => updateRow(index, { deviceId: e.target.value })}
+                required
+              >
+                <option value="">Select a device</option>
+                {devices.map((device) => (
+                  <option key={device.id} value={device.id}>
+                    {device.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Action</span>
+              <select
+                className="select"
+                value={row.action}
+                onChange={(e) =>
+                  updateRow(index, { action: e.target.value as SceneAction['action'] })
+                }
+              >
+                {SCENE_ACTION_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {row.action === 'set' && (
+              <label className="field">
+                <span>Level</span>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={row.value}
+                  onChange={(e) => updateRow(index, { value: e.target.value })}
+                  required
+                />
+              </label>
+            )}
+            <button
+              className="btn ghost btn-xs danger scene-row-remove"
+              type="button"
+              disabled={rows.length === 1}
+              onClick={() => removeRow(index)}
+            >
+              Remove
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <div className="scene-form-actions">
+        <button className="btn ghost" type="button" onClick={addRow}>
+          + Add action
+        </button>
+        <button className="btn primary" type="submit" disabled={busy}>
+          {busy ? 'Saving...' : 'Save scene'}
+        </button>
+        <button className="btn ghost" type="button" onClick={onCancel}>
+          Cancel
+        </button>
       </div>
     </form>
   );

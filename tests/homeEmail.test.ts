@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildHomeLeadEmailHtml,
   buildHomePasswordChangedHtml,
   buildHomePasswordResetHtml,
   buildHomeVerificationHtml,
@@ -44,5 +45,25 @@ describe('Preyone Home email templates', () => {
     const html = buildHomeVerificationHtml('<script>alert(1)</script>', 'tok');
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('&lt;script&gt;');
+  });
+
+  it('lead notification carries the enquiry and escapes it', () => {
+    const html = buildHomeLeadEmailHtml({
+      id: 'lead-1',
+      name: '<b>Tendai</b>',
+      email: 'tendai@example.com',
+      phone: '+263771327202',
+      location: 'Harare',
+      homeType: 'Family home',
+      budget: '$3,000 - $6,000',
+      message: 'Four bedrooms, gate and cameras.<script>x</script>',
+      createdAt: '2026-12-13T08:00:00.000Z',
+    });
+    expect(html).toContain('&lt;b&gt;Tendai&lt;/b&gt;');
+    expect(html).not.toContain('<script>x</script>');
+    expect(html).toContain('Harare');
+    expect(html).toContain('Family home');
+    expect(html).toContain('lead-1');
+    expect(html).toContain('mailto:tendai%40example.com');
   });
 });
