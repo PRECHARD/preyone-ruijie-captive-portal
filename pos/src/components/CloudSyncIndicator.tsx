@@ -18,12 +18,13 @@ export default function CloudSyncIndicator() {
 
   return (
     <span
-      className={`chip sync-chip ${online ? 'ok' : 'warn'}`}
-      title={online ? 'Connected' : 'Offline — check connection'}
+      className={`sync-pill ${online ? 'on' : 'off'}`}
+      title={online ? 'Connected to Preyone cloud' : 'Offline — check the connection'}
       aria-label={online ? 'Cloud connected' : 'Offline'}
       role="status"
     >
-      <span className={`sync-dot${online ? '' : ' off'}`} /> {online ? 'SYNCED' : 'OFFLINE'}
+      <span className={`sync-dot${online ? '' : ' off'}`} aria-hidden />
+      <span className="sync-label">{online ? 'Synced' : 'Offline'}</span>
     </span>
   );
 }

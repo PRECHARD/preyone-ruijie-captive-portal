@@ -38,6 +38,7 @@ import { ConfirmDialog, type ConfirmOptions } from './ConfirmDialog';
 import Sidebar, { type View } from './components/Sidebar';
 import Modal from './components/Modal';
 import Icon from './components/Icon';
+import CommandPalette, { type CommandItem } from './components/CommandPalette';
 import ThemeToggle from './components/ThemeToggle';
 import SettingsPage from './pages/Settings';
 import AccountingPage from './pages/Accounting';
@@ -3753,6 +3754,70 @@ function pathForView(view: View): string {
   return '/dashboard';
 }
 
+/** Register filter state, mirrored into the URL (`/documents?type=…&q=…`). */
+interface RegisterFilters {
+  type: string;
+  status: string;
+  channel: 'all' | 'till' | 'office' | 'online';
+  q: string;
+}
+
+const REGISTER_STATUSES = ['all', 'draft', 'sent', 'unpaid', 'partial', 'paid', 'void'];
+const REGISTER_CHANNELS: RegisterFilters['channel'][] = ['all', 'till', 'office', 'online'];
+
+function filtersFromSearch(search: string): RegisterFilters {
+  const params = new URLSearchParams(search);
+  const status = params.get('status') || 'all';
+  const channel = params.get('channel') || 'all';
+  return {
+    type: params.get('type') || 'all',
+    status: REGISTER_STATUSES.includes(status) ? status : 'all',
+    channel: REGISTER_CHANNELS.includes(channel as RegisterFilters['channel'])
+      ? (channel as RegisterFilters['channel'])
+      : 'all',
+    q: params.get('q') || '',
+  };
+}
+
+function filtersToSearch(filters: RegisterFilters): string {
+  const params = new URLSearchParams();
+  if (filters.type !== 'all') params.set('type', filters.type);
+  if (filters.status !== 'all') params.set('status', filters.status);
+  if (filters.channel !== 'all') params.set('channel', filters.channel);
+  if (filters.q.trim()) params.set('q', filters.q.trim());
+  return params.toString();
+}
+
+const SAVED_VIEWS_KEY = 'invoice_saved_views';
+
+interface SavedView extends RegisterFilters {
+  name: string;
+}
+
+function loadSavedViews(): SavedView[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SAVED_VIEWS_KEY) || '[]') as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(
+      (v): v is SavedView =>
+        typeof v === 'object' &&
+        v !== null &&
+        typeof (v as SavedView).name === 'string' &&
+        (v as SavedView).name.trim() !== ''
+    );
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedViews(views: SavedView[]): void {
+  try {
+    localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(views));
+  } catch {
+    /* private mode: views live for this tab only */
+  }
+}
+
 export default function App() {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loading, setLoading] = useState(true);
@@ -3779,10 +3844,15 @@ export default function App() {
   const [docsLoadingMore, setDocsLoadingMore] = useState(false);
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [aging, setAging] = useState<ArAging | null>(null);
-  const [typeFilter, setTypeFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [channelFilter, setChannelFilter] = useState<'all' | 'till' | 'office' | 'online'>('all');
-  const [query, setQuery] = useState('');
+  const initialFilters = useMemo(() => filtersFromSearch(window.location.search), []);
+  const [typeFilter, setTypeFilter] = useState(initialFilters.type);
+  const [statusFilter, setStatusFilter] = useState(initialFilters.status);
+  const [channelFilter, setChannelFilter] = useState<RegisterFilters['channel']>(initialFilters.channel);
+  const [query, setQuery] = useState(initialFilters.q);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [savedViews, setSavedViews] = useState<SavedView[]>(() => loadSavedViews());
+  const [saveViewConfirm, setSaveViewConfirm] = useState<ConfirmOptions | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerType, setComposerType] = useState<string | undefined>(undefined);
   const [openDocId, setOpenDocId] = useState<string | null>(null);
@@ -3807,9 +3877,28 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onPop = () => setView(viewFromPath(window.location.pathname));
+    const onPop = () => {
+      setView(viewFromPath(window.location.pathname));
+      const filters = filtersFromSearch(window.location.search);
+      setTypeFilter(filters.type);
+      setStatusFilter(filters.status);
+      setChannelFilter(filters.channel);
+      setQuery(filters.q);
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // Ctrl/Cmd+K opens the command palette from anywhere in the workspace.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
 
@@ -3889,6 +3978,22 @@ export default function App() {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 300);
     return () => window.clearTimeout(timer);
   }, [query]);
+
+  // Mirror the register filters into the URL (replaceState, so typing does
+  // not spam history). Shared links and refresh restore the exact view.
+  useEffect(() => {
+    if (view !== 'documents') return;
+    const qs = filtersToSearch({
+      type: typeFilter,
+      status: statusFilter,
+      channel: channelFilter,
+      q: debouncedQuery,
+    });
+    const next = `/documents${qs ? `?${qs}` : ''}`;
+    if (`${window.location.pathname}${window.location.search}` !== next) {
+      window.history.replaceState({}, '', next);
+    }
+  }, [view, typeFilter, statusFilter, channelFilter, debouncedQuery]);
 
   const DOCS_PAGE_SIZE = 200;
 
@@ -4007,6 +4112,75 @@ export default function App() {
     setStatusFilter('all');
     setChannelFilter('all');
   };
+
+  const applySavedView = (view: SavedView) => {
+    setTypeFilter(view.type || 'all');
+    setStatusFilter(view.status || 'all');
+    setChannelFilter(view.channel || 'all');
+    setQuery(view.q || '');
+    setSavedNotice(`View “${view.name}” applied`);
+  };
+
+  const deleteSavedView = (name: string) => {
+    const next = savedViews.filter((v) => v.name !== name);
+    setSavedViews(next);
+    persistSavedViews(next);
+    setSavedNotice(`Saved view “${name}” deleted`);
+  };
+
+  const askSaveView = () => {
+    setSaveViewConfirm({
+      title: 'Save this view?',
+      message: 'Name the current filter combination so you can return to it in one click.',
+      confirmLabel: 'Save view',
+      input: { label: 'View name', placeholder: 'e.g. Overdue invoices', required: true },
+      onConfirm: (name) => {
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        const filters: RegisterFilters = {
+          type: typeFilter,
+          status: statusFilter,
+          channel: channelFilter,
+          q: debouncedQuery,
+        };
+        const next = [
+          ...savedViews.filter((v) => v.name.toLowerCase() !== trimmed.toLowerCase()),
+          { name: trimmed, ...filters },
+        ];
+        setSavedViews(next);
+        persistSavedViews(next);
+        setSavedNotice(`Saved view “${trimmed}”`);
+      },
+    });
+  };
+
+  const commandItems: CommandItem[] = [
+    { id: 'new-invoice', group: 'Create', label: 'New invoice', hint: 'Document', action: () => openComposer('invoice') },
+    { id: 'new-quote', group: 'Create', label: 'New quote', hint: 'Document', action: () => openComposer('quote') },
+    { id: 'new-receipt', group: 'Create', label: 'Record receipt', hint: 'Document', action: () => openComposer('receipt') },
+    { id: 'save-view', group: 'Create', label: 'Save current register view', hint: 'Documents', action: askSaveView },
+    { id: 'go-dashboard', group: 'Go to', label: 'Dashboard', action: () => navigate('dashboard') },
+    { id: 'go-documents', group: 'Go to', label: 'All documents', action: () => navigate('documents') },
+    { id: 'go-outstanding', group: 'Go to', label: 'Outstanding documents', action: () => { navigate('documents'); setStatusFilter('unpaid'); } },
+    { id: 'go-aging', group: 'Go to', label: 'AR aging', action: () => navigate('aging') },
+    { id: 'go-accounting', group: 'Go to', label: 'Accounting & Financing', action: () => navigate('accounting') },
+    { id: 'go-zar', group: 'Go to', label: 'Rand ledger (ZAR)', action: () => navigate('zar') },
+    { id: 'go-settings', group: 'Go to', label: 'Settings & Branding', action: () => navigate('settings') },
+    {
+      id: 'open-pos',
+      group: 'Go to',
+      label: 'Open POS till',
+      hint: 'pos.preyone.com',
+      action: () => window.open('https://pos.preyone.com', '_blank', 'noopener,noreferrer'),
+    },
+    ...docs.slice(0, 8).map((d) => ({
+      id: `doc-${d.id}`,
+      group: 'Recent documents',
+      label: `${d.doc_number} · ${d.customer_name || 'Walk-in'}`,
+      hint: typeLabel(types, d.doc_type),
+      action: () => openDocument(d.id),
+    })),
+  ];
 
   const documentsHeadline =
     statusFilter === 'unpaid' ? 'Outstanding' : statusFilter === 'paid' ? 'Paid ledger' : 'Documents';
@@ -4217,6 +4391,14 @@ export default function App() {
               <span className="status-dot" aria-hidden />
               {catalog?.company.currency || 'USD'} ledger
             </span>
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              title="Open the command palette (Ctrl+K)"
+            >
+              Commands · Ctrl K
+            </button>
             <button className="btn ghost" type="button" onClick={refreshAll} disabled={docsLoading}>
               {docsLoading ? <span className="spinner" aria-hidden /> : <span className="btn-glyph" aria-hidden><Icon name="refresh" /></span>}
               {docsLoading ? 'Syncing…' : 'Refresh'}
@@ -4349,6 +4531,33 @@ export default function App() {
                   <option value="online">Online</option>
                 </select>
               </div>
+            </div>
+
+            <div className="saved-views-row">
+              <span className="saved-views-label">Views</span>
+              {savedViews.map((saved) => (
+                <span className="saved-view-chip" key={saved.name}>
+                  <button type="button" onClick={() => applySavedView(saved)}>
+                    {saved.name}
+                  </button>
+                  <button
+                    type="button"
+                    className="saved-view-delete"
+                    aria-label={`Delete saved view ${saved.name}`}
+                    onClick={() => deleteSavedView(saved.name)}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </span>
+              ))}
+              <button type="button" className="btn ghost" onClick={askSaveView}>
+                Save current view
+              </button>
+              {savedNotice && (
+                <span className="muted small" role="status">
+                  {savedNotice}
+                </span>
+              )}
             </div>
 
             {docsLoading && docs.length === 0 ? (
@@ -4542,6 +4751,18 @@ export default function App() {
           />
         )}
       </main>
+
+      {catalog && (
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          items={commandItems}
+        />
+      )}
+
+      {saveViewConfirm && (
+        <ConfirmDialog options={saveViewConfirm} onClose={() => setSaveViewConfirm(null)} />
+      )}
 
       {upgradeOpen && (
         <UpgradeModal

@@ -723,3 +723,18 @@
   border-color: #059669;
   color: #047857;
 }
+
+/* Phase 3 palette + saved views in daylight. */
+[data-preyone-theme='light'] .command-panel {
+  background: #ffffff;
+  border-color: #c9ded4;
+  box-shadow: 0 24px 60px rgba(16, 36, 28, 0.18);
+}
+[data-preyone-theme='light'] .command-input { color: #10241c; border-bottom-color: #d3e5dc; }
+[data-preyone-theme='light'] .command-item { color: #10241c; }
+[data-preyone-theme='light'] .command-item.is-active { background: rgba(5, 150, 105, 0.12); }
+[data-preyone-theme='light'] .saved-view-chip {
+  background: #f3faf6;
+  border-color: #c9ded4;
+  color: #1c2b26;
+}

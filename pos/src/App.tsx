@@ -69,6 +69,20 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<string>(() => routeFromHash().settingsTab);
   const [accountOpen, setAccountOpen] = useState(false);
   const [currency, setCurrency] = useState('USD');
+  const [online, setOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
   const accountRef = useRef<HTMLDivElement>(null);
   const [switching, setSwitching] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -358,6 +372,16 @@ export default function App() {
               )}
             </div>
           </header>
+
+          {!online && (
+            <div className="offline-banner" role="alert">
+              <strong>You’re offline.</strong>
+              <span>
+                The till needs a connection to record sales and settle payments. Check the
+                network, then refresh — nothing is queued locally.
+              </span>
+            </div>
+          )}
 
           {planLapsed && (
             <div className="plan-alert" role="alert">

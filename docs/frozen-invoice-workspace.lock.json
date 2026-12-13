@@ -4,6 +4,7 @@
   "reason": "User-requested freeze of all invoice development after the Dashboard landing, trade-in deductions and receipt-logo fixes were committed, pushed and deployed.",
   "unlock": "Explicit user approval required. Update this manifest with new SHA-256 hashes in the same change.",
   "phase1Approval": "2026-12-13: user approved the UX/UI plan. Phase 1 only — dialog semantics with dirty-draft guard, labelled filters, debounced search, honest empty states, cursor load-more pagination, announced errors. No calculation, numbering, payment-rail or A4 changes.",
+  "phase3Approval": "2026-12-13: user approved moving to Phase 3. Command palette (Ctrl+K), URL-synced register filters with saved views, design-token sheets. No calculation, numbering, payment-rail or A4 changes.",
   "files": {
     "invoice/index.html": "1d74bb24b4995575aed6d256ee9be129302c21a9b91bafe352e5eeeccf618660",
     "invoice/package-lock.json": "a4eaef5e48cbc3d71a801abc13a3ecc53109e4db2cfaba6e2c43a55daa4bbb6f",
@@ -26,7 +27,7 @@
     "invoice/public/fonts/Poppins-Medium.woff2": "cd36de204aca2d5fa263a731f7c20009b5e3d754ba1f1e03c33e93a48f3e7446",
     "invoice/public/fonts/Poppins-Regular.woff2": "7d93459d86585bfcdbb7e0376056226adb25821ee54b96236fe2123e9560929f",
     "invoice/public/fonts/Poppins-SemiBold.woff2": "f4e80d9dfd374d02989b87a27b5ed4cb78fbb177c27f1478e9a8b0afb7513149",
-    "invoice/src/App.tsx": "e6d8872aea7832ae461a535aea08a051bf567375f18f58f90e1d83d0bd25e5e3",
+    "invoice/src/App.tsx": "0691989e2c1c704976e36f7891df782b7acab712f9e2c1f1d1ce0df1ef016b8e",
     "invoice/src/ConfirmDialog.tsx": "d7f0c4fd840886fd4112e7f76c6c79ae6d6320bae7d817ad68bd10d818aafa1d",
     "invoice/src/components/Modal.tsx": "e6c17eb81e21432f99b5a5d82d444e1b1d088da3aea3de8d4f8d7aa599ceafde",
     "invoice/src/DocumentSheet.tsx": "b44e905649bc340e66e2321cca7981074e7c5f32f6135a7798aae45c2f77074a",
@@ -41,8 +42,8 @@
     "invoice/src/dashboard.css": "703bee2addfdc8af4b916de279a3aa878fb025b8db8a17f002b935ae0181be56",
     "invoice/src/document.css": "1e47fce6356986a82d9cf02df077dec7281adbfe520b975eec3f024333d360f8",
     "invoice/src/glass-theme.css": "cdde4b9c2d8ee9d85e5bf757ead04ac36cc6de9fc4208bcbca1e41a9d15b413a",
-    "invoice/src/light.css": "119e1fc7d0a1ceca73be8f9fa10144a83d96e0e9007e5569b79d5f587c7f02a1",
-    "invoice/src/main.tsx": "6641d1cd4c9a7de38a33c68ab24f13c562970e76397426e80780b258b9b721eb",
+    "invoice/src/light.css": "1149c99ce6b9082b5b0b3ced44e8773820d1ecb62d75ba1a5da92453c7e048b1",
+    "invoice/src/main.tsx": "503631d0390efabb334bbb712180121115784e2459df00c69efa614109e7cc0c",
     "invoice/src/pageGeometry.ts": "e651c395b8c70ca33542aa40a9a38fc7474c514d1b5473a466ebeaf1f77da225",
     "invoice/src/pages/Accounting.tsx": "1482caa1e633372aa7a52a39fadfb4b609605e0dfa9a81793e8e7e27a292c5b1",
     "invoice/src/pages/Dashboard.tsx": "eb568f8e014c65f3a240f3feff44614c88f65550e055928b31a1694029f92e2d",
@@ -52,14 +53,16 @@
     "invoice/src/plans.ts": "39496e2d6663386e4be59bf0b0bfc4221c341a9a642a9d12f04538a1e6d1a4b3",
     "invoice/src/responsive.css": "c7c1a97799733c5bdf9c848c60b6b8bff1c7d8d21e58a7913766c4db1a3071da",
     "invoice/src/settings.css": "c2d8e5724437fe88cd46bba342dcaaa1bdd11a9a5bb73fd5db6ce215cbc5969c",
-    "invoice/src/styles.css": "af092747b0893adaa4a0a0da7d2ac75ee71b1615c613d6dc5fee117190f34ed8",
+    "invoice/src/styles.css": "2d4c8d873e863a804fc8dafa5d3df65e3f682b11d1c397c1e33758e5dd37c256",
     "invoice/src/theme.ts": "7db4aa39beb846946410f49c9da9627ebdd742a82a8e9e9f00cce8b11897562e",
     "invoice/src/themeMode.ts": "61cee4827130af32c6a3a823ed988b1d537670197500721e083f6e083bad2cd1",
     "invoice/src/upgradeCheckout.css": "73b207018e6036c47494d2f99884c23ecc51bf3d984994fbf12fba13771fcef6",
     "invoice/src/vite-env.d.ts": "424faf9241dd699dda995b367ed36665732da1e6ec1f33b2fd40394488ecac92",
     "invoice/tsconfig.json": "ba766f6b2e67661e74ef260ee7adec78dd7e2b1f3e90bf1d03d01f364732a9ce",
     "invoice/vite.config.ts": "209e9534dea9090030af58f3af09647a30eaba7117fc61473da3839fbaa5fc5d",
-    "invoice/src/components/Icon.tsx": "d7ccb37617d59ed418f6e1aca14c4aaad90df763e08f5a160a275a146663224c"
+    "invoice/src/components/Icon.tsx": "d7ccb37617d59ed418f6e1aca14c4aaad90df763e08f5a160a275a146663224c",
+    "invoice/src/tokens.css": "811f415eabe6759a720a788182ea97ca7b0219d25822a4efa0f7c5e5df710703",
+    "invoice/src/components/CommandPalette.tsx": "2a6fb06970e4c579d9f463e334432ac728b16c1a4dfe8afd6a2e16650e552598"
   },
   "phase2Approval": "2026-12-13: user approved moving to Phase 2. Typography (self-hosted Poppins, type-scale tokens, 12px floor), SVG icons replacing glyph actions, accent restraint, register/dashboard skeletons, search clear button, mobile slide-over navigation. No calculation, numbering, payment-rail or A4 changes; receipt/A4 print densities excluded from the type floor."
 }

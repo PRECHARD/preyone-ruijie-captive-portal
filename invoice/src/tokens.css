@@ -1,0 +1,42 @@
+/*
+ * Invoice design tokens (Phase 3 foundation).
+ *
+ * Colour still comes from the merchant theme (--pos-*, applied at runtime
+ * from Settings & Branding) and the type scale in styles.css; these tokens
+ * own spacing, radius, elevation, stacking and motion so new workspace CSS
+ * stops introducing fresh literals. Loaded before styles.css. The locked A4
+ * document sheet (document.css) intentionally does not consume these.
+ */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius-sm: 11px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+
+  --shadow-card: 0 18px 40px rgba(0, 0, 0, 0.45);
+  --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.5);
+
+  --z-sidebar: 60;
+  --z-mobile-bar: 70;
+  --z-drawer: 75;
+  --z-modal: 90;
+  --z-toast: 95;
+  --motion-fast: 160ms ease;
+  --motion-med: 240ms ease;
+
+  --touch-target: 44px;
+
+  --surface: var(--pos-surface, #1a0f30);
+  --surface-2: var(--pos-surface-2, #22143c);
+  --border: var(--pos-border, #33224f);
+  --text: var(--pos-text, #f3efff);
+  --text-muted: var(--pos-text-muted, #a79bc4);
+  --primary: var(--pos-primary, #7c3aed);
+}

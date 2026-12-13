@@ -2,6 +2,11 @@ import { useEffect, useState } from 'react';
 import { api, type MethodTotal, type Shift } from '../api';
 import { formatMoney } from '../utils/money';
 import Modal from './Modal';
+import DenominationCounter, {
+  denominationTotal,
+  emptyCounts,
+  type DenomCounts,
+} from './DenominationCounter';
 
 export default function XReportModal({
   shift,
@@ -17,7 +22,9 @@ export default function XReportModal({
   onError: (message: string) => void;
 }) {
   const [stage, setStage] = useState<'view' | 'closing' | 'closed'>('view');
-  const [counted, setCounted] = useState('');
+  const [counts, setCounts] = useState<DenomCounts>(emptyCounts);
+  const [countTouched, setCountTouched] = useState(false);
+  const countedTotal = denominationTotal(counts);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Shift | null>(null);
   const [currency, setCurrency] = useState('USD');
@@ -42,7 +49,7 @@ export default function XReportModal({
   const doClose = async () => {
     setBusy(true);
     try {
-      const data = await api.closeShift(Number(counted) || 0);
+      const data = await api.closeShift(countedTotal);
       // Drawer audit: record the cash-up kick with the exact ESC/POS bytes so
       // the close event reconciles against the shift record. Best-effort.
       api.drawerAudit({ event: 'close', shiftId: shift.id }).catch(() => {});
@@ -95,18 +102,16 @@ export default function XReportModal({
               The expected figure stays hidden until you confirm, so the count
               is honest.
             </p>
-            <label className="field-label">
-              Cash counted ({currency})
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={counted}
-                autoFocus
-                onChange={(e) => setCounted(e.target.value)}
-              />
-            </label>
-            <button className="primary-btn" disabled={busy || counted === ''} onClick={doClose}>
+            <p className="hint">Count by denomination — the total builds itself.</p>
+            <DenominationCounter
+              counts={counts}
+              currency={currency}
+              onCountsChange={(next) => {
+                setCounts(next);
+                setCountTouched(true);
+              }}
+            />
+            <button className="primary-btn" disabled={busy || !countTouched} onClick={doClose}>
               {busy ? 'Closing…' : 'Confirm close'}
             </button>
             <button className="secondary-btn" onClick={() => setStage('view')}>Back</button>
@@ -126,6 +131,13 @@ export default function XReportModal({
               <span className="lbl">VARIANCE</span>
               <span className="amt">{money(result.variance ?? 0)}</span>
             </div>
+            <p className="hint" role="status">
+              {(result.variance ?? 0) > 0.005
+                ? `The drawer holds ${money(result.variance ?? 0)} more than expected — check for a payment recorded against the wrong shift or an unrecorded payout in reverse.`
+                : (result.variance ?? 0) < -0.005
+                  ? `The drawer is ${money(Math.abs(result.variance ?? 0))} short. Check the payout/drawer-kick audit in Settings before signing off a shortage.`
+                  : 'The drawer balances exactly with the expected cash.'}
+            </p>
             <button className="primary-btn" onClick={onClosed}>Done</button>
           </>
         )}

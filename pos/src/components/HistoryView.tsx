@@ -29,6 +29,11 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
   { key: 'delivery_note', label: 'Delivery' },
 ];
 
+/** Everyday types stay visible; the long tail collapses behind "More filters". */
+const PRIMARY_FILTERS = FILTERS.slice(0, 4);
+const SECONDARY_FILTERS = FILTERS.slice(4);
+const PAGE_SIZE = 100;
+
 export interface HistoryViewProps {
   notify: (msg: string, kind?: 'ok' | 'error') => void;
   onApiError: (e: unknown) => boolean;
@@ -46,6 +51,19 @@ export default function HistoryView({ notify, onApiError }: HistoryViewProps) {
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [company, setCompany] = useState<CompanyProfile | null>(null);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  // Debounce search; the term is applied server-side so it matches across
+  // every page, not just the rows already loaded.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     let alive = true;
@@ -66,15 +84,46 @@ export default function HistoryView({ notify, onApiError }: HistoryViewProps) {
     async (f: Filter = filter) => {
       try {
         setLoading(true);
-        setDocs(await api.documents(f || undefined, 100));
+        const rows = await api.documents(f || undefined, PAGE_SIZE, undefined, {
+          q: debouncedSearch || undefined,
+          from: fromDate || undefined,
+          to: toDate || undefined,
+        });
+        setDocs(rows);
+        setHasMore(rows.length === PAGE_SIZE);
       } catch (e) {
         if (!onApiError(e)) notify('Could not load history', 'error');
       } finally {
         setLoading(false);
       }
     },
-    [filter, notify, onApiError]
+    [filter, debouncedSearch, fromDate, toDate, notify, onApiError]
   );
+
+  const loadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    const last = docs[docs.length - 1];
+    if (!last?.created_at || !last?.id) return;
+    setLoadingMore(true);
+    try {
+      const rows = await api.documents(filter || undefined, PAGE_SIZE, undefined, {
+        q: debouncedSearch || undefined,
+        from: fromDate || undefined,
+        to: toDate || undefined,
+        before: last.created_at,
+        beforeId: last.id,
+      });
+      setDocs((prev) => {
+        const seen = new Set(prev.map((d) => d.id));
+        return [...prev, ...rows.filter((d) => !seen.has(d.id))];
+      });
+      setHasMore(rows.length === PAGE_SIZE);
+    } catch (e) {
+      if (!onApiError(e)) notify('Could not load older documents', 'error');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     load(filter);
@@ -117,18 +166,9 @@ export default function HistoryView({ notify, onApiError }: HistoryViewProps) {
           hour: '2-digit', minute: '2-digit',
         });
 
-  const q = search.trim().toLowerCase();
-  const visible = q
-    ? docs.filter(
-        (d) =>
-          d.doc_number.toLowerCase().includes(q) ||
-          (d.verify_code || '').toLowerCase().includes(q) ||
-          (d.customer_name || '').toLowerCase().includes(q) ||
-          (d.cashier_name || '').toLowerCase().includes(q) ||
-          d.doc_type.toLowerCase().includes(q) ||
-          d.status.toLowerCase().includes(q)
-      )
-    : docs;
+  // Search is server-side (debounced) so matches span every page.
+  const visible = docs;
+  const q = debouncedSearch;
 
   const convert = async (d: PosDocument) => {
     setConvertingId(d.id);
@@ -156,21 +196,79 @@ export default function HistoryView({ notify, onApiError }: HistoryViewProps) {
         <div className="history-filters">
           <input
             className="hist-search"
+            type="search"
+            aria-label="Search documents by number, document ID or customer"
             placeholder="Search number, document ID or customer…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          {FILTERS.map((f) => (
+          {PRIMARY_FILTERS.map((f) => (
             <button
               key={f.key}
+              type="button"
               className={`hist-tab${filter === f.key ? ' on' : ''}`}
+              aria-pressed={filter === f.key}
               onClick={() => setFilter(f.key)}
             >
               {f.label}
             </button>
           ))}
-          <button className="ghost-btn" onClick={() => load()}>Refresh</button>
+          <button
+            type="button"
+            className={`hist-tab${showMoreFilters ? ' on' : ''}`}
+            aria-expanded={showMoreFilters}
+            aria-controls="history-more-filters"
+            onClick={() => setShowMoreFilters((v) => !v)}
+          >
+            More filters
+          </button>
+          <button type="button" className="ghost-btn" onClick={() => load()}>Refresh</button>
         </div>
+        {showMoreFilters && (
+          <div className="history-filters history-more-filters" id="history-more-filters">
+            {SECONDARY_FILTERS.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                className={`hist-tab${filter === f.key ? ' on' : ''}`}
+                aria-pressed={filter === f.key}
+                onClick={() => setFilter(f.key)}
+              >
+                {f.label}
+              </button>
+            ))}
+            <label className="history-date-label">
+              From
+              <input
+                type="date"
+                aria-label="Documents from date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+              />
+            </label>
+            <label className="history-date-label">
+              To
+              <input
+                type="date"
+                aria-label="Documents to date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+              />
+            </label>
+            {(fromDate || toDate) && (
+              <button
+                type="button"
+                className="ghost-btn"
+                onClick={() => {
+                  setFromDate('');
+                  setToDate('');
+                }}
+              >
+                Clear dates
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {loading ? (
@@ -233,6 +331,25 @@ export default function HistoryView({ notify, onApiError }: HistoryViewProps) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {!loading && docs.length > 0 && (
+        <div className="history-foot">
+          <span className="muted small" role="status">
+            Showing {docs.length} document{docs.length === 1 ? '' : 's'}
+            {hasMore ? ' — older documents are one click away' : ''}
+          </span>
+          {hasMore && (
+            <button
+              type="button"
+              className="ghost-btn"
+              onClick={() => void loadMore()}
+              disabled={loadingMore}
+            >
+              {loadingMore ? 'Loading older documents…' : 'Load older documents'}
+            </button>
+          )}
         </div>
       )}
 

@@ -461,10 +461,24 @@ export const api = {
   }) => req<CheckoutResult>('/checkout', { method: 'POST', body: JSON.stringify(payload) }),
 
   // No type → every document type (sales, invoices, quotations) in one list.
-  documents: (type?: string | null, limit = 100, status?: string) => {
+  // `opts` carries the Phase 3 history filters: server-side search, a date
+  // range and the (created_at, id) cursor used by Load more.
+  documents: (
+    type?: string | null,
+    limit = 100,
+    status?: string,
+    opts?: { q?: string; from?: string; to?: string; before?: string; beforeId?: string }
+  ) => {
     const qs = new URLSearchParams({ limit: String(limit) });
     if (type) qs.set('type', type);
     if (status) qs.set('status', status);
+    if (opts?.q) qs.set('q', opts.q);
+    if (opts?.from) qs.set('from', opts.from);
+    if (opts?.to) qs.set('to', opts.to);
+    if (opts?.before && opts?.beforeId) {
+      qs.set('before', opts.before);
+      qs.set('beforeId', opts.beforeId);
+    }
     return req<PosDocument[]>(`/documents?${qs.toString()}`);
   },
 

@@ -267,46 +267,6 @@
 }
 
 /* SSO fallback auth */
-[data-preyone-theme='light'] .auth-shell {
-  --pos-text: #10241c;
-  --pos-text-muted: #536b60;
-  --pos-glass-edge: rgba(16, 36, 28, 0.1);
-  --pos-glass-edge-strong: rgba(16, 36, 28, 0.16);
-  background:
-    radial-gradient(900px 520px at 8% -10%, rgba(5, 150, 105, 0.1), transparent 58%),
-    radial-gradient(800px 480px at 100% 0%, rgba(8, 145, 178, 0.08), transparent 55%),
-    #eef7f2;
-  color: #10241c;
-}
-[data-preyone-theme='light'] .auth-hero {
-  background:
-    radial-gradient(720px 420px at 8% 0%, rgba(5, 150, 105, 0.1), transparent 64%),
-    linear-gradient(155deg, #ffffff, #f2faf6);
-  border-color: #cfe5da;
-}
-[data-preyone-theme='light'] .auth-hero h2,
-[data-preyone-theme='light'] .auth-points strong,
-[data-preyone-theme='light'] .auth-card h1 {
-  color: #10241c;
-}
-[data-preyone-theme='light'] .auth-points span:not(.auth-point-dot),
-[data-preyone-theme='light'] .auth-card p,
-[data-preyone-theme='light'] .auth-legal {
-  color: #536b60;
-}
-[data-preyone-theme='light'] .auth-card {
-  background: #ffffff;
-  border-color: #cfe5da;
-  box-shadow: 0 32px 80px rgba(16, 36, 28, 0.12);
-}
-[data-preyone-theme='light'] .auth-card .input {
-  background: #ffffff;
-  border-color: #c9ded4;
-  color: #10241c;
-}
-[data-preyone-theme='light'] .auth-card .btn.primary {
-  color: #ffffff;
-}
 
 [data-preyone-theme='light'] .center-card,
 [data-preyone-theme='light'] .shift-card,
@@ -351,34 +311,6 @@
 }
 
 /* â”€â”€ Sign-in + checkout parity in daylight mode â”€â”€ */
-[data-preyone-theme='light'] .auth-shell {
-  background:
-    radial-gradient(900px 560px at 8% -10%, rgba(5, 150, 105, 0.12), transparent 58%),
-    radial-gradient(760px 480px at 100% 0%, rgba(8, 145, 178, 0.08), transparent 55%),
-    #eef7f2;
-  color: #10241c;
-}
-[data-preyone-theme='light'] .auth-hero {
-  background:
-    radial-gradient(720px 420px at 8% 0%, rgba(5, 150, 105, 0.1), transparent 64%),
-    radial-gradient(560px 420px at 100% 100%, rgba(8, 145, 178, 0.08), transparent 62%),
-    linear-gradient(155deg, #ffffff, #f2faf6);
-  border-color: #cfe5da;
-  box-shadow: 0 32px 80px rgba(16, 36, 28, 0.1);
-}
-[data-preyone-theme='light'] .auth-card {
-  background: #ffffff;
-  border-color: #cfe5da;
-  box-shadow: 0 32px 80px rgba(16, 36, 28, 0.12);
-}
-[data-preyone-theme='light'] .auth-card .input:focus { border-color: #059669; box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12); }
-[data-preyone-theme='light'] .auth-card .btn.ghost { background: #f3faf6; border-color: #c9ded4; color: #0f5c43; }
-[data-preyone-theme='light'] .auth-legal a { color: #047857; }
-[data-preyone-theme='light'] .auth-logo {
-  background: linear-gradient(180deg, #ffffff, #f7fbf8);
-  border-color: rgba(5, 150, 105, 0.22);
-  box-shadow: 0 8px 22px rgba(16, 36, 28, 0.11), 0 0 0 1px rgba(255, 255, 255, 0.92);
-}
 [data-preyone-theme='light'] .up-card,\n[data-preyone-theme='light'] .checkout-glass {
   background:
     radial-gradient(680px 340px at 8% -10%, rgba(5, 150, 105, 0.14), transparent 66%),
@@ -595,3 +527,52 @@
   background: linear-gradient(120deg, #34d399, #10b981);
   border-color: transparent;
 }
+
+/* Phase 2/3 topbar chrome in daylight: segmented nav, shift pill, account
+   menu and the sync pill all need ink that survives a white topbar. */
+[data-preyone-theme='light'] .topbar-nav {
+  background: #eef6f1;
+  border-color: #c9ded4;
+}
+[data-preyone-theme='light'] .topnav-btn { color: #3d4a48; }
+[data-preyone-theme='light'] .topnav-btn:hover { background: rgba(5, 150, 105, 0.08); color: #064e3b; }
+[data-preyone-theme='light'] .topnav-btn.is-active {
+  background: rgba(5, 150, 105, 0.12);
+  border-color: rgba(4, 120, 87, 0.35);
+  color: #047857;
+}
+[data-preyone-theme='light'] .topbar-shift {
+  background: rgba(5, 150, 105, 0.1);
+  border-color: rgba(4, 120, 87, 0.35);
+  color: #065f46;
+}
+[data-preyone-theme='light'] .account-btn {
+  background: #f3faf6;
+  border-color: #c9ded4;
+  color: #1c2b26;
+}
+[data-preyone-theme='light'] .account-menu {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 18px 44px rgba(16, 36, 28, 0.18);
+}
+[data-preyone-theme='light'] .account-menu > button { color: #1c2b26; }
+[data-preyone-theme='light'] .account-menu > button:hover { background: rgba(5, 150, 105, 0.08); }
+[data-preyone-theme='light'] .sync-pill {
+  background: #f3faf6;
+  border-color: #c9ded4;
+  color: #475569;
+}
+[data-preyone-theme='light'] .sync-pill.on { border-color: rgba(4, 120, 87, 0.4); color: #047857; }
+[data-preyone-theme='light'] .sync-pill.off { border-color: rgba(180, 83, 9, 0.45); color: #92400e; }
+[data-preyone-theme='light'] .offline-banner {
+  background: rgba(254, 243, 199, 0.9);
+  border-bottom-color: rgba(180, 83, 9, 0.35);
+  color: #92400e;
+}
+[data-preyone-theme='light'] .offline-banner strong { color: #78350f; }
+[data-preyone-theme='light'] .denom-cell {
+  background: #f3faf6;
+  border-color: #c9ded4;
+}
+[data-preyone-theme='light'] .denom-total strong { color: #10241c; }

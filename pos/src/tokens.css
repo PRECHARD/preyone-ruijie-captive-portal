@@ -1,0 +1,55 @@
+/*
+ * POS design tokens (Phase 3 foundation).
+ *
+ * Colour still comes from the merchant theme (--pos-*, applied at runtime
+ * from Settings & Branding); these tokens own everything the theme does not:
+ * spacing, radius, type scale, shadows, stacking and motion. New CSS should
+ * consume these tokens instead of introducing fresh literals. Loaded before
+ * styles.css so the merchant palette always wins.
+ */
+:root {
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* Radius */
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+
+  /* Type scale (floor: nothing below xs on screen surfaces) */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+
+  /* Elevation + focus */
+  --shadow-card: 0 18px 40px rgba(0, 0, 0, 0.45);
+  --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.5);
+  --focus-ring: 0 0 0 1px #10b981, 0 0 18px rgba(16, 185, 129, 0.18);
+
+  /* Stacking + motion */
+  --z-topbar: 60;
+  --z-menu: 80;
+  --z-modal: 90;
+  --z-toast: 95;
+  --motion-fast: 160ms ease;
+  --motion-med: 240ms ease;
+
+  /* Touch */
+  --touch-target: 44px;
+
+  /* Semantic aliases over the merchant palette */
+  --surface: var(--pos-surface, #1a0f30);
+  --surface-2: var(--pos-surface-2, #22143c);
+  --border: var(--pos-border, #33224f);
+  --text: var(--pos-text, #f8fafc);
+  --text-muted: var(--pos-text-muted, #a79bc4);
+  --primary: var(--pos-primary, #7c3aed);
+}
