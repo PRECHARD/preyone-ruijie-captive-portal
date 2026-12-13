@@ -115,7 +115,7 @@ export default function XReportModal({
 
         {stage === 'closed' && result && (
           <>
-            <h3 className="modal-title">Shift closed ✓</h3>
+            <h3 className="modal-title">Shift closed</h3>
             <div className="x-report-row"><span>Expected cash</span><strong>{money(result.expected_cash ?? 0)}</strong></div>
             <div className="x-report-row"><span>Counted cash</span><strong>{money(result.counted_cash ?? 0)}</strong></div>
             <hr className="r-rule" />

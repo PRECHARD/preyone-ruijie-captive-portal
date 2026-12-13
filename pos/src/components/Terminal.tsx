@@ -5,6 +5,7 @@ import { formatMoney } from '../utils/money';
 import { ConfirmDialog, type ConfirmOptions } from './ConfirmDialog';
 import CheckoutModal from './CheckoutModal';
 import ReceiptModal from './ReceiptModal';
+import Icon from './Icon';
 
 interface Props {
   user: StaffUser;
@@ -29,6 +30,7 @@ function splitDetails(value?: string | null): string[] {
 
 export default function Terminal({ user, notify, onApiError, onShiftChanged, shiftId }: Props) {
   const [products, setProducts] = useState<Product[]>([]);
+  const [productsLoading, setProductsLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -64,7 +66,8 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
   useEffect(() => {
     api.products()
       .then(setProducts)
-      .catch((e) => { if (!onApiError(e)) notify('Could not load products', 'error'); });
+      .catch((e) => { if (!onApiError(e)) notify('Could not load products', 'error'); })
+      .finally(() => setProductsLoading(false));
   }, [notify, onApiError]);
 
   useEffect(() => {
@@ -114,9 +117,13 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
     const handler = (e: KeyboardEvent) => {
       if (e.key === '/' || e.key === 'F2') {
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        // The register stays mounted (hidden) across views: never steal focus
+        // while another view is showing.
+        const el = searchRef.current;
+        if (!el || el.offsetParent === null) return;
         e.preventDefault();
-        searchRef.current?.focus();
-        searchRef.current?.select();
+        el.focus();
+        el.select();
       }
     };
     window.addEventListener('keydown', handler);
@@ -261,10 +268,31 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onSearchKey}
           />
-          <button onClick={() => setQuery('')} title="Clear" style={{ padding: '0 1rem' }}>✕</button>
+          <button
+            onClick={() => setQuery('')}
+            title="Clear search"
+            aria-label="Clear search"
+            style={{ padding: '0 1rem' }}
+          >
+            <Icon name="close" />
+          </button>
         </div>
-        {filtered.length === 0 ? (
-          <div className="empty-note">No products match. Add stock in the admin console.</div>
+        {productsLoading && filtered.length === 0 ? (
+          <div className="product-grid" role="status" aria-label="Loading products">
+            {Array.from({ length: 8 }, (_, i) => (
+              <div className="p-skeleton" key={i} aria-hidden>
+                <div className="skeleton sk-media" />
+                <div className="skeleton sk-line" />
+                <div className="skeleton sk-line sk-short" />
+              </div>
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="empty-note">
+            {query.trim()
+              ? `No products match “${query.trim()}”.`
+              : 'No products yet. Add stock in Stock.'}
+          </div>
         ) : (
           <>
             {categories.length > 1 && (
@@ -348,7 +376,7 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
             title="Clear sale"
             aria-label="Clear sale"
           >
-            🗑
+            <Icon name="trash" />
           </button>
         </div>
 
@@ -403,12 +431,33 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
                   </label>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <button className="qty-btn" onClick={() => bumpQty(idx, -1)}>−</button>
-                  <span className="qty-val">{l.qty}</span>
-                  <button className="qty-btn" onClick={() => bumpQty(idx, 1)}>+</button>
+                  <button
+                    type="button"
+                    className="qty-btn"
+                    onClick={() => bumpQty(idx, -1)}
+                    aria-label={`Decrease quantity of ${l.description}`}
+                  >
+                    <Icon name="minus" />
+                  </button>
+                  <span className="qty-val" aria-label={`Quantity ${l.qty}`}>{l.qty}</span>
+                  <button
+                    type="button"
+                    className="qty-btn"
+                    onClick={() => bumpQty(idx, 1)}
+                    aria-label={`Increase quantity of ${l.description}`}
+                  >
+                    <Icon name="plus" />
+                  </button>
                 </div>
                 <span className="cl-total">{money(l.price * l.qty - (Number(l.tradeIn) || 0))}</span>
-                <button className="remove-btn" onClick={() => removeLine(idx)}>✕</button>
+                <button
+                  type="button"
+                  className="remove-btn"
+                  onClick={() => removeLine(idx)}
+                  aria-label={`Remove ${l.description} from sale`}
+                >
+                  <Icon name="close" />
+                </button>
               </div>
             ))
           )}

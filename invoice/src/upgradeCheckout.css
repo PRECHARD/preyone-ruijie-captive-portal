@@ -32,7 +32,7 @@
 .up-eyebrow {
   display: block;
   margin-bottom: 5px;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.2em;
   color: var(--pos-primary, #34d399);
@@ -52,7 +52,7 @@
 .up-tiers { margin-bottom: 18px; }
 .up-section-title {
   margin: 14px 0 8px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -60,7 +60,7 @@
 }
 .up-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .up-fields .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.up-fields .field span { font-size: 11px; color: var(--pos-text-muted); }
+.up-fields .field span { font-size: 12px; color: var(--pos-text-muted); }
 .up-fields .input, .up-currency .method-tabs button {
   font-family: inherit;
 }
@@ -101,7 +101,7 @@
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.9));
 }
 .up-rail strong { font-size: 0.84rem; }
-.up-rail small { font-size: 0.66rem; line-height: 1.3; color: var(--pos-text-muted); }
+.up-rail small { font-size: 12px; line-height: 1.3; color: var(--pos-text-muted); }
 .up-rail-check {
   position: absolute;
   top: 8px;
@@ -111,7 +111,7 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  font-size: 11px;
+  font-size: 12px;
   background: var(--pos-primary, #10b981);
   color: var(--pos-on-primary, #041710);
   opacity: 0;
@@ -120,7 +120,7 @@
 
 .up-currency { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
 .up-currency > span {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -139,7 +139,7 @@
 }
 .up-summary span { font-size: 0.8rem; color: var(--pos-text-muted); }
 .up-summary strong { font-size: 1.15rem; color: var(--pos-primary, #34d399); }
-.up-secure { margin: 10px 0 0; font-size: 0.68rem; line-height: 1.5; color: var(--pos-text-muted); }
+.up-secure { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--pos-text-muted); }
 
 .up-stage { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 22px 8px; text-align: center; }
 .up-stage h4 { margin: 4px 0 0; font-size: 1.1rem; }
@@ -159,7 +159,7 @@
   border-radius: 10px;
   border: 1px dashed var(--pos-border);
 }
-.up-ref span { font-size: 0.62rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--pos-text-muted); }
+.up-ref span { font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--pos-text-muted); }
 .up-ref strong { font-family: Consolas, monospace; font-size: 0.78rem; overflow-wrap: anywhere; }
 
 .up-fail-mark {
@@ -187,7 +187,7 @@
 .pay-sheet .sheet-sub { margin:4px 0 0; font-size:0.78rem; color:var(--pos-text-muted,#9bbdaf); }
 .pay-sheet .pay-chip {
   display:inline-block; margin-top:8px; padding:3px 8px; border-radius:999px;
-  font-size:9px; font-weight:800; letter-spacing:0.16em; text-transform:uppercase;
+  font-size: 12px; font-weight:800; letter-spacing:0.16em; text-transform:uppercase;
   color:#6ee7b7; background:rgba(16,185,129,0.14); border:1px solid rgba(16,185,129,0.3);
 }
 .pay-sheet .pay-balance {
@@ -195,7 +195,7 @@
   padding:12px 14px; border-radius:12px; border:1px solid rgba(16,185,129,0.25);
   background:rgba(16,185,129,0.12);
 }
-.pay-sheet .pay-balance__label { font-size:0.72rem; color:var(--pos-text-muted,#9bbdaf); }
+.pay-sheet .pay-balance__label { font-size: 12px; color:var(--pos-text-muted,#9bbdaf); }
 .pay-sheet .pay-balance__value { font-size:1.15rem; font-weight:800; color:#34d399; }
 .pay-sheet .rail-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
 .pay-sheet .rail-tile {
@@ -212,7 +212,7 @@
 .pay-sheet .rail-logo { height:24px; max-width:110px; width:auto; object-fit:contain; background:transparent; box-shadow:none; border:0; border-radius:0; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.45)) drop-shadow(0 0 1px rgba(255,255,255,0.9)); }
 .pay-sheet .rail-copy { display:flex; flex-direction:column; gap:3px; }
 .pay-sheet .rail-copy strong { font-size:0.84rem; }
-.pay-sheet .rail-copy small { font-size:0.66rem; line-height:1.3; color:var(--pos-text-muted,#9bbdaf); }
+.pay-sheet .rail-copy small { font-size: 12px; line-height:1.3; color:var(--pos-text-muted,#9bbdaf); }
 .pay-sheet .form-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
 [data-preyone-theme='light'] .pay-sheet .sheet-title { color:#10241c; }
 [data-preyone-theme='light'] .pay-sheet .sheet-sub { color:#536b60; }
@@ -344,7 +344,7 @@
   border: 1px solid rgba(16, 185, 129, 0.32);
   background: rgba(6, 78, 59, 0.22);
   color: var(--pos-text, #eafff7);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -362,9 +362,10 @@
   background: rgba(16, 185, 129, 0.12);
 }
 .cash-change-line span {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.14em;
   color: var(--pos-text-muted, #93b8aa);
 }
 .cash-change-line strong { color: #34d399; font-size: 14px; }
+

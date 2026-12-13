@@ -56,7 +56,7 @@
 .ct-eyebrow {
   display: inline-block;
   color: var(--ct-cyan);
-  font-size: 0.68rem;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.22em;
   text-transform: uppercase;
@@ -83,7 +83,7 @@
 .ct-stat span {
   display: block;
   color: var(--ct-muted);
-  font-size: 0.7rem;
+  font-size: 12px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -126,7 +126,7 @@
   padding: 12px 14px;
   text-align: left;
   color: var(--ct-muted);
-  font-size: 0.66rem;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -173,7 +173,7 @@
 .ct-owner small {
   display: block;
   color: var(--ct-muted);
-  font-size: 0.72rem;
+  font-size: 12px;
   margin-top: 2px;
 }
 
@@ -183,7 +183,7 @@
   border: 1px solid rgba(0, 240, 255, 0.4);
   background: rgba(0, 240, 255, 0.12);
   color: var(--ct-cyan);
-  font-size: 0.62rem;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -207,7 +207,7 @@
 
 .ct-plan small {
   color: var(--ct-muted);
-  font-size: 0.66rem;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -221,7 +221,7 @@
   display: inline-block;
   padding: 4px 10px;
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   white-space: nowrap;
@@ -259,7 +259,7 @@
   border: 1px solid rgba(0, 240, 255, 0.32);
   background: rgba(0, 240, 255, 0.08);
   color: #bff8ff;
-  font-size: 0.72rem;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
   cursor: pointer;
@@ -390,7 +390,7 @@
 
 .ct-field > span {
   color: var(--ct-muted);
-  font-size: 0.68rem;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -425,7 +425,7 @@
 
 .ct-hint {
   color: var(--ct-muted);
-  font-size: 0.72rem;
+  font-size: 12px;
   line-height: 1.5;
   margin: 0;
 }
@@ -495,7 +495,7 @@
 
 .ct-success-grid span {
   color: var(--ct-muted);
-  font-size: 0.66rem;
+  font-size: 12px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -518,7 +518,7 @@
   border: 1px solid rgba(0, 240, 255, 0.3);
   background: rgba(0, 240, 255, 0.08);
   color: #bff8ff;
-  font-size: 0.66rem;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -569,3 +569,4 @@
     width: 100%;
   }
 }
+

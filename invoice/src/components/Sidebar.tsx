@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { getToken, type Company, type DocType } from '../api';
 import ThemeToggle from './ThemeToggle';
+import SharedIcon from './Icon';
 
 /**
  * The invoicing workspace rail.
@@ -249,7 +250,17 @@ export default function Sidebar({
   onNewDocument = noop,
 }: SidebarProps) {
   const [typesOpen, setTypesOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const typesPanelId = useId();
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [mobileOpen]);
 
   const [user, setUser] = useState<SessionUser | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
@@ -376,10 +387,45 @@ export default function Sidebar({
   const settingsActive = view === 'settings';
 
   return (
-    <aside className="sidebar" aria-label="Primary navigation">
+    <>
+      {/* Mobile app bar (tablet/phone only, see responsive.css). The rail
+          itself becomes a slide-over drawer below 980px. */}
+      <div className="mobile-nav-bar">
+        <button
+          type="button"
+          className="mobile-nav-toggle"
+          aria-expanded={mobileOpen}
+          aria-controls="invoice-sidebar"
+          aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          onClick={() => setMobileOpen((open) => !open)}
+        >
+          <SharedIcon name="menu" /> Menu
+        </button>
+        <span className="mobile-nav-title">Preyone Invoicing</span>
+      </div>
+      {mobileOpen && (
+        <div
+          className="mobile-nav-backdrop"
+          aria-hidden
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+    <aside
+      id="invoice-sidebar"
+      className={`sidebar${mobileOpen ? ' open' : ''}`}
+      aria-label="Primary navigation"
+    >
       <Brand company={company} />
 
-      <nav className="side-nav" aria-label="Invoicing navigation">
+      <nav
+        className="side-nav"
+        aria-label="Invoicing navigation"
+        onClick={(event) => {
+          const target = event.target as HTMLElement;
+          if (target.closest('.side-group-toggle')) return;
+          if (target.closest('button, a')) setMobileOpen(false);
+        }}
+      >
         <section className="side-group" aria-label="Workspace">
           <div className="side-group-head">
             <span>Workspace</span>
@@ -626,5 +672,6 @@ export default function Sidebar({
         <span className="footer-meta">UBL / Peppol ready</span>
       </div>
     </aside>
+    </>
   );
 }

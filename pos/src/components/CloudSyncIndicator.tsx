@@ -17,7 +17,12 @@ export default function CloudSyncIndicator() {
   }, []);
 
   return (
-    <span className={`chip ${online ? 'ok' : 'warn'}`} title={online ? 'Connected' : 'Offline — check connection'}>
+    <span
+      className={`chip sync-chip ${online ? 'ok' : 'warn'}`}
+      title={online ? 'Connected' : 'Offline — check connection'}
+      aria-label={online ? 'Cloud connected' : 'Offline'}
+      role="status"
+    >
       <span className={`sync-dot${online ? '' : ' off'}`} /> {online ? 'SYNCED' : 'OFFLINE'}
     </span>
   );

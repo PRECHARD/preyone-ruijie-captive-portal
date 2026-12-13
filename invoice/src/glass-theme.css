@@ -38,7 +38,7 @@
 .page-eyebrow {
   display: inline-block;
   margin-bottom: 5px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -268,7 +268,7 @@
 /* ── status / bucket pills ──────────────────────────────────────────── */
 .glass-shell .badge {
   padding: 4px 9px;
-  font-size: 9.5px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   border-color: color-mix(in srgb, currentColor 34%, transparent);
   background: color-mix(in srgb, currentColor 10%, transparent);
@@ -287,7 +287,7 @@
   padding: 4px 9px;
   border-radius: 999px;
   border: 1px solid transparent;
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -732,3 +732,4 @@
   .glass-shell .topbar { margin: 0 -18px 18px; padding: 18px 18px 15px; }
   .glass-shell .topbar::after { left: 18px; right: 18px; }
 }
+

@@ -3,6 +3,7 @@ import { api, ApiError, type CheckoutResult, type PosPaymentStatus } from '../ap
 import { cashChange, cashQuickAmounts } from '../utils/cashAmounts';
 import { formatMoney } from '../utils/money';
 import Modal from './Modal';
+import Icon from './Icon';
 
 interface PaymentPart {
   amount: number;
@@ -300,11 +301,12 @@ export default function CheckoutModal({
                 <span>
                   <strong>{money(p.amount)}</strong>{' '}
                   <button
+                    type="button"
                     className="remove-btn"
                     onClick={() => setParts((arr) => arr.filter((_, j) => j !== i))}
                     aria-label="Remove payment"
                   >
-                    ✕
+                    <Icon name="close" />
                   </button>
                 </span>
               </div>
@@ -338,7 +340,7 @@ export default function CheckoutModal({
                     <img className="method-logo" src={METHOD_LOGOS[m]} alt="" />
                   ) : (
                     <span className="method-cash" aria-hidden>
-                      💵
+                      <Icon name="cash" />
                     </span>
                   )}
                 </button>

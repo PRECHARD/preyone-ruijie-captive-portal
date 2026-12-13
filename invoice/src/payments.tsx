@@ -7,6 +7,7 @@ import {
   type DocumentDetail,
   type ReceiptSettings,
 } from './api';
+import Icon from './components/Icon';
 
 /**
  * Customer-facing payment surfaces for the invoicing workspace.
@@ -336,7 +337,7 @@ export function OnlinePaymentModal({
             </span>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-            ✕
+            <Icon name="close" />
           </button>
         </div>
 
