@@ -23,7 +23,7 @@ describe('sign-out visibility', () => {
     // Mobile drawer restores whole-column scrolling.
     const responsive = read('invoice/src/responsive.css');
     expect(responsive).toContain('overflow-y: auto;');
-    expect(responsive).toContain(".sidebar .side-nav { flex: none;");
+    expect(responsive).toMatch(/\.sidebar \.side-nav \{[^}]*flex: none;/s);
   });
 
   it('stacks the POS topbar (and its account menu) above page content', () => {

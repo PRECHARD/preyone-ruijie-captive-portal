@@ -210,10 +210,34 @@
     transform: translateX(-105%);
     transition: transform 0.28s var(--pos-ease-out);
     box-shadow: 24px 0 70px rgba(0, 0, 0, 0.45);
-    /* Drawer scrolls as one column; desktop pins the profile card instead. */
+    /* Drawer scrolls as one column; desktop pins the profile card instead.
+       Undo the stacked-rail row layout from styles.css @media980, which
+       would otherwise lay the drawer out horizontally. */
     overflow-y: auto;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
   }
-  .sidebar .side-nav { flex: none; min-height: 0; overflow: visible; }
+  .sidebar .side-nav {
+    flex: none; min-height: 0; overflow: visible;
+    flex-direction: column; flex-wrap: nowrap;
+  }
+  .sidebar .side-group {
+    display: flex; flex-direction: column; flex-wrap: nowrap; flex: none;
+  }
+  .sidebar .side-group-head { display: flex; }
+  .sidebar .side-group--types { display: flex; }
+  .sidebar .sidebar-footer { display: block; }
+  .sidebar .brand { flex: none; width: auto; }
+  .sidebar .profile-card { margin-left: 0; }
+  .sidebar .nav-item { width: 100%; }
+  .sidebar .nav-item::before {
+    left: -1px; right: auto; top: 22%; bottom: 22%;
+    width: 3px; height: auto; transform: scaleY(0.4);
+  }
+  .sidebar .nav-item.active::before { transform: scaleY(1); }
+  .sidebar .side-apps { flex-direction: column; flex-wrap: nowrap; }
+  .sidebar .app-name { display: inline; }
   .sidebar.open { transform: translateX(0); }
   .mobile-nav-backdrop {
     display: block; position: fixed; inset: 0; z-index: 74;

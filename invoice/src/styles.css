@@ -207,8 +207,8 @@ a:focus-visible {
 }
 
 .brand-tile {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   flex: none;
   display: grid;
   place-items: center;
@@ -256,13 +256,18 @@ a:focus-visible {
 }
 .brand-sub {
   font-size: 12px;
-  line-height: 1;
-  letter-spacing: 0.18em;
+  line-height: 1.35;
+  /* Tighter tracking so "INVOICING & FINANCE" fits the 264px rail's brand
+     box beside the mark at the 12px floor (was 0.18em, which overflowed). */
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   /* Phase 2: muted ink instead of a second cyan accent with a glow. The
      12px type floor below raises the rendered size. */
   color: var(--pos-text-muted);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
   margin: 0;
 }
 
