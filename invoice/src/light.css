@@ -337,9 +337,15 @@
 [data-preyone-theme='light'] .brand-sub,
 [data-preyone-theme='light'] .brand-client-name { color: #536b60; }
 [data-preyone-theme='light'] .profile-card {
-  background: #ffffff;
-  border-color: #d3e5dc;
+  background:
+    radial-gradient(170px 90px at 0% 0%, var(--role-soft), transparent 72%),
+    linear-gradient(160deg, #ffffff, #f2faf6);
+  border-color: #c9ded4;
   box-shadow: 0 10px 24px rgba(16, 36, 28, 0.07);
+}
+[data-preyone-theme='light'] .profile-signout {
+  background: #f3faf6;
+  border-color: #c9ded4;
 }
 [data-preyone-theme='light'] .profile-name { color: #10241c; }
 [data-preyone-theme='light'] .profile-meta,

@@ -594,14 +594,18 @@ export default function Sidebar({
 
       {profileLoading ? (
         <div className="profile-card profile-card--loading" aria-hidden>
-          <span className="profile-avatar profile-skeleton" />
-          <span className="profile-lines">
-            <span className="skeleton profile-skeleton-line" />
-            <span className="skeleton profile-skeleton-line profile-skeleton-line--short" />
+          <span className="profile-main">
+            <span className="profile-avatar profile-skeleton" />
+            <span className="profile-lines">
+              <span className="skeleton profile-skeleton-line" />
+              <span className="skeleton profile-skeleton-line profile-skeleton-line--short" />
+            </span>
           </span>
+          <span className="skeleton profile-skeleton-foot" />
         </div>
       ) : signedIn ? (
         <div className={`profile-card profile-card--${tone}`}>
+          <span className="profile-main">
           <button
             type="button"
             className={`profile-avatar${avatarBusy ? ' profile-avatar--busy' : ''}`}
@@ -628,15 +632,15 @@ export default function Sidebar({
             <span className="profile-name" title={displayName}>
               {displayName}
             </span>
-            <span className="profile-meta">
-              <span className={`role-badge role-badge--${tone}`}>{roleLabel}</span>
-              {user?.email && user.email !== displayName ? (
-                <span className="profile-email" title={user.email}>
-                  {user.email}
-                </span>
-              ) : null}
-            </span>
+            {user?.email && user.email !== displayName ? (
+              <span className="profile-email" title={user.email}>
+                {user.email}
+              </span>
+            ) : null}
           </span>
+          </span>
+          <span className="profile-card-foot">
+            <span className={`role-badge role-badge--${tone}`}>{roleLabel}</span>
           <button
             type="button"
             className="profile-signout"
@@ -660,6 +664,7 @@ export default function Sidebar({
             </svg>
             <span className="profile-signout-label">Sign out</span>
           </button>
+          </span>
         </div>
       ) : null}
 

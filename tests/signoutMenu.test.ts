@@ -26,6 +26,24 @@ describe('sign-out visibility', () => {
     expect(responsive).toMatch(/\.sidebar \.side-nav \{[^}]*flex: none;/s);
   });
 
+  it('renders the invoice profile card as a two-row account card', () => {
+    const sidebar = read('invoice/src/components/Sidebar.tsx');
+    expect(sidebar).toContain('profile-main');
+    expect(sidebar).toContain('profile-card-foot');
+    expect(sidebar).toContain('profile-skeleton-foot');
+
+    const css = read('invoice/src/styles.css');
+    // Role hairline + layered glass + gradient avatar + dotted role badge.
+    expect(css).toContain('.profile-card::before');
+    expect(css).toMatch(/\.profile-avatar \{[^}]*width: 48px;/s);
+    expect(css).toMatch(/\.profile-avatar \{[^}]*linear-gradient\(/s);
+    expect(css).toContain('.role-badge::before');
+    expect(css).toContain('.profile-card-foot');
+
+    const light = read('invoice/src/light.css');
+    expect(light).toMatch(/\.profile-card \{[^}]*radial-gradient/s);
+  });
+
   it('stacks the POS topbar (and its account menu) above page content', () => {
     const css = read('pos/src/styles.css');
     expect(css).toMatch(/\.topbar \{\s*\/\* Stacking context[^}]*position: relative;\s*z-index: var\(--z-topbar, 60\);/);
