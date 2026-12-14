@@ -764,7 +764,9 @@ a:focus-visible {
 .profile-id {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  /* Stretch so name/email take the constrained column width and ellipsis
+     truncation engages instead of overflowing the card. */
+  align-items: stretch;
   gap: 4px;
   min-width: 0;
 }
@@ -790,11 +792,12 @@ a:focus-visible {
 
 .profile-email {
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  line-height: 1;
+  line-height: 1.4;
   color: var(--pos-text-muted);
 }
 

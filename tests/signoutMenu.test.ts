@@ -39,6 +39,9 @@ describe('sign-out visibility', () => {
     expect(css).toMatch(/\.profile-avatar \{[^}]*linear-gradient\(/s);
     expect(css).toContain('.role-badge::before');
     expect(css).toContain('.profile-card-foot');
+    // Long names/emails must truncate inside the card, never overflow it.
+    expect(css).toMatch(/\.profile-id \{[^}]*align-items: stretch;/s);
+    expect(css).toMatch(/\.profile-email \{[^}]*max-width: 100%;/s);
 
     const light = read('invoice/src/light.css');
     expect(light).toMatch(/\.profile-card \{[^}]*radial-gradient/s);
