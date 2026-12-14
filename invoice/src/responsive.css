@@ -210,7 +210,10 @@
     transform: translateX(-105%);
     transition: transform 0.28s var(--pos-ease-out);
     box-shadow: 24px 0 70px rgba(0, 0, 0, 0.45);
+    /* Drawer scrolls as one column; desktop pins the profile card instead. */
+    overflow-y: auto;
   }
+  .sidebar .side-nav { flex: none; min-height: 0; overflow: visible; }
   .sidebar.open { transform: translateX(0); }
   .mobile-nav-backdrop {
     display: block; position: fixed; inset: 0; z-index: 74;

@@ -188,6 +188,10 @@ select option,
 }
 
 .topbar {
+  /* Stacking context above page content so the account dropdown paints
+     over the catalogue/cart instead of sliding underneath them. */
+  position: relative;
+  z-index: var(--z-topbar, 60);
   display: flex;
   align-items: center;
   gap: 1rem;

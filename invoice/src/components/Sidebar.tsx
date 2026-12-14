@@ -658,6 +658,7 @@ export default function Sidebar({
               <path d="M12 3v8" />
               <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
             </svg>
+            <span className="profile-signout-label">Sign out</span>
           </button>
         </div>
       ) : null}
