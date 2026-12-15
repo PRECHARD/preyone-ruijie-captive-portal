@@ -401,7 +401,8 @@ function adminButton(label: string, url: string, tone: 'primary' | 'secondary' |
 function adminCodeBlock(code: string, caption?: string): string {
   return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 8px;background:${ADMIN_MAIL.panelSoft};border:1px solid ${ADMIN_MAIL.line};border-radius:14px">
     <tr><td align="center" style="padding:24px 14px">
-      <div style="font-family:${ADMIN_MAIL_MONO};font-size:38px;line-height:1;font-weight:700;letter-spacing:12px;padding-left:12px;color:${ADMIN_MAIL.text};user-select:all;-webkit-user-select:all;-moz-user-select:all;mso-user-select:all">${escapeEmailHtml(
+      <div style="margin:0 0 12px;font-family:${ADMIN_MAIL_SANS};font-size:13px;line-height:1.4;font-weight:600;color:${ADMIN_MAIL.muted}">Your Preyone verification code is:</div>
+      <div style="font-family:${ADMIN_MAIL_MONO};font-size:38px;line-height:1;font-weight:700;letter-spacing:12px;padding-left:12px;color:${ADMIN_MAIL.text};white-space:nowrap;user-select:all;-webkit-user-select:all;-moz-user-select:all;mso-user-select:all">${escapeEmailHtml(
         code
       )}</div>
     </td></tr>
@@ -461,6 +462,13 @@ export function buildAdminEmail(opts: {
   const headerLogo = `${adminUrl}/images/preyonenoneglow-logo-zoom-800.png`;
   const footerMark = `${adminUrl}/images/preyonelogomainzw-email.png`;
   const status = opts.status ? adminToneColors(opts.status.tone || 'magenta') : null;
+  const jsonLd = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'EmailMessage',
+    name: opts.title,
+    description: opts.preheader || opts.title,
+    publisher: { '@type': 'Organization', name: 'Preyone' },
+  }).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -469,9 +477,13 @@ export function buildAdminEmail(opts: {
   <meta name="color-scheme" content="dark">
   <meta name="supported-color-schemes" content="dark">
   <title>${escapeEmailHtml(opts.title)}</title>
+  <script type="application/ld+json">${jsonLd}</script>
 </head>
-<body style="margin:0;padding:0;background:${ADMIN_MAIL.ink};-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%">
-  ${opts.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${escapeEmailHtml(opts.preheader)}</div>` : ''}
+<body style="margin:0;padding:0;background:${ADMIN_MAIL.ink};-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%">${
+    opts.preheader
+      ? `<div style="display:none;max-height:0;max-width:0;opacity:0;overflow:hidden;color:transparent;mso-hide:all">${escapeEmailHtml(opts.preheader)}</div>`
+      : ''
+  }
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background:${ADMIN_MAIL.ink}">
     <tr><td align="center" style="padding:38px 16px">
       <!--[if mso]><table role="presentation" width="560" cellspacing="0" cellpadding="0" border="0" align="center"><tr><td><![endif]-->
@@ -1796,6 +1808,17 @@ export function buildEmeraldOtpEmail(opts: {
   });
 }
 
+// OTP template strings use the repo's {{otp}} placeholder syntax and are
+// rendered with the real code right before sending.
+const OTP_SUBJECT_TEMPLATE = '{{otp}} is your Preyone verification code';
+const OTP_PREHEADER_TEMPLATE =
+  'Your Preyone verification code is {{otp}}. Do not share this code with anyone.';
+const OTP_TEXT_TEMPLATE = 'Your Preyone verification code is: {{otp}}';
+
+function renderOtpTemplate(template: string, code: string): string {
+  return template.replace(/\{\{otp\}\}/g, () => code);
+}
+
 export async function sendAdminLoginCode(
   email: string,
   fullName: string,
@@ -1809,9 +1832,10 @@ export async function sendAdminLoginCode(
 
   // Gmail and Outlook group transactional mails that share a subject into one
   // conversation and hide the repeated body behind a "..." (three dots) that
-  // has to be tapped to expand. A timestamped subject plus a per-message
-  // X-Entity-Ref-ID keeps every OTP a standalone message, so the code is
-  // visible immediately without expanding anything.
+  // has to be tapped to expand. A per-message X-Entity-Ref-ID keeps every OTP
+  // a standalone message. The Invoice/POS emerald template keeps a timestamped
+  // subject; the admin shell uses an OTP-first subject so the inbox list can
+  // detect and offer the code directly.
   const stamp = new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
@@ -1821,24 +1845,25 @@ export async function sendAdminLoginCode(
 
   // The code travels in the URL fragment, which browsers never send to the
   // server: it cannot leak into access logs, Referer headers or link scanners.
+  // Only the Invoice/POS emerald template links to this copy page; the admin
+  // shell lets the mail client copy the code directly from the message.
   const copyUrl = `${baseUrl}/copy-code#${encodeURIComponent(code)}`;
 
-  // Plain-text alternative. HTML-only mail is a well-known spam signal, and
-  // some clients/previewers only show the text part.
-  const text = [
-    `Hi ${fullName},`,
-    '',
-    `Your ${app.brand} sign-in code is: ${code}`,
-    '',
-    `It expires in 15 minutes and can only be used once. This code is for ${app.domain}.`,
-    'If you did not try to sign in, you can ignore this email and consider changing your password.',
-    '',
-    'Preyone Enterprises',
-    'support@preyone.com',
-    '+263 771 327 202',
-  ].join('\n');
-
   if (client === 'invoice' || client === 'pos') {
+    // Plain-text alternative. HTML-only mail is a well-known spam signal, and
+    // some clients/previewers only show the text part.
+    const text = [
+      `Hi ${fullName},`,
+      '',
+      `Your ${app.brand} sign-in code is: ${code}`,
+      '',
+      `It expires in 15 minutes and can only be used once. This code is for ${app.domain}.`,
+      'If you did not try to sign in, you can ignore this email and consider changing your password.',
+      '',
+      'Preyone Enterprises',
+      'support@preyone.com',
+      '+263 771 327 202',
+    ].join('\n');
     return sendMail(
       email,
       `Your ${app.brand} sign-in code \u00b7 ${stamp}`,
@@ -1851,21 +1876,36 @@ export async function sendAdminLoginCode(
     );
   }
 
+  // Plain-text alternative starts with the verification line so text-only
+  // clients and inbox previews surface the code immediately.
+  const text = [
+    renderOtpTemplate(OTP_TEXT_TEMPLATE, code),
+    '',
+    `Hi ${fullName},`,
+    '',
+    `Use this code to finish signing in to ${app.brand} (${app.domain}).`,
+    'It expires in 15 minutes and can only be used once.',
+    'If you did not try to sign in, you can ignore this email and consider changing your password.',
+    '',
+    'Preyone Enterprises',
+    'support@preyone.com',
+    '+263 771 327 202',
+  ].join('\n');
+
   const html = buildAdminEmail({
     title: `Your ${app.brand} sign-in code`,
     eyebrow: app.brand,
-    preheader: `Your one-time code for ${app.domain}.`,
+    preheader: renderOtpTemplate(OTP_PREHEADER_TEMPLATE, code),
     bodyHtml: `<p style="margin:0 0 10px">Hi <strong style="color:${ADMIN_MAIL.text}">${escapeEmailHtml(fullName)}</strong>,</p>
       <p style="margin:0">Use the code below to finish signing in to ${escapeEmailHtml(app.brand)} (<span style="color:${ADMIN_MAIL.cyan}">${escapeEmailHtml(app.domain)}</span>).</p>`,
     code: { value: code, caption: 'Expires in 15 minutes · single use' },
-    cta: { label: 'Copy code', url: copyUrl },
     noteHtml:
-      'Opens a page that copies the code to your clipboard. You can also press and hold the code above.<br><br>This code expires in <strong style="color:#e879f9">15 minutes</strong>. It can only be used once.<br><br>Didn’t request this? You can safely ignore this email — and we recommend changing your password.',
+      'This code expires in <strong style="color:#e879f9">15 minutes</strong>. It can only be used once.<br><br>Didn’t request this? You can safely ignore this email — and we recommend changing your password.',
     footerNote: `${app.brand} · secure sign-in`,
   });
   return sendMail(
     email,
-    `Your ${app.brand} sign-in code \u00b7 ${stamp}`,
+    renderOtpTemplate(OTP_SUBJECT_TEMPLATE, code),
     html,
     undefined,
     undefined,
