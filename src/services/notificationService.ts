@@ -398,35 +398,22 @@ function adminButton(label: string, url: string, tone: 'primary' | 'secondary' |
   </table>`;
 }
 
-function adminCodeBlock(code: string, caption?: string, copyUrl?: string): string {
+function adminCodeBlock(code: string, caption?: string): string {
   const chars = Array.from(code);
-  const digitCells = chars
+  // Inline-block tiles instead of table cells: the code stays unbroken in the
+  // message text so mail clients and Gmail's OTP detection can read the whole
+  // code, while still rendering as separate boxes in Gmail/Apple/Samsung mail.
+  const digitTiles = chars
     .map(
       (char, index) =>
-        `<td align="center" valign="middle" width="32" height="46" style="width:32px;height:46px;background:#171a2e;border:1px solid #3a3560;border-radius:10px;font-family:${ADMIN_MAIL_MONO};font-size:24px;line-height:46px;font-weight:700;color:${ADMIN_MAIL.text};text-align:center">${escapeEmailHtml(
-          char
-        )}</td>${index < chars.length - 1 ? '<td width="4" style="width:4px;font-size:0;line-height:0">&nbsp;</td>' : ''}`
+        `<span style="display:inline-block;box-sizing:border-box;width:32px;height:46px;line-height:44px;background:#171a2e;border:1px solid #3a3560;border-radius:10px;font-family:${ADMIN_MAIL_MONO};font-size:24px;font-weight:700;color:${ADMIN_MAIL.text};text-align:center;vertical-align:middle${index > 0 ? ';margin-left:4px' : ''}">${escapeEmailHtml(char)}</span>`
     )
     .join('');
-  // Mail clients cannot run scripts inside a message, so this button links
-  // to the hosted /copy-code page, which copies the code to the clipboard.
-  const copyButton = copyUrl
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:18px auto 0">
-        <tr><td align="center" style="border-radius:11px;background:${ADMIN_MAIL.magenta};background-image:linear-gradient(135deg,${ADMIN_MAIL.magenta},${ADMIN_MAIL.fuchsia});border:1px solid ${ADMIN_MAIL.fuchsia}">
-          <a href="${escapeEmailHtml(copyUrl)}" target="_blank" style="display:inline-block;padding:11px 26px;font-family:${ADMIN_MAIL_SANS};font-size:13px;line-height:1;font-weight:700;text-decoration:none;border-radius:11px;color:#170019">Copy code</a>
-        </td></tr>
-      </table>`
-    : '';
   return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 8px;background:${ADMIN_MAIL.panelSoft};border:1px solid ${ADMIN_MAIL.line};border-radius:14px">
     <tr><td style="height:2px;line-height:2px;font-size:0;background:${ADMIN_MAIL.magenta};background-image:linear-gradient(90deg,${ADMIN_MAIL.magenta},${ADMIN_MAIL.fuchsia},${ADMIN_MAIL.cyan});border-radius:14px 14px 0 0">&nbsp;</td></tr>
     <tr><td align="center" style="padding:20px 14px 22px">
       <div style="font-family:${ADMIN_MAIL_SANS};font-size:10px;line-height:1.4;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:${ADMIN_MAIL.fuchsia}">Code Requested</div>
-      <div aria-label="${escapeEmailHtml(code)}" style="margin:16px auto 0">
-        <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin:0 auto;border-collapse:separate">
-          <tr>${digitCells}</tr>
-        </table>
-      </div>
-      ${copyButton}
+      <div aria-label="${escapeEmailHtml(code)}" style="margin:16px auto 0;font-size:0;line-height:0;white-space:nowrap;-webkit-user-select:all;user-select:all">${digitTiles}</div>
     </td></tr>
   </table>
   ${caption ? `<p style="margin:0;text-align:center;font-size:12px;line-height:1.5;color:${ADMIN_MAIL.dim}">${caption}</p>` : ''}`;
@@ -470,7 +457,7 @@ export function buildAdminEmail(opts: {
   status?: { label: string; tone?: AdminMailTone };
   bodyHtml: string;
   details?: Array<[string, string]>;
-  code?: { value: string; caption?: string; copyUrl?: string };
+  code?: { value: string; caption?: string };
   amount?: { label: string; value: string; meta?: string; badge?: { label: string; tone: AdminMailTone } };
   cta?: { label: string; url: string; tone?: 'primary' | 'secondary' | 'danger' };
   secondaryCta?: { label: string; url: string; tone?: 'primary' | 'secondary' | 'danger' };
@@ -547,7 +534,7 @@ export function buildAdminEmail(opts: {
             </td></tr>
           </table>
           ${opts.amount ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding:0 30px">${adminAmountBlock(opts.amount)}</td></tr></table>` : ''}
-          ${opts.code ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding:0 22px">${adminCodeBlock(opts.code.value, opts.code.caption, opts.code.copyUrl)}</td></tr></table>` : ''}
+          ${opts.code ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding:0 22px">${adminCodeBlock(opts.code.value, opts.code.caption)}</td></tr></table>` : ''}
           ${opts.details ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding:0 30px">${adminDetailsTable(opts.details)}</td></tr></table>` : ''}
           ${
             opts.cta
@@ -1921,10 +1908,10 @@ export async function sendAdminLoginCode(
     eyebrow: app.brand,
     preheader: renderOtpTemplate(OTP_PREHEADER_TEMPLATE, code),
     bodyHtml: `<p style="margin:0 0 10px">Hi <strong style="color:${ADMIN_MAIL.text}">${escapeEmailHtml(fullName)}</strong>,</p>
-      <p style="margin:0">Use the code below to finish signing in to ${escapeEmailHtml(app.brand)} (<span style="color:${ADMIN_MAIL.cyan}">${escapeEmailHtml(app.domain)}</span>).</p>`,
-    code: { value: code, caption: 'Expires in 15 minutes · single use', copyUrl },
+      <p style="margin:0">Use the verification code below to finish signing in to ${escapeEmailHtml(app.brand)} (<span style="color:${ADMIN_MAIL.cyan}">${escapeEmailHtml(app.domain)}</span>).</p>`,
+    code: { value: code, caption: 'Expires in 15 minutes · single use' },
     noteHtml:
-      'Tap <strong style="color:#f5f3ff">Copy code</strong> to copy it to your clipboard, then paste it on the sign-in screen.<br><br>This code expires in <strong style="color:#e879f9">15 minutes</strong>. It can only be used once.<br><br>Didn’t request this? You can safely ignore this email — and we recommend changing your password.',
+      'This code expires in <strong style="color:#e879f9">15 minutes</strong>. It can only be used once.<br><br>Didn’t request this? You can safely ignore this email — and we recommend changing your password.',
     footerNote: `${app.brand} · secure sign-in`,
   });
   return sendMail(
