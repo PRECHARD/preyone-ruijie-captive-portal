@@ -254,7 +254,7 @@ const COPY_CODE_PAGE = `<!DOCTYPE html>
   .code.ok { background: #0f2118; border-color: #2f7d4f; }
   button { width: 100%; border: 0; border-radius: 12px; padding: 17px; font-size: 16px; font-weight: 700; color: #fff;
            background: #6a0dad; background-image: linear-gradient(135deg,#6a0dad,#ff00ff); cursor: pointer;
-           font-family: inherit; }
+           font-family: inherit; -webkit-appearance: none; appearance: none; touch-action: manipulation; }
   button:active { transform: translateY(1px); }
   button.done { background-image: none; background: #1f7a4d; }
   .status { margin: 14px 0 0; font-size: 12.5px; line-height: 1.55; color: #64748b; }
@@ -265,11 +265,11 @@ const COPY_CODE_PAGE = `<!DOCTYPE html>
 <main class="card">
   <div class="brand">Preyone UltraNet</div>
   <h1>Your sign-in code</h1>
-  <p class="sub">Tap the button to copy, then paste it on the sign-in screen.</p>
+  <p class="sub">Tap Copy code to copy it, then paste it on the sign-in screen.</p>
   <div class="code" id="code" aria-live="polite">&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;</div>
   <button id="copy" type="button">Copy code</button>
-  <p class="status" id="status">If copying is blocked, press and hold the code above and choose Copy.</p>
-  <p class="foot">This code expires in 5 minutes. You can close this page.</p>
+  <p class="status" id="status" aria-live="polite">If copying is blocked, press and hold the code above and choose Copy.</p>
+  <p class="foot">This code expires in 15 minutes. You can close this page.</p>
 </main>
 <script>
 (function () {
@@ -279,29 +279,62 @@ const COPY_CODE_PAGE = `<!DOCTYPE html>
   var btn = document.getElementById('copy');
   var status = document.getElementById('status');
 
+  function setCode(next) {
+    code = next;
+    el.textContent = next;
+    el.className = 'code';
+    btn.className = '';
+    btn.textContent = 'Copy code';
+    status.textContent = 'If copying is blocked, press and hold the code above and choose Copy.';
+  }
+
   if (code) {
-    el.textContent = code;
+    setCode(code);
   } else {
     status.textContent = 'Open this page from the "Copy code" button in your email.';
   }
 
+  // Works on iPhone/iPad Safari and in-app browsers where the async
+  // clipboard API is unavailable or denied.
   function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.left = '0';
+    ta.style.width = '1px';
+    ta.style.height = '1px';
+    ta.style.padding = '0';
+    ta.style.border = '0';
+    ta.style.outline = 'none';
+    ta.style.boxShadow = 'none';
+    ta.style.background = 'transparent';
+    ta.style.fontSize = '16px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    var ok = false;
     try {
-      var ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.top = '-1000px';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
+      ta.focus();
       ta.select();
-      ta.setSelectionRange(0, ta.value.length);
-      var ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      return ok;
+      if (/ipad|iphone|ipod/i.test(navigator.userAgent)) {
+        ta.contentEditable = 'true';
+        ta.readOnly = false;
+        var range = document.createRange();
+        range.selectNodeContents(ta);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        ta.setSelectionRange(0, 999999);
+      } else {
+        ta.setSelectionRange(0, text.length);
+      }
+      ok = document.execCommand('copy');
     } catch (e) {
-      return false;
+      ok = false;
     }
+    document.body.removeChild(ta);
+    return ok;
   }
 
   function manual() {
@@ -325,24 +358,58 @@ const COPY_CODE_PAGE = `<!DOCTYPE html>
     if (navigator.vibrate) { try { navigator.vibrate(30); } catch (e) {} }
   }
 
+  function writeClipboard() {
+    var pending;
+    try {
+      pending = navigator.clipboard.writeText(code);
+    } catch (e) {
+      pending = null;
+    }
+    return pending && typeof pending.then === 'function' ? pending : null;
+  }
+
   function copy() {
     if (!code) { return; }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(code).then(done, function () {
-        if (legacyCopy(code)) { done(); } else { manual(); }
-      });
-    } else if (legacyCopy(code)) {
-      done();
-    } else {
-      manual();
+      var pending = writeClipboard();
+      if (pending) {
+        pending.then(done, function () {
+          if (legacyCopy(code)) { done(); } else { manual(); }
+        });
+        return;
+      }
     }
+    if (legacyCopy(code)) { done(); } else { manual(); }
+  }
+
+  // Try to copy the moment the page opens. Most browsers only allow this
+  // after a tap, in which case the Copy code button below completes it.
+  function autoCopy() {
+    if (!code) { return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      var pending = writeClipboard();
+      if (pending) {
+        pending.then(done, function () {
+          if (legacyCopy(code)) { done(); }
+        });
+        return;
+      }
+    }
+    if (legacyCopy(code)) { done(); }
   }
 
   btn.addEventListener('click', copy);
   window.addEventListener('hashchange', function () {
     var next = (location.hash || '').replace(/^#/, '').replace(/[^0-9A-Za-z]/g, '').slice(0, 12);
-    if (next) { code = next; el.textContent = next; el.className = 'code'; btn.className = ''; btn.textContent = 'Copy code'; }
+    if (next) {
+      setCode(next);
+      autoCopy();
+    }
   });
+
+  if (code) {
+    autoCopy();
+  }
 })();
 </script>
 </body>

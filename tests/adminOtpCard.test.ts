@@ -11,11 +11,11 @@ vi.mock('nodemailer', () => ({
 import { sendAdminLoginCode } from '../src/services/notificationService';
 
 /**
- * Admin OTP mail uses a Gmail-style code card — label and one tile per digit —
- * skinned for the Preyone dark glass admin shell. Email HTML cannot write to
- * the clipboard, so the admin shell must not ship a redirecting copy link: the
- * restored OTP subject/preheader/plain-text hints let Gmail/Outlook surface
- * their native Copy code card, which copies directly to the clipboard.
+ * Admin OTP mail uses a Gmail-style code card — label, one tile per digit and
+ * a Copy code button — skinned for the Preyone dark glass admin shell. Mail
+ * clients cannot run scripts in a message, so the button opens the hosted
+ * /copy-code page, which copies the code to the clipboard. The email heading
+ * (h1) must stay exactly as the template defines it.
  */
 describe('admin OTP email code card', () => {
   const originalEnv = { ...process.env };
@@ -33,7 +33,7 @@ describe('admin OTP email code card', () => {
     process.env = { ...originalEnv };
   });
 
-  it('renders the themed card, keeps the heading, and has no redirecting copy link', async () => {
+  it('renders the themed card with a Copy code link and keeps the heading', async () => {
     const ok = await sendAdminLoginCode('staff@preyone.com', 'Ada Lovelace', '482913', 'admin');
     expect(ok).toBe(true);
     expect(sendMailMock).toHaveBeenCalledTimes(1);
@@ -66,15 +66,19 @@ describe('admin OTP email code card', () => {
     // The template heading is unchanged.
     expect(/<h1[^>]*>([^<]*)<\/h1>/.exec(mail.html)?.[1]).toBe('Your Preyone Admin sign-in code');
 
-    // Gmail-style card: label and one tile per digit, no redirecting copy link.
+    // Gmail-style card: label, one tile per digit, single Copy code button.
     expect(mail.html).toContain('>Code Requested</div>');
     expect(mail.html).toContain('aria-label="482913"');
     const tiles = [...mail.html.matchAll(/height:46px[^>]*>(\d)<\/td>/g)].map((m) => m[1]);
     expect(tiles.join('')).toBe('482913');
     expect(tiles).toHaveLength(6);
     expect(mail.html).toContain('Expires in 15 minutes · single use');
-    expect(mail.html).not.toContain('/copy-code');
-    expect(mail.html).not.toContain('>Copy code<');
+    expect(mail.html).toContain('href="https://admin.preyone.com/copy-code#482913"');
+    expect(mail.html.match(/>Copy code<\/a>/g) ?? []).toHaveLength(1);
+    expect(mail.html).toContain('Tap <strong style="color:#f5f3ff">Copy code</strong>');
+    // Email clients strip scripts and event handlers; never rely on them.
+    expect(mail.html).not.toContain('javascript:');
+    expect(mail.html).not.toContain('onclick=');
 
     // Preyone dark-glass skin, still table-based with inline styles.
     expect(mail.html).toContain('background:#171a2e');
