@@ -399,21 +399,15 @@ function adminButton(label: string, url: string, tone: 'primary' | 'secondary' |
 }
 
 function adminCodeBlock(code: string, caption?: string): string {
-  const chars = Array.from(code);
-  // Inline-block tiles instead of table cells: the code stays unbroken in the
-  // message text so mail clients and Gmail's OTP detection can read the whole
-  // code, while still rendering as separate boxes in Gmail/Apple/Samsung mail.
-  const digitTiles = chars
-    .map(
-      (char, index) =>
-        `<span style="display:inline-block;box-sizing:border-box;width:32px;height:46px;line-height:44px;background:#171a2e;border:1px solid #3a3560;border-radius:10px;font-family:${ADMIN_MAIL_MONO};font-size:24px;font-weight:700;color:${ADMIN_MAIL.text};text-align:center;vertical-align:middle${index > 0 ? ';margin-left:4px' : ''}">${escapeEmailHtml(char)}</span>`
-    )
-    .join('');
+  // Keep the code as one contiguous text node in a single element: Gmail's
+  // native OTP detector appears to want one unbroken digit run next to the
+  // word "code", so no per-digit spans, cells, or spacers. Letter-spacing
+  // supplies the spaced-out look without splitting the text.
   return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 8px;background:${ADMIN_MAIL.panelSoft};border:1px solid ${ADMIN_MAIL.line};border-radius:14px">
     <tr><td style="height:2px;line-height:2px;font-size:0;background:${ADMIN_MAIL.magenta};background-image:linear-gradient(90deg,${ADMIN_MAIL.magenta},${ADMIN_MAIL.fuchsia},${ADMIN_MAIL.cyan});border-radius:14px 14px 0 0">&nbsp;</td></tr>
     <tr><td align="center" style="padding:20px 14px 22px">
-      <div style="font-family:${ADMIN_MAIL_SANS};font-size:10px;line-height:1.4;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:${ADMIN_MAIL.fuchsia}">Code Requested</div>
-      <div aria-label="${escapeEmailHtml(code)}" style="margin:16px auto 0;font-size:0;line-height:0;white-space:nowrap;-webkit-user-select:all;user-select:all">${digitTiles}</div>
+      <div style="font-family:${ADMIN_MAIL_SANS};font-size:10px;line-height:1.4;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:${ADMIN_MAIL.fuchsia}">Your verification code:</div>
+      <div style="margin:16px auto 0;padding:10px 10px 10px 20px;display:inline-block;background:#171a2e;border:1px solid #3a3560;border-radius:12px;font-family:${ADMIN_MAIL_MONO};font-size:34px;line-height:1.15;font-weight:700;letter-spacing:10px;color:${ADMIN_MAIL.text};text-align:center;white-space:nowrap;-webkit-user-select:all;user-select:all">${escapeEmailHtml(code)}</div>
     </td></tr>
   </table>
   ${caption ? `<p style="margin:0;text-align:center;font-size:12px;line-height:1.5;color:${ADMIN_MAIL.dim}">${caption}</p>` : ''}`;
@@ -1819,10 +1813,9 @@ export function buildEmeraldOtpEmail(opts: {
 
 // OTP template strings use the repo's {{otp}} placeholder syntax and are
 // rendered with the real code right before sending.
-const OTP_SUBJECT_TEMPLATE = '{{otp}} is your Preyone verification code';
-const OTP_PREHEADER_TEMPLATE =
-  'Your Preyone verification code is {{otp}}. Do not share this code with anyone.';
-const OTP_TEXT_TEMPLATE = 'Your Preyone verification code is: {{otp}}';
+const OTP_SUBJECT_TEMPLATE = 'Preyone verification code: {{otp}}';
+const OTP_PREHEADER_TEMPLATE = 'Your Preyone verification code: {{otp}}';
+const OTP_TEXT_TEMPLATE = 'Your Preyone verification code: {{otp}}';
 
 function renderOtpTemplate(template: string, code: string): string {
   return template.replace(/\{\{otp\}\}/g, () => code);
@@ -1843,8 +1836,9 @@ export async function sendAdminLoginCode(
   // conversation and hide the repeated body behind a "..." (three dots) that
   // has to be tapped to expand. A per-message X-Entity-Ref-ID keeps every OTP
   // a standalone message. The Invoice/POS emerald template keeps a timestamped
-  // subject; the admin shell uses an OTP-first subject so mail clients detect
-  // the code and surface their native copy-to-clipboard OTP card.
+  // subject; the admin shell uses a "verification code: 482913" subject with
+  // the code after a colon, matching OTP mails that surface Gmail's native
+  // copy-code prompt.
   const stamp = new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
@@ -1886,21 +1880,21 @@ export async function sendAdminLoginCode(
     );
   }
 
-  // Plain-text alternative starts with the verification line so text-only
-  // clients and inbox previews surface the code immediately, and mail clients
-  // can reliably detect the OTP for their native copy-code card.
+  // Plain-text alternative starts with one code line so text-only clients and
+  // inbox previews surface the code immediately, and mail clients can reliably
+  // detect the OTP for their native copy-code card. The expiry is spelled out
+  // in words so no second number competes with the code.
   const text = [
     renderOtpTemplate(OTP_TEXT_TEMPLATE, code),
     '',
     `Hi ${fullName},`,
     '',
-    `Use this code to finish signing in to ${app.brand} (${app.domain}).`,
-    'It expires in 15 minutes and can only be used once.',
+    `Enter this verification code in ${app.brand} (${app.domain}) to finish signing in.`,
+    'This code expires in fifteen minutes and can only be used once.',
     'If you did not try to sign in, you can ignore this email and consider changing your password.',
     '',
     'Preyone Enterprises',
     'support@preyone.com',
-    '+263 771 327 202',
   ].join('\n');
 
   const html = buildAdminEmail({
@@ -1908,10 +1902,10 @@ export async function sendAdminLoginCode(
     eyebrow: app.brand,
     preheader: renderOtpTemplate(OTP_PREHEADER_TEMPLATE, code),
     bodyHtml: `<p style="margin:0 0 10px">Hi <strong style="color:${ADMIN_MAIL.text}">${escapeEmailHtml(fullName)}</strong>,</p>
-      <p style="margin:0">Use the verification code below to finish signing in to ${escapeEmailHtml(app.brand)} (<span style="color:${ADMIN_MAIL.cyan}">${escapeEmailHtml(app.domain)}</span>).</p>`,
-    code: { value: code, caption: 'Expires in 15 minutes · single use' },
+      <p style="margin:0">Enter this verification code in ${escapeEmailHtml(app.brand)} (<span style="color:${ADMIN_MAIL.cyan}">${escapeEmailHtml(app.domain)}</span>) to finish signing in.</p>`,
+    code: { value: code },
     noteHtml:
-      'This code expires in <strong style="color:#e879f9">15 minutes</strong>. It can only be used once.<br><br>Didn’t request this? You can safely ignore this email — and we recommend changing your password.',
+      'This code expires in <strong style="color:#e879f9">fifteen minutes</strong>. It can only be used once.<br><br>Didn’t request this? You can safely ignore this email — and we recommend changing your password.',
     footerNote: `${app.brand} · secure sign-in`,
   });
   return sendMail(

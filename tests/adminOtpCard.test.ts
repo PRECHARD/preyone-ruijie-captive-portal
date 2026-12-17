@@ -11,12 +11,12 @@ vi.mock('nodemailer', () => ({
 import { sendAdminLoginCode } from '../src/services/notificationService';
 
 /**
- * Admin OTP mail uses a Gmail-style code card — label and one tile per digit —
- * skinned for the Preyone dark glass admin shell. Email HTML cannot copy to the
- * clipboard, so the admin shell ships no copy link: the OTP-first subject,
- * hidden preheader, plain-text lead, contiguous visible code and EmailMessage
- * JSON-LD let Gmail/Outlook surface their native copy-code prompt instead.
- * The email heading (h1) must stay exactly as the template defines it.
+ * Admin OTP mail follows the observed Gmail "Copy code" pattern: subject ending
+ * in ": CODE", a single contiguous digit text node next to the word "code",
+ * no competing numbers, and plain text aligned with HTML. Email HTML cannot
+ * copy to the clipboard, so the admin shell ships no copy link: the native
+ * copy-code prompt belongs to Gmail/Outlook. The heading (h1) must stay exactly
+ * as the template defines it.
  */
 describe('admin OTP email code card', () => {
   const originalEnv = { ...process.env };
@@ -47,8 +47,11 @@ describe('admin OTP email code card', () => {
     };
 
     // Native OTP card detection hints for Gmail/Outlook.
-    expect(mail.subject).toBe('482913 is your Preyone verification code');
-    expect(mail.text.startsWith('Your Preyone verification code is: 482913')).toBe(true);
+    expect(mail.subject).toBe('Preyone verification code: 482913');
+    expect(mail.text.startsWith('Your Preyone verification code: 482913')).toBe(true);
+    expect(mail.text).toContain('This code expires in fifteen minutes');
+    // The plain-text part has no second number that could compete with the OTP.
+    expect(mail.text.match(/\d+/g)).toEqual(['482913']);
     expect(mail.headers['X-Entity-Ref-ID']).toBeTruthy();
 
     const body = mail.html.slice(mail.html.indexOf('<body'));
@@ -56,7 +59,7 @@ describe('admin OTP email code card', () => {
     expect(
       firstBodyChild.startsWith(
         '<div style="display:none;max-height:0;max-width:0;opacity:0;overflow:hidden;color:transparent;mso-hide:all">' +
-          'Your Preyone verification code is 482913. Do not share this code with anyone.</div>'
+          'Your Preyone verification code: 482913</div>'
       )
     ).toBe(true);
 
@@ -66,18 +69,16 @@ describe('admin OTP email code card', () => {
 
     // The template heading is unchanged.
     expect(/<h1[^>]*>([^<]*)<\/h1>/.exec(mail.html)?.[1]).toBe('Your Preyone Admin sign-in code');
-    expect(mail.html).toContain('Use the verification code below to finish signing in to');
+    expect(mail.html).toContain('Enter this verification code in Preyone Admin');
 
-    // Gmail-style card: label, one tile per digit, contiguous code in the DOM.
-    expect(mail.html).toContain('>Code Requested</div>');
-    expect(mail.html).toContain('aria-label="482913"');
-    const codeWrap = /<div aria-label="482913"[^>]*>([\s\S]*?)<\/div>/.exec(mail.html)?.[1] ?? '';
-    const tiles = [...codeWrap.matchAll(/<span[^>]*>(\d)<\/span>/g)].map((m) => m[1]);
-    expect(tiles.join('')).toBe('482913');
-    expect(tiles).toHaveLength(6);
-    expect(codeWrap.replace(/<[^>]+>/g, '')).toBe('482913');
-    expect(codeWrap).not.toContain('&nbsp;');
-    expect(mail.html).toContain('Expires in 15 minutes · single use');
+    // One contiguous digit text node directly under the code label, no per-digit spans.
+    expect(mail.html).toContain('>Your verification code:</div>');
+    const codeNode = /<div style="[^"]*letter-spacing:10px[^"]*">([^<]*)<\/div>/.exec(mail.html);
+    expect(codeNode?.[1]).toBe('482913');
+    expect(mail.html.match(/<span[^>]*>\d<\/span>/g)).toBeNull();
+    expect(mail.html).not.toContain('Code Requested');
+    expect(mail.html).toContain('fifteen minutes');
+    expect(mail.html).not.toContain('15 minutes');
 
     // No redirecting copy link or clipboard-page mention in the admin mail.
     expect(mail.html).not.toContain('/copy-code');
