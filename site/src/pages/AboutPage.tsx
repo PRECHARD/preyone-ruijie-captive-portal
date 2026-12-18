@@ -26,13 +26,13 @@ const VALUES = [
     icon: HeartHandshake,
     title: 'Local Support',
     text: 'Real humans in Harare who answer the phone and stand behind every install.',
-    accent: 'text-fuchsia-300 border-fuchsia-400/30 bg-fuchsia-400/8',
+    accent: 'text-emerald-300 border-emerald-400/30 bg-emerald-400/8',
   },
   {
     icon: ShieldCheck,
     title: 'Security First',
     text: 'Hardened networks, audited code and backups — because your data matters.',
-    accent: 'text-indigo-300 border-indigo-400/30 bg-indigo-400/8',
+    accent: 'text-sky-300 border-sky-400/30 bg-sky-400/8',
   },
   {
     icon: Compass,
@@ -73,7 +73,7 @@ export function AboutPage() {
               {HERO_STATS.map((stat) => (
                 <div key={stat.label} className="glass rounded-2xl px-5 py-6 text-center">
                   <p className="font-display text-4xl text-transparent">
-                    <span className="bg-gradient-to-r from-cyan-400 to-fuchsia-500 bg-clip-text">
+                    <span className="bg-gradient-to-r from-cyan-400 to-emerald-400 bg-clip-text">
                       <CountUp value={stat.value} suffix={stat.suffix} />
                     </span>
                   </p>

@@ -59,7 +59,7 @@ export function PortfolioPage() {
                 {PLATFORM_STATS.map((stat) => (
                   <div key={stat.label} className="text-center">
                     <p className="font-display text-4xl text-transparent">
-                      <span className="bg-gradient-to-r from-cyan-400 to-fuchsia-500 bg-clip-text">
+                      <span className="bg-gradient-to-r from-cyan-400 to-emerald-400 bg-clip-text">
                         <CountUp value={stat.value} suffix={stat.suffix} />
                       </span>
                     </p>
@@ -113,7 +113,7 @@ export function PortfolioPage() {
               <ul className="mt-8 grid gap-3 sm:grid-cols-2">
                 {CLIENT_CASES.map((item) => (
                   <li key={item} className="flex items-center gap-3 rounded-xl border border-white/8 bg-ink/50 px-4 py-3 text-sm text-slate-300">
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-gradient-to-r from-cyan-400 to-fuchsia-500" />
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400" />
                     {item}
                   </li>
                 ))}

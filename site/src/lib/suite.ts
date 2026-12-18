@@ -67,7 +67,7 @@ export const SUITE_PRODUCTS: SuiteProduct[] = [
     features: ['12 document types', 'UBL export', 'AR aging', 'Multi-currency totals'],
     whoFor: ['SMEs', 'Consultants', 'Contractors', 'Finance teams'],
     worksWith: ['POS360', 'Console360', 'Pesepay', 'Bank transfer'],
-    gradient: 'from-fuchsia-400 to-violet-500',
+    gradient: 'from-emerald-400 to-cyan-500',
   },
   {
     slug: 'wifi360',
@@ -117,7 +117,7 @@ export const SUITE_PRODUCTS: SuiteProduct[] = [
     features: ['Device registry', 'Live telemetry', 'Threshold triggers', 'Tenant-scoped access'],
     whoFor: ['Homeowners', 'Property managers', 'Sites & estates'],
     worksWith: ['MQTT bridges', 'HTTP devices', 'Console360'],
-    gradient: 'from-sky-400 to-indigo-500',
+    gradient: 'from-sky-400 to-cyan-500',
   },
   {
     slug: 'console360',
@@ -132,7 +132,7 @@ export const SUITE_PRODUCTS: SuiteProduct[] = [
     features: ['Multi-tenant', 'Roles & permissions', 'Billing & subscriptions', 'Global settings'],
     whoFor: ['Business owners', 'Operations managers', 'IT admins'],
     worksWith: ['All Preyone apps', 'Pesepay', 'ContiPay', 'Ruijie'],
-    gradient: 'from-violet-400 to-purple-500',
+    gradient: 'from-cyan-400 to-emerald-500',
   },
 ]
 

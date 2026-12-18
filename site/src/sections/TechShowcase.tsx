@@ -47,7 +47,7 @@ function ProductCard({ product }: { product: Product }) {
               <div key={spec.label}>
                 <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold uppercase tracking-wider text-slate-300">{spec.label}</span>
-                  <span className="text-fuchsia-300">{spec.value}</span>
+                  <span className="text-cyan-300">{spec.value}</span>
                 </div>
                 <div className="spec-track">
                   <motion.div
@@ -99,7 +99,7 @@ export function TechShowcase() {
                   {TECH_MARQUEE.map((t) => (
                     <span key={`${copy}-${t}`} className="flex items-center gap-10 whitespace-nowrap text-xs font-bold uppercase tracking-[0.22em] text-slate-500">
                       {t}
-                      <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-r from-cyan-400 to-fuchsia-500" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400" />
                     </span>
                   ))}
                 </div>
@@ -118,7 +118,7 @@ export function TechShowcase() {
                 onClick={() => setActive(filter)}
                 className={`rounded-full px-5 py-2.5 text-xs font-bold uppercase tracking-wider transition-all duration-200 ${
                   active === filter
-                    ? 'bg-gradient-to-r from-cyan-500 to-fuchsia-500 text-white shadow-[0_8px_28px_rgba(34,211,238,0.28)]'
+                    ? 'bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 shadow-[0_8px_28px_rgba(0,240,255,0.28)]'
                     : 'border border-white/12 bg-white/4 text-slate-400 hover:border-cyan-400/40 hover:text-cyan-300'
                 }`}
               >

@@ -26,8 +26,8 @@ const KITS = [
     desc: 'Compact, portable satellite kit ideal for remote work, travel and backup connectivity.',
     img: '/images/starlink-mini-kit.png',
     imgAlt: 'Starlink Mini Kit',
-    accent: 'from-fuchsia-500/20 to-transparent',
-    ring: 'ring-fuchsia-400/40',
+    accent: 'from-cyan-500/20 to-transparent',
+    ring: 'ring-cyan-400/40',
     index: 1,
   },
 ] as const

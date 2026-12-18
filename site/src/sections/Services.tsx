@@ -25,7 +25,7 @@ export function Services() {
                   >
                     <Icon size={24} />
                   </div>
-                  <h3 className="font-display text-2xl tracking-wide text-white transition-colors group-hover:text-fuchsia-300">
+                  <h3 className="font-display text-2xl tracking-wide text-white transition-colors group-hover:text-cyan-300">
                     {service.title}
                   </h3>
                   <p className="mt-2 text-sm leading-relaxed text-slate-400">{service.desc}</p>
@@ -39,7 +39,7 @@ export function Services() {
                   </ul>
                   <Link
                     to="/services"
-                    className="mt-6 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-fuchsia-300 transition-colors hover:text-white"
+                    className="mt-6 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-cyan-300 transition-colors hover:text-white"
                   >
                     Learn more
                     <span aria-hidden className="transition-transform duration-200 group-hover:translate-x-1">

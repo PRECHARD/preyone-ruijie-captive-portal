@@ -592,6 +592,13 @@ export default function Sidebar({
         </section>
       </nav>
 
+      <div className="sidebar-footer">
+        <strong>Preyone Invoicing v3.2</strong>
+        <span className="footer-meta">UBL / Peppol ready</span>
+      </div>
+
+      {/* Profile card is dropped to the very bottom of the rail. The day/night
+          toggle lives inside it between the role badge and Sign out. */}
       {profileLoading ? (
         <div className="profile-card profile-card--loading" aria-hidden>
           <span className="profile-main">
@@ -601,7 +608,11 @@ export default function Sidebar({
               <span className="skeleton profile-skeleton-line profile-skeleton-line--short" />
             </span>
           </span>
-          <span className="skeleton profile-skeleton-foot" />
+          <span className="profile-card-foot">
+            <span className="skeleton profile-skeleton-badge" />
+            <span className="skeleton profile-skeleton-toggle" />
+            <span className="skeleton profile-skeleton-foot" />
+          </span>
         </div>
       ) : signedIn ? (
         <div className={`profile-card profile-card--${tone}`}>
@@ -641,42 +652,33 @@ export default function Sidebar({
           </span>
           <span className="profile-card-foot">
             <span className={`role-badge role-badge--${tone}`}>{roleLabel}</span>
-          <button
-            type="button"
-            className="profile-signout"
-            onClick={() => void signOut()}
-            disabled={signingOut}
-            aria-label={`Sign out${user?.full_name ? ` ${user.full_name}` : ''}`}
-            title={signingOut ? 'Signing out…' : 'Sign out'}
-          >
-            <svg
-              className="profile-signout-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              aria-hidden
-              focusable="false"
+            <ThemeToggle className="profile-theme-toggle" />
+            <button
+              type="button"
+              className="profile-signout"
+              onClick={() => void signOut()}
+              disabled={signingOut}
+              aria-label={`Sign out${user?.full_name ? ` ${user.full_name}` : ''}`}
+              title={signingOut ? 'Signing out…' : 'Sign out'}
             >
-              <path d="M12 3v8" />
-              <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
-            </svg>
-            <span className="profile-signout-label">Sign out</span>
-          </button>
+              <svg
+                className="profile-signout-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                aria-hidden
+                focusable="false"
+              >
+                <path d="M12 3v8" />
+                <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
+              </svg>
+              <span className="profile-signout-label">Sign out</span>
+            </button>
           </span>
         </div>
       ) : null}
-
-      <div className="sidebar-appearance">
-        <span>Appearance</span>
-        <ThemeToggle />
-      </div>
-
-      <div className="sidebar-footer">
-        <strong>Preyone Invoicing v3.2</strong>
-        <span className="footer-meta">UBL / Peppol ready</span>
-      </div>
     </aside>
     </>
   );

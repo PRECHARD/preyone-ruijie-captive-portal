@@ -5,8 +5,8 @@ import { SocialLinks } from './SocialLinks'
 const CONTACT_CARDS = [
   { icon: Mail, title: 'Email', value: 'support@preyone.com', href: 'mailto:support@preyone.com', accent: 'text-cyan-300 border-cyan-400/30 bg-cyan-400/8' },
   { icon: Phone, title: 'Call Us', value: '+263 771 327 202', href: 'tel:+263771327202', accent: 'text-cyan-300 border-cyan-400/30 bg-cyan-400/8' },
-  { icon: MessageCircle, title: 'WhatsApp', value: 'Chat with our team', href: 'https://wa.me/263771327202', accent: 'text-fuchsia-300 border-fuchsia-400/30 bg-fuchsia-400/8' },
-  { icon: MapPin, title: 'Location', value: 'Harare, Zimbabwe', href: undefined, accent: 'text-violet-300 border-violet-400/30 bg-violet-400/8' },
+  { icon: MessageCircle, title: 'WhatsApp', value: 'Chat with our team', href: 'https://wa.me/263771327202', accent: 'text-emerald-300 border-emerald-400/30 bg-emerald-400/8' },
+  { icon: MapPin, title: 'Location', value: 'Harare, Zimbabwe', href: undefined, accent: 'text-amber-300 border-amber-400/30 bg-amber-400/8' },
 ] as const
 
 export function Footer() {

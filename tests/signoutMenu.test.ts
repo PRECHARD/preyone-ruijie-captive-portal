@@ -47,6 +47,47 @@ describe('sign-out visibility', () => {
     expect(light).toMatch(/\.profile-card \{[^}]*radial-gradient/s);
   });
 
+  it('places an icon-only day/night toggle inside the profile card footer', () => {
+    const sidebar = read('invoice/src/components/Sidebar.tsx');
+    // The old standalone Appearance block is gone; no visible label remains.
+    expect(sidebar).not.toContain('sidebar-appearance');
+    expect(sidebar).not.toContain('Appearance');
+
+    // Profile card is dropped to the very bottom of the rail, below the footer.
+    const footerAt = sidebar.indexOf('className="sidebar-footer"');
+    const cardAt = sidebar.indexOf('profile-card profile-card--${tone}');
+    expect(footerAt).toBeGreaterThan(-1);
+    expect(cardAt).toBeGreaterThan(footerAt);
+
+    // Icon-only toggle sits strictly between the role badge and Sign out.
+    const foot = sidebar.slice(sidebar.indexOf('className="profile-card-foot"', cardAt));
+    const badgeAt = foot.indexOf('role-badge');
+    const toggleAt = foot.indexOf('<ThemeToggle className="profile-theme-toggle" />');
+    const signOutAt = foot.indexOf('profile-signout');
+    expect(badgeAt).toBeGreaterThan(-1);
+    expect(toggleAt).toBeGreaterThan(badgeAt);
+    expect(signOutAt).toBeGreaterThan(toggleAt);
+    // Toggle carries no text label of its own (aria-label/title only).
+    expect(foot.slice(toggleAt, foot.indexOf('</ThemeToggle>') > -1 ? foot.indexOf('</ThemeToggle>') : foot.indexOf('/>', toggleAt) + 2))
+      .not.toMatch(/>[^<\s][^<]*</);
+
+    const css = read('invoice/src/styles.css');
+    expect(css).not.toContain('.sidebar-appearance');
+    expect(css).toMatch(/\.profile-card \.profile-theme-toggle \{[^}]*margin-inline: auto;/s);
+    expect(css).toMatch(/\.profile-card-foot \{[^}]*display: flex;[^}]*min-width: 0;/s);
+
+    // Sun in light mode, moon in dark mode.
+    const toggle = read('shared/ui/src/ThemeToggle.tsx');
+    expect(toggle).toContain('theme-toggle--${mode}');
+    expect(toggle).toContain('theme-toggle-icon--sun');
+    expect(toggle).toContain('theme-toggle-icon--moon');
+    expect(toggle).not.toMatch(/>\s*(Sun|Moon|Light|Dark)\s*</);
+    const tokens = read('shared/ui/src/tokens.css');
+    expect(tokens).toMatch(/\.theme-toggle--light \.theme-toggle-icon--sun,\s*\.theme-toggle--dark \.theme-toggle-icon--moon \{\s*opacity: 1;/s);
+    expect(tokens).toMatch(/\.theme-toggle--light \.theme-toggle-icon--moon \{ opacity: 0;/);
+    expect(tokens).toMatch(/\.theme-toggle--dark \.theme-toggle-icon--sun \{ opacity: 0;/);
+  });
+
   it('stacks the POS topbar (and its account menu) above page content', () => {
     const css = read('pos/src/styles.css');
     expect(css).toMatch(/\.topbar \{\s*\/\* Stacking context[^}]*position: relative;\s*z-index: var\(--z-topbar, 60\);/);

@@ -130,7 +130,7 @@ a:focus-visible {
   top: 0;
   align-self: start;
   height: 100vh;
-  padding: 22px 16px 18px;
+  padding: 22px 14px 18px;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -627,11 +627,11 @@ a:focus-visible {
   --role-soft: rgba(16, 185, 129, 0.14);
   position: relative;
   overflow: hidden;
-  margin-top: auto;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px;
+  padding: 13px 12px;
   border-radius: 18px;
   border: 1px solid var(--pos-glass-edge-strong);
   background:
@@ -670,10 +670,33 @@ a:focus-visible {
 .profile-card-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
+  min-width: 0;
   padding-top: 11px;
   border-top: 1px solid var(--pos-glass-edge);
+}
+/* Icon-only day/night switch sits between the role badge and Sign out. Auto
+   inline margins centre it in the free space without ever squeezing the two
+   buttons off the card. */
+.profile-card .profile-theme-toggle {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin-inline: auto;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--role) 8%, rgba(148, 163, 184, 0.05));
+  border-color: color-mix(in srgb, var(--role) 22%, var(--pos-glass-edge));
+  color: color-mix(in srgb, var(--pos-text-muted) 86%, var(--role));
+}
+.profile-card .profile-theme-toggle:hover {
+  color: color-mix(in srgb, var(--role) 72%, var(--pos-text));
+  border-color: color-mix(in srgb, var(--role) 52%, transparent);
+  background: color-mix(in srgb, var(--role) 14%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--role) 16%, transparent);
+}
+.profile-card .profile-theme-toggle:focus-visible {
+  outline: 2px solid var(--role);
+  outline-offset: 2px;
 }
 .profile-card:hover {
   border-color: color-mix(in srgb, var(--role) 34%, var(--pos-glass-edge));
@@ -802,14 +825,19 @@ a:focus-visible {
 }
 
 .role-badge {
-  flex: none;
+  /* Shrinks with an ellipsis if the rail gets too narrow for a long role name,
+     keeping the theme toggle and Sign out button fully visible. */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  padding: 5px 9px 4px;
+  padding: 5px 7px 4px;
   border-radius: 999px;
   color: var(--role);
   background: var(--role-soft);
@@ -820,11 +848,11 @@ a:focus-visible {
 .role-badge::before {
   content: '';
   display: inline-block;
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: currentColor;
-  margin-right: 6px;
+  margin-right: 4px;
   vertical-align: 1px;
 }
 
@@ -832,13 +860,13 @@ a:focus-visible {
   flex: none;
   width: auto;
   min-width: 34px;
-  height: 38px;
-  padding: 0 12px;
+  height: 36px;
+  padding: 0 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  border-radius: 11px;
+  gap: 5px;
+  border-radius: 10px;
   border: 1px solid var(--pos-glass-edge);
   background: rgba(148, 163, 184, 0.06);
   color: var(--pos-text-muted);
@@ -864,8 +892,8 @@ a:focus-visible {
 }
 .profile-signout:disabled { opacity: 0.62; cursor: default; }
 .profile-signout-icon {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   display: block;
   flex: none;
 }
@@ -876,13 +904,10 @@ a:focus-visible {
   white-space: nowrap;
 }
 
-/* The card owns `margin-top: auto`; keep the footer snug beneath it. */
-.profile-card + .sidebar-footer { margin-top: 4px; }
-
-.profile-card--loading {
-  /* Skeleton mirrors the signed-in two-row layout. */
-}
-.profile-skeleton-foot { height: 22px; width: 58%; }
+/* Skeleton mirrors the signed-in two-row layout (badge, toggle, sign out). */
+.profile-skeleton-badge { width: 58px; height: 22px; border-radius: 999px; flex: 0 1 auto; }
+.profile-skeleton-toggle { width: 30px; height: 30px; border-radius: 9px; flex: none; margin-inline: auto; }
+.profile-skeleton-foot { width: 78px; height: 36px; border-radius: 10px; flex: none; }
 .profile-avatar.profile-skeleton {
   border-color: transparent;
   box-shadow: none;
@@ -2125,7 +2150,6 @@ tbody tr:last-child td { border-bottom: none; }
 
   /* Identity sits at the end of the rail, right-aligned under the nav. */
   .profile-card { margin-top: 0; margin-left: auto; }
-  .profile-name { max-width: 160px; }
 
   /* App switcher keeps its shape but becomes a compact icon row. */
   .side-apps {
@@ -2156,9 +2180,9 @@ tbody tr:last-child td { border-bottom: none; }
   .sidebar { padding: 10px 12px; gap: 8px; }
   .profile-card { padding: 12px; gap: 10px; }
   .profile-avatar { width: 44px; height: 44px; border-radius: 14px; font-size: 13px; }
-  .profile-name { max-width: 124px; font-size: 12px; }
+  .profile-name { font-size: 13px; }
   .profile-email { display: none; }
-  .profile-signout { width: auto; height: 38px; }
+  .profile-signout { width: auto; height: 36px; }
   .nav-item { padding: 6px 8px; font-size: 12px; }
   .nav-icon { width: 24px; height: 24px; }
   .side-apps { padding-top: 6px; }
@@ -2857,21 +2881,6 @@ tbody tr:last-child td { border-bottom: none; }
   z-index: 5;
 }
 
-.sidebar-appearance {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 10px 14px 0;
-  padding: 9px 10px 0;
-  border-top: 1px solid var(--pos-glass-edge);
-  color: var(--pos-text-muted);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.sidebar-appearance .theme-toggle { width: 30px; height: 30px; }
-
 /* Emerald house skin for the sign-in surface, in both modes. */
 .auth-shell {
   --pos-primary: #10b981;
@@ -2943,10 +2952,6 @@ tbody tr:last-child td { border-bottom: none; }
   cursor: pointer;
 }
 .auth-link:hover { text-decoration: underline; }
-
-@media (max-width: 980px) {
-  .sidebar-appearance { display: none; }
-}
 
 /* ── Selectable receipt designs ───────────────────────────────────────── */
 .receipt-template-grid {

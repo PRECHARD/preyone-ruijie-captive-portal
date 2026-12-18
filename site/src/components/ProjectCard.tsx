@@ -27,7 +27,7 @@ export function ProjectCard({ project }: { project: Project }) {
           {project.metrics.map((metric) => (
             <div key={metric.label} className="text-center">
               <p className="font-display text-2xl text-transparent">
-                <span className="bg-gradient-to-r from-cyan-400 to-fuchsia-500 bg-clip-text">
+                <span className="bg-gradient-to-r from-cyan-400 to-emerald-400 bg-clip-text">
                   <CountUp value={metric.value} suffix={metric.suffix} />
                 </span>
               </p>
@@ -52,7 +52,7 @@ export function ProjectCard({ project }: { project: Project }) {
             href={project.link}
             target={project.link.startsWith('http') ? '_blank' : undefined}
             rel={project.link.startsWith('http') ? 'noopener noreferrer' : undefined}
-            className="group/link inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-fuchsia-300 transition-colors hover:text-white"
+            className="group/link inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-cyan-300 transition-colors hover:text-white"
           >
             {project.linkLabel}
             <ArrowUpRight size={15} className="transition-transform duration-200 group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5" />
