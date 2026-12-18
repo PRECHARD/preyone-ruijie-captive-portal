@@ -1773,89 +1773,135 @@ select option,
 .pin-theme-toggle { position: absolute; top: 18px; right: 18px; z-index: 4; }
 .topbar-theme-toggle { margin-right: 4px; }
 
-/* Emerald PIN landing */
+/* Dashboard genre for the PIN / SSO sign-in and setup surface: carbon
+   graphite with electric cyan (#00f0ff) and emerald (#34d399) accents. */
 .pin-login-screen {
   position: relative;
   background:
-    radial-gradient(900px 520px at 12% -10%, rgba(16, 185, 129, 0.24), transparent 60%),
-    radial-gradient(800px 480px at 92% 0%, rgba(0, 240, 255, 0.12), transparent 55%),
-    radial-gradient(700px 500px at 50% 120%, rgba(4, 120, 87, 0.16), transparent 62%),
-    linear-gradient(160deg, #04100c 0%, #06160f 48%, #0a1f16 100%);
+    radial-gradient(900px 560px at 12% -10%, rgba(0, 240, 255, 0.14), transparent 60%),
+    radial-gradient(760px 480px at 92% 0%, rgba(52, 211, 153, 0.12), transparent 55%),
+    radial-gradient(700px 500px at 50% 120%, rgba(0, 240, 255, 0.05), transparent 62%),
+    linear-gradient(160deg, #0d0f18 0%, #0a0f1d 52%, #090d19 100%);
 }
 .pin-login-glass {
   background:
     radial-gradient(360px 180px at 100% 0%, rgba(0, 240, 255, 0.1), transparent 68%),
-    linear-gradient(160deg, rgba(7, 30, 23, 0.92), rgba(4, 13, 20, 0.88));
-  border: 1px solid rgba(16, 185, 129, 0.3);
+    linear-gradient(160deg, rgba(16, 22, 38, 0.94), rgba(8, 12, 22, 0.92));
+  border: 1px solid rgba(0, 240, 255, 0.22);
   box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.48),
-    0 0 44px rgba(16, 185, 129, 0.08),
+    0 24px 60px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(0, 240, 255, 0.05),
+    0 0 44px rgba(0, 240, 255, 0.08),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
-.pin-logo { filter: drop-shadow(0 8px 18px rgba(16, 185, 129, 0.32)); }
+.pin-theme-toggle {
+  border-color: rgba(0, 240, 255, 0.24);
+  background: rgba(10, 15, 29, 0.72);
+  color: #67e8f9;
+}
+.pin-theme-toggle:hover {
+  color: #a5f3fc;
+  border-color: rgba(0, 240, 255, 0.55);
+  background: rgba(0, 240, 255, 0.1);
+}
+.pin-logo { filter: drop-shadow(0 8px 18px rgba(0, 240, 255, 0.28)); }
+.pin-brand { color: #f7fcff; }
+.pin-sub, .pin-hint { color: #8a97ad; }
+.pin-status {
+  color: #8a97ad;
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(10, 15, 29, 0.66);
+}
+.pin-status.ok { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.35); }
+.pin-status.warn { color: #fbbf24; border-color: rgba(251, 191, 36, 0.35); }
+.op-btn {
+  background: linear-gradient(160deg, rgba(16, 22, 38, 0.84), rgba(8, 12, 22, 0.88));
+  border-color: rgba(0, 240, 255, 0.18);
+  color: #e8eef8;
+}
+.op-btn:hover {
+  border-color: rgba(0, 240, 255, 0.5);
+  box-shadow: 0 0 18px rgba(0, 240, 255, 0.14);
+}
+.op-role { color: #8a97ad; }
+.op-selected {
+  background: linear-gradient(135deg, #00f0ff, #34d399);
+  color: #041016;
+  box-shadow: 0 10px 24px rgba(0, 240, 255, 0.18);
+}
+.op-change { color: rgba(4, 16, 22, 0.72); }
+.pin-dot { background: rgba(148, 163, 184, 0.22); border-color: rgba(0, 240, 255, 0.28); }
 .pin-dot.filled {
   background: #34d399;
   border-color: #6ee7b7;
   box-shadow: 0 0 12px rgba(52, 211, 153, 0.55);
 }
+.pin-pad button {
+  background: rgba(16, 22, 38, 0.82);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #e8eef8;
+}
 .pin-pad button:hover:not(:disabled) {
-  border-color: rgba(52, 211, 153, 0.55);
-  box-shadow: 0 0 16px rgba(16, 185, 129, 0.2);
+  border-color: rgba(0, 240, 255, 0.55);
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.16);
 }
 .pin-pad button.pin-ok {
-  background: linear-gradient(120deg, #047857, #10b981 58%, #34d399);
-  color: #04120d;
+  background: linear-gradient(135deg, #00f0ff, #34d399);
+  border: none;
+  color: #041016;
+  font-weight: 800;
 }
-.op-btn {
-  background: linear-gradient(160deg, rgba(7, 30, 23, 0.78), rgba(4, 13, 20, 0.86));
-  border-color: rgba(16, 185, 129, 0.26);
-  color: #eafff7;
+.pin-setup-copy { color: #8a97ad; }
+.pin-setup-input {
+  background: rgba(10, 15, 29, 0.9);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #e8eef8;
 }
-.op-btn:hover {
-  border-color: rgba(52, 211, 153, 0.52);
-  box-shadow: 0 0 18px rgba(16, 185, 129, 0.18);
+.pin-setup-input:focus {
+  outline: none;
+  border-color: #00f0ff;
+  box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.14);
 }
-.op-selected { background: linear-gradient(120deg, #047857, #10b981 58%, #34d399); color: #04120d; }
-.op-change { color: rgba(4, 18, 13, 0.7); }
-.pin-status.ok { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.35); }
-
-/* Emerald SSO auth (Login.tsx is the fallback shell) */
-
+.pin-setup-btn {
+  background: linear-gradient(135deg, #00f0ff, #34d399) !important;
+  border-color: rgba(0, 240, 255, 0.5) !important;
+  color: #041016 !important;
+  box-shadow: 0 12px 26px rgba(0, 240, 255, 0.2);
+}
+.pin-change-tenant { display: block; margin: 0.9rem auto 0; color: #67e8f9; }
 .pin-recover {
-  display: inline-block;
-  margin-top: 0.55rem;
-  color: #7dd3fc;
+  display: block;
+  margin: 0.45rem auto 0;
+  text-align: center;
   font-size: 12px;
   letter-spacing: 0.06em;
   text-decoration: none;
+  color: #67e8f9;
 }
 .pin-recover:hover { text-decoration: underline; }
-[data-preyone-theme='light'] .pin-recover { color: #047857; }
-
-.pin-setup-btn {
-  background: linear-gradient(120deg, #047857, #10b981 58%, #34d399) !important;
-  border-color: rgba(52, 211, 153, 0.55) !important;
-  color: #04120d !important;
-  box-shadow: 0 12px 26px rgba(16, 185, 129, 0.22);
+.pin-login-screen .field-label { color: #8a97ad; }
+.pin-login-screen input:not(.pin-setup-input),
+.pin-login-glass input:not(.pin-setup-input) {
+  background: rgba(10, 15, 29, 0.9);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #e8eef8;
 }
-.pin-change-tenant { display: block; margin: 0.9rem auto 0; }
-.pin-recover { display: block; margin: 0.45rem auto 0; text-align: center; }
-
-/* Sign-in parity: exactly the Invoice emerald genre, final cascade */
-
-/* PIN till sign-in uses the same emerald, never the old violet/slate mix. */
-.pin-login-screen {
-  background:
-    radial-gradient(900px 560px at 12% -10%, rgba(16, 185, 129, 0.24), transparent 60%),
-    radial-gradient(760px 480px at 92% 0%, rgba(0, 240, 255, 0.12), transparent 55%),
-    linear-gradient(160deg, #04100c, #06160f 48%, #0a1f16);
+.pin-login-screen input:focus {
+  border-color: #00f0ff;
+  box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.14);
 }
-.pin-status { color: #9bbdaf; border-color: rgba(16, 185, 129, 0.24); background: rgba(4, 16, 12, 0.62); }
-.pin-dot { background: rgba(148, 163, 184, 0.28); border-color: rgba(16, 185, 129, 0.3); }
-.pin-pad button { background: rgba(6, 26, 19, 0.78); border-color: rgba(16, 185, 129, 0.24); color: #eafff7; }
-.pin-brand { color: #f2fff9; }
-.pin-sub, .pin-hint { color: #9bbdaf; }
-.pin-setup-input { background: rgba(4, 16, 12, 0.82); border-color: rgba(16, 185, 129, 0.3); }
+.pin-login-glass .hint { color: #8a97ad; }
+.pin-login-screen .primary-btn {
+  background: linear-gradient(135deg, #00f0ff, #34d399) !important;
+  color: #041016 !important;
+  box-shadow: 0 12px 26px rgba(0, 240, 255, 0.2) !important;
+}
+.pin-login-screen .secondary-btn {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #dbe7f5;
+}
+.pin-login-screen .link-btn { color: #67e8f9; }
 
 /* One translucent checkout card across Invoice and POS. */
 .up-card {

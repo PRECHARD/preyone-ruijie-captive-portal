@@ -66,7 +66,7 @@ export function Hero() {
           transition={{ duration: 0.8, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
           className="relative mx-auto w-full max-w-md lg:max-w-none"
         >
-          <div className="animate-pulse-ring absolute inset-0 rounded-[2rem] border border-emerald-400/30" />
+          <div className="animate-pulse-ring absolute inset-0 rounded-[2rem] border border-fuchsia-400/30" />
           <div className="animate-pulse-ring absolute inset-0 rounded-[2rem] border border-cyan-400/30 [animation-delay:1.2s]" />
 
           <div className="glass glow-brand mesh-card relative overflow-hidden rounded-[2rem] p-6 sm:p-8">
@@ -85,7 +85,7 @@ export function Hero() {
                 <Zap size={11} />
                 Insider Access
               </span>
-              <span className="animate-float absolute bottom-4 left-4 flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-200">
+              <span className="animate-float absolute bottom-4 left-4 flex items-center gap-1.5 rounded-full border border-fuchsia-400/30 bg-fuchsia-400/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-fuchsia-200">
                 <ShieldCheck size={11} />
                 Preyone Members
               </span>

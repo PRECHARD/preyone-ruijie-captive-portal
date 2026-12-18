@@ -57,7 +57,7 @@ export function PaymentPage() {
           </Reveal>
           <Reveal delay={0.16}>
             <div className="glass flex h-full flex-col items-center gap-2.5 rounded-3xl px-6 py-7 text-center">
-              <LifeBuoy size={22} className="text-emerald-400" />
+              <LifeBuoy size={22} className="text-fuchsia-400" />
               <h3 className="text-sm font-bold text-white">Need help paying?</h3>
               <p className="text-xs leading-relaxed text-slate-400">
                 Message us below with your reference and we will sort it out with you.

@@ -207,82 +207,102 @@
   color: #334c41;
 }
 
-/* Auth: white daylight card with the emerald house accent. */
+/* Auth: clean frost daylight card with cyan + emerald dashboard accents. */
 [data-preyone-theme='light'] .auth-shell {
-  --pos-text: #10241c;
-  --pos-text-muted: #536b60;
-  --pos-glass-edge: rgba(16, 36, 28, 0.1);
-  --pos-glass-edge-strong: rgba(16, 36, 28, 0.16);
+  --pos-primary: #0891b2;
+  --pos-primary-strong: #059669;
+  --pos-primary-soft: rgba(8, 145, 178, 0.12);
+  --pos-accent: #059669;
+  --pos-accent-soft: rgba(5, 150, 105, 0.1);
+  --pos-glow: rgba(8, 145, 178, 0.18);
+  --pos-text: #0f172a;
+  --pos-text-muted: #52637a;
+  --pos-surface: #ffffff;
+  --pos-surface-2: #f5fafc;
+  --pos-glass-edge: rgba(15, 23, 42, 0.1);
+  --pos-glass-edge-strong: rgba(15, 23, 42, 0.16);
   background:
-    radial-gradient(900px 560px at 8% -10%, rgba(5, 150, 105, 0.12), transparent 58%),
-    radial-gradient(760px 480px at 100% 0%, rgba(8, 145, 178, 0.08), transparent 55%),
-    #eef7f2;
-  color: #10241c;
+    radial-gradient(900px 560px at 8% -10%, rgba(8, 145, 178, 0.1), transparent 58%),
+    radial-gradient(760px 480px at 100% 0%, rgba(5, 150, 105, 0.08), transparent 55%),
+    #f4f9fc;
+  color: #0f172a;
 }
 [data-preyone-theme='light'] .auth-hero {
   background:
-    radial-gradient(720px 420px at 8% 0%, rgba(5, 150, 105, 0.1), transparent 64%),
-    radial-gradient(560px 420px at 100% 100%, rgba(8, 145, 178, 0.08), transparent 62%),
-    linear-gradient(155deg, #ffffff, #f2faf6);
-  border-color: #cfe5da;
-  box-shadow: 0 32px 80px rgba(16, 36, 28, 0.1);
+    radial-gradient(720px 420px at 8% 0%, rgba(8, 145, 178, 0.09), transparent 64%),
+    radial-gradient(560px 420px at 100% 100%, rgba(5, 150, 105, 0.07), transparent 62%),
+    linear-gradient(155deg, #ffffff, #f4fbfd);
+  border-color: #d3e3ec;
+  box-shadow: 0 32px 80px rgba(15, 23, 42, 0.1);
 }
-/* On the daylight hero a white-on-white plate needs a fine emerald hairline
-   and a soft green shadow instead of the dark hero's black drop shadow. */
+[data-preyone-theme='light'] .auth-hero::after {
+  background: radial-gradient(circle, rgba(8, 145, 178, 0.16), transparent 68%);
+}
+/* On the daylight hero a white-on-white plate needs a fine cool hairline
+   and a soft cyan-tinted shadow instead of the dark hero's drop shadow. */
 [data-preyone-theme='light'] .auth-logo {
-  background: linear-gradient(180deg, #ffffff, #f7fbf8);
-  border-color: rgba(5, 150, 105, 0.22);
+  background: linear-gradient(180deg, #ffffff, #f6fbfd);
+  border-color: rgba(8, 145, 178, 0.22);
   box-shadow:
-    0 8px 22px rgba(16, 36, 28, 0.11),
+    0 8px 22px rgba(15, 23, 42, 0.11),
     0 0 0 1px rgba(255, 255, 255, 0.92),
     inset 0 1px 0 rgba(255, 255, 255, 1);
 }
 [data-preyone-theme='light'] .auth-logo:hover {
   box-shadow:
-    0 12px 28px rgba(16, 36, 28, 0.16),
-    0 0 0 1px rgba(5, 150, 105, 0.28),
+    0 12px 28px rgba(15, 23, 42, 0.16),
+    0 0 0 1px rgba(8, 145, 178, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 1);
 }
 [data-preyone-theme='light'] .auth-hero h2,
 [data-preyone-theme='light'] .auth-points strong,
 [data-preyone-theme='light'] .auth-card h1 {
-  color: #10241c;
+  color: #0f172a;
 }
 [data-preyone-theme='light'] .auth-hero-division,
 [data-preyone-theme='light'] .auth-points span:not(.auth-point-dot),
 [data-preyone-theme='light'] .auth-card p,
 [data-preyone-theme='light'] .auth-legal,
 [data-preyone-theme='light'] .auth-foot-hint {
-  color: #536b60;
+  color: #52637a;
 }
 [data-preyone-theme='light'] .auth-card {
   background: #ffffff;
-  border-color: #cfe5da;
-  box-shadow: 0 32px 80px rgba(16, 36, 28, 0.12);
+  border-color: #d3e3ec;
+  box-shadow: 0 32px 80px rgba(15, 23, 42, 0.12);
 }
 [data-preyone-theme='light'] .auth-card .input {
   background: #ffffff;
-  border-color: #c9ded4;
-  color: #10241c;
+  border-color: #cbdde7;
+  color: #0f172a;
 }
 [data-preyone-theme='light'] .auth-card .input:focus {
-  border-color: #059669;
-  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12);
+  border-color: #0891b2;
+  box-shadow: 0 0 0 3px rgba(8, 145, 178, 0.14);
 }
 [data-preyone-theme='light'] .auth-card .btn.primary {
-  color: #ffffff;
+  color: #041016;
 }
 [data-preyone-theme='light'] .auth-card .btn.ghost {
-  background: #f3faf6;
-  border-color: #c9ded4;
-  color: #0f5c43;
+  background: #f1f7fa;
+  border-color: #cbdde7;
+  color: #1e3a4a;
 }
 [data-preyone-theme='light'] .auth-legal a {
-  color: #047857;
+  color: #0e7490;
 }
 [data-preyone-theme='light'] .input-affix-btn {
-  background: #eef7f2;
-  color: #536b60;
+  background: #eef6fa;
+  color: #52637a;
+}
+[data-preyone-theme='light'] .auth-theme-toggle {
+  background: #ffffff;
+  border-color: #cbdde7;
+  color: #0e7490;
+}
+[data-preyone-theme='light'] .auth-theme-toggle:hover {
+  border-color: #0891b2;
+  background: #eaf5fa;
 }
 
 /* Settings tabs and cards */

@@ -187,78 +187,95 @@
   color: #0f5c43;
 }
 
-/* PIN landing: white glass, emerald keys. */
+/* PIN landing: clean frost glass with cyan + emerald dashboard accents. */
 [data-preyone-theme='light'] .pin-login-screen {
   background:
-    radial-gradient(900px 520px at 12% -10%, rgba(5, 150, 105, 0.12), transparent 60%),
-    radial-gradient(800px 480px at 92% 0%, rgba(8, 145, 178, 0.08), transparent 55%),
-    linear-gradient(160deg, #f2faf6 0%, #eaf5ef 48%, #e3f2ea 100%);
+    radial-gradient(900px 520px at 12% -10%, rgba(8, 145, 178, 0.1), transparent 60%),
+    radial-gradient(800px 480px at 92% 0%, rgba(5, 150, 105, 0.08), transparent 55%),
+    linear-gradient(160deg, #f5fafc 0%, #eef6fa 48%, #e8f4f7 100%);
 }
 [data-preyone-theme='light'] .pin-login-glass {
   background:
-    radial-gradient(360px 180px at 100% 0%, rgba(8, 145, 178, 0.06), transparent 68%),
-    linear-gradient(160deg, #ffffff, #f4fbf7);
-  border-color: #cfe5da;
+    radial-gradient(360px 180px at 100% 0%, rgba(8, 145, 178, 0.07), transparent 68%),
+    linear-gradient(160deg, #ffffff, #f5fbfd);
+  border-color: #cfe1ea;
   box-shadow:
-    0 24px 60px rgba(16, 36, 28, 0.12),
+    0 24px 60px rgba(15, 23, 42, 0.12),
     inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+[data-preyone-theme='light'] .pin-theme-toggle {
+  background: #ffffff;
+  border-color: #cbdde7;
+  color: #0e7490;
+}
+[data-preyone-theme='light'] .pin-theme-toggle:hover {
+  background: #eaf5fa;
+  border-color: #0891b2;
 }
 [data-preyone-theme='light'] .pin-brand,
 [data-preyone-theme='light'] .pin-hint {
-  color: #10241c;
+  color: #0f172a;
 }
 [data-preyone-theme='light'] .pin-sub,
-[data-preyone-theme='light'] .pin-setup-copy {
-  color: #536b60;
+[data-preyone-theme='light'] .pin-setup-copy,
+[data-preyone-theme='light'] .pin-login-glass .hint,
+[data-preyone-theme='light'] .pin-login-screen .field-label {
+  color: #52637a;
 }
 [data-preyone-theme='light'] .pin-status {
-  background: #f3faf6;
-  border-color: #c9ded4;
-  color: #536b60;
+  background: #f5fafc;
+  border-color: #cfe1ea;
+  color: #52637a;
 }
 [data-preyone-theme='light'] .op-btn {
   background: #ffffff;
-  border-color: #cfe5da;
-  color: #10241c;
+  border-color: #cfe1ea;
+  color: #0f172a;
 }
 [data-preyone-theme='light'] .op-btn:hover {
-  border-color: #059669;
-  background: #f7fcf9;
+  border-color: #0891b2;
+  background: #f5fbfd;
 }
-[data-preyone-theme='light'] .op-role {
-  color: #6b8378;
-}
-[data-preyone-theme='light'] .op-selected {
-  color: #ffffff;
-}
-[data-preyone-theme='light'] .op-change {
-  color: rgba(255, 255, 255, 0.78);
-}
-[data-preyone-theme='light'] .pin-dot {
-  border-color: #9bb5a9;
+[data-preyone-theme='light'] .op-role { color: #64748b; }
+[data-preyone-theme='light'] .op-selected { color: #041016; }
+[data-preyone-theme='light'] .op-change { color: rgba(4, 16, 22, 0.72); }
+[data-preyone-theme='light'] .pin-dot { background: #ffffff; border-color: #9fb9c6; }
+[data-preyone-theme='light'] .pin-dot.filled {
+  background: #059669;
+  border-color: #34d399;
+  box-shadow: 0 0 12px rgba(5, 150, 105, 0.4);
 }
 [data-preyone-theme='light'] .pin-pad button {
   background: #ffffff;
-  border-color: #cfe5da;
-  color: #10241c;
+  border-color: #cfe1ea;
+  color: #0f172a;
 }
 [data-preyone-theme='light'] .pin-pad button:hover:not(:disabled) {
-  border-color: #059669;
-  background: #f7fcf9;
+  border-color: #0891b2;
+  background: #f5fbfd;
 }
-[data-preyone-theme='light'] .pin-pad button.pin-ok {
-  color: #ffffff;
-}
+[data-preyone-theme='light'] .pin-pad button.pin-ok { color: #041016; }
 [data-preyone-theme='light'] .pin-setup-input {
   background: #ffffff;
-  border-color: #c9ded4;
-  color: #10241c;
+  border-color: #cbdde7;
+  color: #0f172a;
 }
-[data-preyone-theme='light'] .pin-setup-btn {
-  color: #064e3b;
+[data-preyone-theme='light'] .pin-setup-btn,
+[data-preyone-theme='light'] .pin-login-screen .primary-btn {
+  background: linear-gradient(135deg, #00b8d4, #10b981) !important;
+  border-color: transparent !important;
+  color: #041016 !important;
+  box-shadow: 0 12px 26px rgba(8, 145, 178, 0.18) !important;
 }
-[data-preyone-theme='light'] .pin-change-tenant {
-  color: #047857;
+[data-preyone-theme='light'] .pin-login-screen .secondary-btn {
+  background: #f1f7fa;
+  border-color: #cbdde7;
+  color: #1e3a4a;
+}
+[data-preyone-theme='light'] .pin-change-tenant,
+[data-preyone-theme='light'] .pin-recover,
+[data-preyone-theme='light'] .pin-login-screen .link-btn {
+  color: #0e7490;
 }
 [data-preyone-theme='light'] .err-msg {
   background: #fef2f2;

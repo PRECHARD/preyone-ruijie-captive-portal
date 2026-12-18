@@ -74,7 +74,7 @@ function DesktopMenuItem({
   const external = link.external || isExternalHref(link.to)
   const fullLoad = external || link.to.startsWith('/starlink')
   const hasMenu = Boolean(link.menu?.length)
-  const triggerClass = `highlight-line whitespace-nowrap text-[10.5px] font-bold uppercase tracking-[0.12em] transition-colors hover:text-cyan-300 ${
+  const triggerClass = `highlight-line whitespace-nowrap text-[10.5px] font-bold uppercase tracking-[0.12em] transition-colors hover:text-fuchsia-300 ${
     fullLoad || open ? 'text-cyan-300' : 'text-slate-300'
   }`
 
@@ -102,7 +102,7 @@ function DesktopMenuItem({
 
   const panelWidth = link.menu?.length && link.key === 'nav.apps' ? 'w-[680px]' : 'w-72'
   const grouped = Boolean(link.menu?.some((group) => group.title))
-  const chevronClass = `flex h-5 w-4 items-center justify-center rounded transition-colors hover:text-cyan-300 ${
+  const chevronClass = `flex h-5 w-4 items-center justify-center rounded transition-colors hover:text-fuchsia-300 ${
     fullLoad || open ? 'text-cyan-300' : 'text-slate-400'
   }`
 
@@ -339,7 +339,7 @@ function MobileMenuItem({ link, onNavigate }: { link: NavLink; onNavigate: () =>
     <Link
       to={link.to}
       onClick={onNavigate}
-      className={`${itemClass} text-slate-200 hover:bg-cyan-400/10 hover:text-cyan-300`}
+      className={`${itemClass} text-slate-200 hover:bg-fuchsia-400/10 hover:text-fuchsia-300`}
     >
       {link.label}
     </Link>

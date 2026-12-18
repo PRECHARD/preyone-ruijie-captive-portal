@@ -74,7 +74,7 @@ function ProductCard({ product, index }: { product: SuiteProduct; index: number 
             <a
               href={product.download.href}
               download={product.download.filename}
-              className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-cyan-300 transition-colors hover:text-white"
+              className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-fuchsia-300 transition-colors hover:text-white"
             >
               <Download size={13} />
               Download app

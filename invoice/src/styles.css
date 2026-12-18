@@ -2881,64 +2881,90 @@ tbody tr:last-child td { border-bottom: none; }
   z-index: 5;
 }
 
-/* Emerald house skin for the sign-in surface, in both modes. */
+/* Dashboard genre for the sign-in / sign-up surface: carbon graphite with
+   electric cyan (#00f0ff) and emerald (#34d399) telemetry accents. */
 .auth-shell {
-  --pos-primary: #10b981;
-  --pos-primary-strong: #047857;
-  --pos-primary-soft: rgba(16, 185, 129, 0.2);
-  --pos-accent: #00f0ff;
-  --pos-accent-soft: rgba(0, 240, 255, 0.14);
-  --pos-glow: rgba(16, 185, 129, 0.4);
-  --pos-text: #eafff7;
-  --pos-text-muted: #9bbdaf;
+  --pos-primary: #00f0ff;
+  --pos-primary-strong: #34d399;
+  --pos-primary-soft: rgba(0, 240, 255, 0.16);
+  --pos-accent: #34d399;
+  --pos-accent-soft: rgba(52, 211, 153, 0.14);
+  --pos-glow: rgba(0, 240, 255, 0.28);
+  --pos-text: #e8eef8;
+  --pos-text-muted: #8a97ad;
+  --pos-surface: #101626;
+  --pos-surface-2: #151d30;
+  --pos-glass-edge: rgba(255, 255, 255, 0.1);
+  --pos-glass-edge-strong: rgba(255, 255, 255, 0.16);
+  --pos-hairline: linear-gradient(90deg, transparent, rgba(0, 240, 255, 0.28), transparent);
+  --pos-ring: 0 0 0 1px rgba(0, 240, 255, 0.55), 0 0 0 4px rgba(0, 240, 255, 0.14);
   background:
-    radial-gradient(900px 560px at 8% -10%, rgba(16, 185, 129, 0.24), transparent 58%),
-    radial-gradient(760px 480px at 100% 0%, rgba(0, 240, 255, 0.12), transparent 55%),
-    #06120d;
+    radial-gradient(900px 560px at 8% -10%, rgba(0, 240, 255, 0.12), transparent 58%),
+    radial-gradient(760px 480px at 100% 0%, rgba(52, 211, 153, 0.1), transparent 55%),
+    linear-gradient(180deg, #0d0f18 0%, #0a0f1d 58%, #090d19 100%);
   color: var(--pos-text);
 }
 .auth-hero {
-  border-color: rgba(16, 185, 129, 0.22);
+  border-color: rgba(0, 240, 255, 0.2);
   background:
-    radial-gradient(720px 420px at 8% 0%, rgba(16, 185, 129, 0.18), transparent 64%),
-    radial-gradient(560px 420px at 100% 100%, rgba(0, 240, 255, 0.1), transparent 62%),
-    linear-gradient(155deg, rgba(8, 32, 25, 0.94), rgba(4, 13, 20, 0.96));
+    radial-gradient(720px 420px at 8% 0%, rgba(0, 240, 255, 0.14), transparent 64%),
+    radial-gradient(560px 420px at 100% 100%, rgba(52, 211, 153, 0.12), transparent 62%),
+    linear-gradient(155deg, rgba(15, 23, 42, 0.92), rgba(7, 11, 20, 0.96));
   box-shadow:
-    0 40px 100px rgba(0, 0, 0, 0.46),
+    0 40px 100px rgba(0, 0, 0, 0.48),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
-.auth-hero::after { background: radial-gradient(circle, rgba(16, 185, 129, 0.35), transparent 68%); }
+.auth-hero::after { background: radial-gradient(circle, rgba(0, 240, 255, 0.32), transparent 68%); }
 .auth-card {
-  background: linear-gradient(160deg, rgba(8, 30, 24, 0.96), rgba(4, 13, 20, 0.96));
-  border: 1px solid rgba(16, 185, 129, 0.24);
+  background: linear-gradient(160deg, rgba(13, 20, 34, 0.96), rgba(8, 12, 22, 0.97));
+  border: 1px solid rgba(0, 240, 255, 0.2);
   box-shadow:
     0 40px 100px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(16, 185, 129, 0.08),
-    0 0 44px rgba(16, 185, 129, 0.08),
+    0 0 0 1px rgba(0, 240, 255, 0.06),
+    0 0 44px rgba(0, 240, 255, 0.08),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
-.auth-card h1, .auth-hero h2 { color: #f2fff9; }
-.auth-kicker, .auth-eyebrow { color: #6ee7b7; }
-.auth-legal a, .auth-foot-hint { color: #93b8aa; }
+.auth-card h1, .auth-hero h2 { color: #f7fcff; }
+.auth-kicker, .auth-eyebrow { color: #67e8f9; }
+.auth-legal a, .auth-foot-hint { color: #9fb2c8; }
 .auth-card .input {
-  background: rgba(4, 16, 12, 0.86);
-  border-color: rgba(16, 185, 129, 0.28);
-  color: #eafff7;
+  background: rgba(10, 15, 29, 0.92);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #e8eef8;
 }
 .auth-card .input:focus {
-  border-color: #34d399;
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
+  border-color: #00f0ff;
+  box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.14);
 }
 .auth-card .btn.primary {
-  background: linear-gradient(120deg, #047857, #10b981 58%, #34d399);
-  color: #04120d;
-  box-shadow: 0 12px 28px rgba(16, 185, 129, 0.24);
+  background: linear-gradient(135deg, #00f0ff, #34d399);
+  color: #041016;
+  box-shadow:
+    0 12px 28px rgba(0, 240, 255, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+.auth-card .btn.primary:hover {
+  box-shadow:
+    0 16px 36px rgba(0, 240, 255, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 0 0 1px rgba(0, 240, 255, 0.4);
 }
 .auth-card .btn.ghost {
-  border-color: rgba(16, 185, 129, 0.28);
-  color: #c7f9e8;
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.045);
+  color: #dbe7f5;
 }
 .auth-state-chip { color: #fbbf24; }
+.auth-theme-toggle {
+  border-color: rgba(0, 240, 255, 0.24);
+  background: rgba(10, 15, 29, 0.72);
+  color: #67e8f9;
+}
+.auth-theme-toggle:hover {
+  color: #a5f3fc;
+  border-color: rgba(0, 240, 255, 0.55);
+  background: rgba(0, 240, 255, 0.1);
+}
 
 .auth-link {
   align-self: flex-start;
