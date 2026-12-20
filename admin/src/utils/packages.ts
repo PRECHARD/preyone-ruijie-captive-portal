@@ -9,10 +9,22 @@ import type { AuthUser } from '../context/AuthContext';
  */
 export const CEO_EXCLUSIVE_TIERS = ['prePromo_Monthly'];
 
+/**
+ * Packages that should be visually marked as "Admin only" in the admin portal.
+ * Includes CEO-exclusive tiers plus high-tier plans reserved for admin handling.
+ */
+export const ADMIN_ONLY_TIERS = ['prePromo_Monthly', 'PreUltra', 'PreExecutive'];
+
 export function isCeoExclusiveTier(tierName?: string | null): boolean {
   if (!tierName) return false;
   const needle = tierName.trim().toLowerCase();
   return CEO_EXCLUSIVE_TIERS.some((tier) => tier.toLowerCase() === needle);
+}
+
+export function isAdminOnlyTier(tierName?: string | null): boolean {
+  if (!tierName) return false;
+  const needle = tierName.trim().toLowerCase();
+  return ADMIN_ONLY_TIERS.some((tier) => tier.toLowerCase() === needle);
 }
 
 /** True only for the logged-in CEO account. */

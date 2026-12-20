@@ -7,7 +7,7 @@ import { formatVoucherExpiry, parseVoucherDate } from '../utils/voucherExpiry';
 import { shareVoucherJpeg } from '../utils/voucherShare';
 import jsPDF from 'jspdf';
 import { playVoucherSound, playAlertSound } from '../utils/sound';
-import { isCeoExclusiveTier, packagesForMinting } from '../utils/packages';
+import { isAdminOnlyTier, packagesForMinting } from '../utils/packages';
 import PendingApprovals from '../components/PendingApprovals';
 import Modal from '../components/Modal';
 import './Vouchers.css';
@@ -191,7 +191,7 @@ export default function Vouchers() {
   // picker for Staff/Manager. POST /vouchers still answers 403 if bypassed.
   const mintPackages = packagesForMinting(packages, user);
   const adminOnlyTiers = new Set(packages.filter(p => p.ceo_exclusive).map(p => p.tier_name));
-  const isAdminOnlyPackageTier = (tierName?: string | null) => isCeoExclusiveTier(tierName) || (!!tierName && adminOnlyTiers.has(tierName));
+  const isAdminOnlyPackageTier = (tierName?: string | null) => isAdminOnlyTier(tierName) || (!!tierName && adminOnlyTiers.has(tierName));
   const [selectedPkg, setSelectedPkg] = useState<Package | null>(null);
   const [vCode, setVCode] = useState('');
   const [vPrice, setVPrice] = useState('');
