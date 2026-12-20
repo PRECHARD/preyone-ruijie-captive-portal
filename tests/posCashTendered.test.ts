@@ -234,4 +234,37 @@ describe('single-row USD quick amounts', () => {
     expect(modal).toContain('cashTendered: tendered, change');
     expect(drawer).toContain('cashTendered: cashTenderedNow, change: cashDueChange');
   });
+
+  it('keeps the POS Record payment dialog on the invoice modal-card up-card shell', () => {
+    const modal = fs.readFileSync('pos/src/components/PaymentModal.tsx', 'utf8');
+    const posCss = fs.readFileSync('pos/src/upgradeCheckout.css', 'utf8');
+    const lightCss = fs.readFileSync('pos/src/light.css', 'utf8');
+    const upgrade = fs.readFileSync('pos/src/components/UpgradeModal.tsx', 'utf8');
+    const main = fs.readFileSync('pos/src/main.tsx', 'utf8');
+
+    for (const marker of [
+      'cardClassName="up-card up-pay"',
+      'backdropClassName="up-backdrop"',
+      'className="up-head"',
+      'className="up-eyebrow"',
+      'className="up-rails"',
+      'className="up-summary"',
+      'className="pay-submit"',
+      'className="up-secure"',
+      "dismissible={phase === 'form'}",
+    ]) {
+      expect(modal).toContain(marker);
+    }
+
+    // Carbon shell stays dark in daylight mode; ordinary POS modals stay white.
+    expect(posCss).toContain('[data-preyone-theme] .modal-card.up-card');
+    expect(posCss).toContain('background: linear-gradient(160deg, #0D0F18, #101626) !important;');
+    expect(lightCss).toContain("[data-preyone-theme='light'] .modal-card:not(.up-card):not(.checkout-glass)");
+    // The checkout stylesheet loads last from main.tsx (not via a component
+    // import that could be emitted before light.css).
+    expect(upgrade).not.toContain("import '../upgradeCheckout.css'");
+    expect(main.lastIndexOf("import './upgradeCheckout.css'")).toBeGreaterThan(
+      main.indexOf("import './light.css'")
+    );
+  });
 });

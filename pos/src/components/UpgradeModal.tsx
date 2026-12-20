@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { mergePlanTiers } from '../plans';
-import '../upgradeCheckout.css';
 
 interface SubscriptionPlans {
   tenantId: string;

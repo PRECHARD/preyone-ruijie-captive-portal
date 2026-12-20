@@ -328,7 +328,8 @@
 }
 
 /* â”€â”€ Sign-in + checkout parity in daylight mode â”€â”€ */
-[data-preyone-theme='light'] .up-card,\n[data-preyone-theme='light'] .checkout-glass {
+[data-preyone-theme='light'] .up-card,
+[data-preyone-theme='light'] .checkout-glass {
   background:
     radial-gradient(680px 340px at 8% -10%, rgba(5, 150, 105, 0.14), transparent 66%),
     linear-gradient(160deg, rgba(255, 255, 255, 0.88), rgba(238, 249, 243, 0.76));
@@ -398,7 +399,7 @@
 [data-preyone-theme='light'] .acct-card,
 [data-preyone-theme='light'] .fin-panel,
 [data-preyone-theme='light'] .card,
-[data-preyone-theme='light'] .modal-card,
+[data-preyone-theme='light'] .modal-card:not(.up-card):not(.checkout-glass),
 [data-preyone-theme='light'] .acct-kpi-card {
   background: #ffffff !important;
   border: 1px solid #cbd5e1 !important;

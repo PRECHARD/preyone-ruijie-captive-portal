@@ -195,6 +195,28 @@
   backdrop-filter: blur(8px) !important;
   -webkit-backdrop-filter: blur(8px) !important;
 }
+/* The shared carbon checkout shell wins over POS's light/dark .modal-card
+   rules (which are !important with a [data-preyone-theme] prefix) and keeps
+   "Record payment"/"Upgrade"/"Take payment" on the invoice modal-card up-card
+   look in both themes. */
+[data-preyone-theme] .modal-card.up-card,
+[data-preyone-theme] .modal-card.checkout-glass,
+[data-preyone-theme] .sheet.pay-sheet.checkout-glass {
+  position: relative !important;
+  z-index: 1 !important;
+  isolation: isolate !important;
+  width: min(720px, calc(100vw - 28px)) !important;
+  max-height: 92vh !important;
+  overflow-y: auto !important;
+  background: linear-gradient(160deg, #0D0F18, #101626) !important;
+  border: 1px solid rgba(0, 240, 255, 0.22) !important;
+  border-radius: 18px !important;
+  color: #e8eef8 !important;
+  padding: 24px !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+}
 .modal-card,
 .up-card,
 .checkout-glass {
@@ -205,17 +227,27 @@
   border: 1px solid rgba(0, 240, 255, 0.22) !important;
   color: #e8eef8 !important;
   padding: 24px !important;
+  font-family: 'Poppins', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
 }
-.modal-card .modal-title,
-.up-card .modal-title { color: #f2fff9 !important; }
-.modal-card .sheet-sub,
+/* Only the carbon checkout cards force the pale ink; ordinary POS modals
+   stay dark-on-white in daylight mode. */
+.up-card .modal-title { color: #f2fff9 !important; font-size: 1.1rem; margin: 0 0 0.9rem; }
+.up-pay .modal-title { margin-bottom: 0; }
 .up-card .up-eyebrow { color: #94a3b8 !important; }
+.up-close .icon { width: 18px; height: 18px; }
+.up-sub { margin: 5px 0 0; font-size: 12.5px; color: #94a3b8; }
+.up-rail-fields { margin-top: 12px; }
+.up-rail-fields + .pay-rail-hint { margin-top: 10px; }
 /* Rail cards: solid dark surface, emerald selected state, transparent logos. */
 .up-rail {
   background: #101626 !important;
   border: 1px solid rgba(148, 163, 184, 0.22) !important;
   color: #e8eef8 !important;
+}
+.up-rail:hover {
+  border-color: rgba(52, 211, 153, 0.6) !important;
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.2) !important;
 }
 .up-rail.selected {
   border-color: rgba(52, 211, 153, 0.6) !important;
@@ -231,23 +263,37 @@
 }
 .up-rail small { color: #94a3b8 !important; }
 .up-rail strong { color: #e8eef8 !important; }
-/* Form controls: high contrast on the dark surface. */
-.modal-card .input,
+/* Fields/labels mirror the invoice form group. */
+.up-fields .field > span {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #94a3b8 !important;
+}
+.up-pay-fields { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+/* Form controls: high contrast on the dark surface, compact invoice sizing. */
 .up-card .input {
+  width: 100%;
+  min-height: 0;
+  height: auto;
+  padding: 9px 12px;
+  border-radius: 11px;
+  font-size: 12.8px;
+  line-height: normal;
   background: #0a0f1d !important;
   border-color: rgba(148, 163, 184, 0.28) !important;
   color: #f1f5f9 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
-.modal-card .input:focus,
-.up-card .input:focus {
+.up-card .input::placeholder { color: #64748b; }
+.modal-card.up-card .input:focus {
   border-color: #00F0FF !important;
   box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.12) !important;
 }
-.modal-card .field span,
-.up-card .field span {
-  color: #94a3b8 !important;
-}
-/* Primary submit button stays high-contrast emerald. */
+.up-card .field span { color: #94a3b8 !important; }
+/* Primary submit: full-width flat emerald bar (invoice .pay-submit). */
 .pay-submit,
 .btn.primary,
 .primary-btn {
@@ -256,6 +302,16 @@
   border: 0 !important;
   box-shadow: 0 12px 28px rgba(16, 185, 129, 0.28) !important;
 }
+.up-card .pay-submit {
+  display: inline-block;
+  width: 100%;
+  margin-top: 18px;
+  padding: 12px 16px;
+  border-radius: 0;
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: normal;
+}
 /* Close button */
 .up-close,
 .icon-btn {
@@ -263,8 +319,43 @@
   border: 1px solid rgba(148, 163, 184, 0.28) !important;
   color: #cbd5e1 !important;
 }
-
-/* Currency / rail method tabs stay legible on the dark shell. */
+.up-card .up-close:hover,
+.up-card .method-tabs button:hover,
+.up-card .quick-amts button:hover,
+.up-card .link-btn:hover {
+  border-color: rgba(52, 211, 153, 0.5) !important;
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.2) !important;
+}
+.up-card .link-btn {
+  margin-top: 8px;
+  color: #34d399 !important;
+  border: 0 !important;
+  background: none !important;
+}
+.up-card .pay-rail-hint { color: #94a3b8 !important; }
+/* Daylight theme: the carbon shell stays dark, so the summary/label ink keeps
+   the invoice's muted green-grey (the till's body token override would other-
+   wise leave them slate-on-mint). */
+[data-preyone-theme='light'] .up-card .up-summary span,
+[data-preyone-theme='light'] .up-card .up-currency > span { color: #536b60; }
+/* Currency / rail pill tabs stay legible on the dark shell and compact
+   (the till's tile-sized .method-tabs grid must not stretch them). */
+.up-currency .method-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+.up-currency .method-tabs button {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 5.6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+}
 .method-tabs button {
   background: rgba(15, 23, 42, 0.7) !important;
   color: #e8eef8 !important;
@@ -274,5 +365,59 @@
   background: linear-gradient(120deg, #047857, #10b981 58%, #34d399) !important;
   color: #04120d !important;
   border-color: #34d399 !important;
+}
+/* Cash quick amounts keep the invoice's compact emerald chips on one row. */
+.up-card .quick-amts button {
+  min-height: 32px;
+  padding: 7px 4px;
+  border-radius: 8px;
+  border: 1px solid rgba(16, 185, 129, 0.32) !important;
+  background: rgba(6, 78, 59, 0.22) !important;
+  color: #e8eef8 !important;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* Waiting stage + radar (invoice UpgradeModal awaiting state). */
+.up-card .up-stage .pay-chip { margin-left: 0; }
+.up-card .up-stage p { color: #94a3b8; }
+.up-card .up-ref span { color: #94a3b8; }
+.pay-radar { position: relative; width: 78px; height: 78px; display: grid; place-items: center; margin-bottom: 6px; }
+.pay-radar i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--pos-primary, #10b981);
+  opacity: 0;
+  animation: radar 2.1s ease-out infinite;
+}
+.pay-radar i:nth-child(2) { animation-delay: 0.7s; }
+.pay-radar i:nth-child(3) { animation-delay: 1.4s; }
+.pay-radar::after {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--pos-primary, #10b981);
+  box-shadow: 0 0 20px var(--pos-glow, rgba(16, 185, 129, 0.25));
+}
+@keyframes radar { 0% { transform: scale(0.35); opacity: 0.8; } 100% { transform: scale(1); opacity: 0; } }
+.up-card .up-actions .secondary-btn,
+.up-card .up-actions .ghost-btn {
+  width: auto;
+  min-height: 40px;
+  margin-top: 0;
+  padding: 0.55rem 0.9rem;
+  flex: 0 1 auto;
+}
+.up-secure .icon { width: 14px; height: 14px; vertical-align: -2px; }
+
+@media (max-width: 720px) {
+  .up-pay-fields { grid-template-columns: 1fr; }
+  /* Four till methods (Cash/Card/Bank/Other) need their own row on a phone
+     so the label never squeezes the pills into a ragged wrap. */
+  .up-currency { flex-wrap: wrap; row-gap: 6px; }
+  .up-currency .method-tabs { flex: 1 1 100%; }
 }
 
