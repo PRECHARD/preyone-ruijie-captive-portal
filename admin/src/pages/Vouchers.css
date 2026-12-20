@@ -113,6 +113,31 @@
 
 .pkg-check svg { width: 10px; height: 10px; fill: #fff; }
 
+.pkg-admin-only {
+  display: inline-block;
+  align-self: flex-start;
+  margin: 0 0 0.35rem;
+  padding: 0.18rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.52rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffcc80;
+  background: rgba(255, 183, 77, 0.14);
+  border: 1px solid rgba(255, 183, 77, 0.45);
+}
+
+.package-card--admin-only:not(.package-card--selected) {
+  border-color: rgba(255, 183, 77, 0.35);
+  background: rgba(255, 183, 77, 0.04);
+}
+
+.package-card--admin-only:not(.package-card--selected)::before {
+  opacity: 1;
+  background: linear-gradient(90deg, #ffb74d, #ff8a65);
+}
+
 .pkg-display { font-size: 0.6rem; color: var(--text-muted); font-weight: 600; letter-spacing: 0.04em; margin-bottom: 0.15rem; }
 
 .pkg-tier {

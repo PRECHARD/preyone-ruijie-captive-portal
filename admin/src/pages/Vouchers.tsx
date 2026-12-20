@@ -1588,10 +1588,11 @@ const codes = a.voucher_data?.codes;
             {mintPackages.map(pkg => (
               <div
                 key={pkg.tier_name}
-                className={'package-card' + (selectedPkg?.tier_name === pkg.tier_name ? ' package-card--selected' : '')}
+                className={'package-card' + (selectedPkg?.tier_name === pkg.tier_name ? ' package-card--selected' : '') + (isAdminOnlyPackageTier(pkg.tier_name) ? ' package-card--admin-only' : '')}
                 onClick={() => selectPackage(pkg.tier_name)}
               >
                 <div className="pkg-check"><svg viewBox="0 0 12 12"><path d="M2 6l3 3 5-5" stroke="#fff" strokeWidth="2" fill="none" /></svg></div>
+                {isAdminOnlyPackageTier(pkg.tier_name) && <div className="pkg-admin-only">Admin only</div>}
                 <div className="pkg-display">{pkg.display_name}</div>
                 <div className="pkg-tier">{pkg.tier_name}</div>
                 <div className="pkg-price-row">
@@ -1610,6 +1611,7 @@ const codes = a.voucher_data?.codes;
           <div className={'voucher-code-bar' + (selectedPkg && !createDisabled ? ' voucher-code-bar--ready' : '')}>
             <div className="vcb-selected">
               <span className="vcb-pkg-badge">{selectedPkg?.tier_name || '—'}</span>
+              {selectedPkg && isAdminOnlyPackageTier(selectedPkg.tier_name) && <span className="badge badge--admin-only" style={{ marginLeft: 8 }}>Admin only</span>}
             </div>
             {/* Voucher code is minted/generated automatically; no manual code entry. */}
             <div className="vcb-meta vcb-meta--price">
@@ -1739,7 +1741,7 @@ const codes = a.voucher_data?.codes;
               <select value={bulkTier} onChange={e => { const t = e.target.value; setBulkTier(t); const pkg = packages.find(p => p.tier_name === t); if (pkg) setBulkPrice(pkg.price_amount); }} className="form-select">
                 <option value="">Select package...</option>
                 {mintPackages.map(p => (
-                  <option key={p.tier_name} value={p.tier_name}>{p.display_name} ({p.tier_name}) - ${parseFloat(p.price_amount).toFixed(2)}</option>
+                  <option key={p.tier_name} value={p.tier_name}>{p.display_name} ({p.tier_name}) - ${parseFloat(p.price_amount).toFixed(2)}{isAdminOnlyPackageTier(p.tier_name) ? ' [Admin only]' : ''}</option>
                 ))}
               </select>
             </div>
