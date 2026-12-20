@@ -1952,6 +1952,22 @@
   white-space: nowrap;
 }
 
+.badge--admin-only {
+  background: rgba(255, 183, 77, 0.14);
+  border: 1px solid rgba(255, 183, 77, 0.45);
+  color: #ffcc80;
+  white-space: nowrap;
+  box-shadow: 0 0 10px rgba(255, 183, 77, 0.12);
+}
+
+.voucher-row--admin-only td:first-child {
+  box-shadow: inset 3px 0 0 #ffb74d;
+}
+
+.voucher-row--admin-only {
+  background: rgba(255, 183, 77, 0.035);
+}
+
 .badge--live {
   display: inline-flex;
   align-items: center;

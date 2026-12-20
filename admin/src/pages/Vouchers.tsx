@@ -7,7 +7,7 @@ import { formatVoucherExpiry, parseVoucherDate } from '../utils/voucherExpiry';
 import { shareVoucherJpeg } from '../utils/voucherShare';
 import jsPDF from 'jspdf';
 import { playVoucherSound, playAlertSound } from '../utils/sound';
-import { packagesForMinting } from '../utils/packages';
+import { isCeoExclusiveTier, packagesForMinting } from '../utils/packages';
 import PendingApprovals from '../components/PendingApprovals';
 import Modal from '../components/Modal';
 import './Vouchers.css';
@@ -190,6 +190,8 @@ export default function Vouchers() {
   // Promo tiers (prePromo_Monthly) are CEO-only: hide them from every mint
   // picker for Staff/Manager. POST /vouchers still answers 403 if bypassed.
   const mintPackages = packagesForMinting(packages, user);
+  const adminOnlyTiers = new Set(packages.filter(p => p.ceo_exclusive).map(p => p.tier_name));
+  const isAdminOnlyPackageTier = (tierName?: string | null) => isCeoExclusiveTier(tierName) || (!!tierName && adminOnlyTiers.has(tierName));
   const [selectedPkg, setSelectedPkg] = useState<Package | null>(null);
   const [vCode, setVCode] = useState('');
   const [vPrice, setVPrice] = useState('');
@@ -2086,13 +2088,19 @@ const codes = a.voucher_data?.codes;
                 const uses = v.used_count || 0;
                 const maxUses = Math.max(1, v.max_uses || 1);
                 const usedPct = Math.min(100, Math.round((uses / maxUses) * 100));
+                const adminOnly = isAdminOnlyPackageTier(v.package_tier);
                 return (
-                <tr key={v.id}>
+                <tr key={v.id} className={adminOnly ? 'voucher-row--admin-only' : undefined}>
                   <td><input type="checkbox" className="voucher-check" aria-label={`Select voucher ${lc(v.code)}`} checked={selectedIds.has(v.id)} onChange={() => toggleSelectOne(v.id)} /></td>
                   <td><span className="code-cell" onClick={() => copyCode(lc(v.code))} title="Click to copy">{lc(v.code)}</span></td>
                   <td>
                     <span className="cell-badges">
                       <span className={`badge badge--${statusTone(v.deleted_at ? 'Archived' : v.status)}`}>{v.deleted_at ? 'Archived' : (v.status || 'Unknown')}</span>
+                      {isAdminOnlyPackageTier(v.package_tier) && (
+                        <span className="badge badge--admin-only" title="This voucher package is only available for admin/CEO issue">
+                          Admin only
+                        </span>
+                      )}
                       {bound && (
                         <span className="badge badge--live" title="Bound to at least one device right now">
                           <span className="live-dot" />In use
@@ -2345,6 +2353,9 @@ const codes = a.voucher_data?.codes;
                 </div>
                 <div className="vd-head__meta">
                   <span className={`badge badge--${statusTone(v.deleted_at ? 'Archived' : v.status)}`}>{v.deleted_at ? 'Archived' : (v.status || 'Unknown')}</span>
+                  {isAdminOnlyPackageTier(v.package_tier) && (
+                    <span className="badge badge--admin-only" title="This voucher package is only available for admin/CEO issue">Admin only</span>
+                  )}
                   {activeDevices > 0 && (
                     <span className="badge badge--live"><span className="live-dot" />In use</span>
                   )}
