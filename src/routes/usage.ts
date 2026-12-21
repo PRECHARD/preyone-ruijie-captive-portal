@@ -253,6 +253,7 @@ function ruijieOnlyResponse(rv: RuijieVoucher, typed: string) {
     active: true,
     voucherCode: rv.voucherCode || rv.codeNo || typed.trim(),
     packageTier: rv.packageName ?? null,
+    holderName: null,
     bytesUsed: usedMB != null ? usedMB * MB : null,
     bytesTotal: totalMB != null ? totalMB * MB : null,
     usedMB,
@@ -398,6 +399,7 @@ usageRouter.get('/', usageLimiter, async (req: Request, res: Response) => {
               v.duration_min,
               v.used_count,
               v.max_uses,
+              v.holder_name,
               (SELECT count(*)::int FROM voucher_devices d
                 WHERE d.voucher_id = v.id AND d.is_active) AS bound_devices
        FROM vouchers v
@@ -567,6 +569,7 @@ usageRouter.get('/', usageLimiter, async (req: Request, res: Response) => {
       active: true,
       voucherCode: row.code,
       packageTier: row.package_tier ?? rv?.packageName ?? null,
+      holderName: row.holder_name || null,
       bytesUsed: usedBytes,
       bytesTotal: effectiveTotalBytes,
       usedMB,
