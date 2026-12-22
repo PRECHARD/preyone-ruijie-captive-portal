@@ -523,6 +523,10 @@ export interface PesepayGatewayResponse {
   status?: string;
   statusDescription?: string;
   instructions?: string;
+  /** InnBucks-style authorization code, when the provider returns one. */
+  authorizationCode?: string;
+  /** True when the provider expects the customer to enter a PIN on their own handset prompt. */
+  requiresPin?: boolean;
   error?: string;
   /** Server-side diagnostic. Logged, never returned to the customer. */
   detail?: string;
@@ -620,6 +624,14 @@ export async function initiatePesepayPayment(
       status: result.transactionStatus || result.status,
       statusDescription: result.transactionStatusDescription,
       instructions: result.instructions,
+      // Some rails (InnBucks) hand back a short authorization code the customer
+      // types into their banking app; phone-prompt rails (O'mari) may flag that
+      // a PIN prompt was sent to the handset. Both are pure display metadata:
+      // the PIN itself is entered on the customer's own device, never here.
+      authorizationCode:
+        result.authorizationCode || result.authorization_code || result.authCode || undefined,
+      requiresPin:
+        result.requiresPin === true || result.requires_pin === true ? true : undefined,
     };
   } catch (error: unknown) {
     console.error('Pesepay gateway initiation error:', error);

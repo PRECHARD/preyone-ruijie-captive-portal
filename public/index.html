@@ -33,7 +33,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Montserrat:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Satisfy&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="/css/portal.css?v=52" />
+  <link rel="stylesheet" href="/css/portal.css?v=54" />
   <!-- Header logo is the largest paint on the portal. Preload the variant a
        phone will actually pick so discovery does not wait on the parser. -->
   <link
@@ -195,8 +195,11 @@
               </div>
               <div class="field">
                 <label for="phone">Mobile Phone Number</label>
-                <input id="phone" name="phone" type="tel" placeholder="e.g. 0771 234 567"
-                  autocomplete="tel" required />
+                <div class="phone-field">
+                  <span class="phone-field__prefix" aria-hidden="true">+263</span>
+                  <input id="phone" name="phone" type="tel" placeholder="77 123 4567"
+                    autocomplete="tel-national" inputmode="tel" required />
+                </div>
                 <span class="field-error" id="err-phone"></span>
               </div>
               <div class="field">
@@ -718,7 +721,7 @@
     }
   })();
   </script>
-  <script src="/js/portal.js?v=34"></script>
+  <script src="/js/portal.js?v=36"></script>
   <script>
   // ── Captive-portal alert injection ──────────────────────────────────────
   // The gateway bounces a blocked customer straight back to this page, so it

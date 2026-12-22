@@ -3649,6 +3649,80 @@ a.footer-card:hover {
   color: rgba(255, 255, 255, 0.3);
 }
 
+/* +263 prefixed phone field — shared by the payment modal and signup form.
+   The country code is a fixed chip the customer can never delete; they type
+   only the national number, shown letter-spaced like the placeholder. */
+.phone-field {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
+}
+
+.phone-field:hover {
+  border-color: rgba(106, 13, 173, 0.4);
+}
+
+.phone-field:focus-within {
+  outline: none;
+  border-color: var(--pink);
+  background: rgba(255, 0, 255, 0.04);
+  box-shadow: 0 0 0 2px rgba(255, 0, 255, 0.12), 0 0 20px rgba(255, 0, 255, 0.08);
+}
+
+.phone-field:has(input.invalid) {
+  border-color: #ff4444 !important;
+  box-shadow: 0 0 0 2px rgba(255, 68, 68, 0.15);
+}
+
+.phone-field__prefix {
+  flex: 0 0 auto;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  font-size: 0.98rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: #00ccff;
+  padding-right: 0.65rem;
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+  user-select: none;
+}
+
+.phone-field input[type="tel"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none;
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+
+.phone-field input[type="tel"]::placeholder {
+  color: rgba(255, 255, 255, 0.32);
+  letter-spacing: 0.22em;
+  font-weight: 500;
+}
+
+.phone-field input[type="tel"]:hover,
+.phone-field input[type="tel"]:focus {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
 #confirm-payment-btn, .payment-btn {
   width: 100%;
   padding: 0.9rem;
@@ -4374,6 +4448,114 @@ body.modal-open {
   font-size: 0.8rem;
   line-height: 1.5;
   color: rgba(255, 255, 255, 0.55);
+}
+.pay-success-meta {
+  margin: 0 0 1rem;
+  text-align: left;
+}
+.pay-success-meta p {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin: 0.35rem 0;
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+.pay-success-meta p strong {
+  color: #fff;
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.pay-success-actions {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+.pay-success-connect {
+  flex: 1;
+  max-width: none;
+}
+
+/* "Didn't get the prompt?" recovery — shown after a short wait, or when the
+   poll window runs out without a terminal answer. Deliberately calm cyan,
+   not an error: on weak mobile signal this is guidance, not failure. */
+.pay-wait-help {
+  margin: 0 0 1rem;
+  background: rgba(0, 212, 255, 0.055);
+  border: 1px solid rgba(0, 212, 255, 0.24);
+  border-radius: 14px;
+  padding: 0.95rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 22px rgba(0, 212, 255, 0.08);
+}
+.pay-wait-help__title {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #67e8f9;
+}
+.pay-wait-help__body {
+  margin: 0 0 0.8rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.68);
+}
+.pay-wait-help__actions {
+  display: flex;
+  gap: 0.6rem;
+}
+.pay-wait-help__wa {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+/* Accidental-dismiss guard for a live payment. Amber, like the
+   paid-but-pending support state: a warning, not an error. */
+.pay-leave {
+  margin: 0 0 1rem;
+  background: rgba(251, 191, 36, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  border-radius: 14px;
+  padding: 0.95rem;
+  box-shadow: 0 0 24px rgba(251, 191, 36, 0.1), inset 0 0 22px rgba(251, 191, 36, 0.04);
+}
+.pay-leave__title {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #fbbf24;
+}
+.pay-leave__body {
+  margin: 0 0 0.8rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.68);
+}
+.pay-leave__actions {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.pay-auth__open {
+  display: inline-block;
+  margin-top: 0.7rem;
+  padding: 0.55rem 0.95rem;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 212, 255, 0.5);
+  background: rgba(0, 212, 255, 0.12);
+  color: #67e8f9;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-decoration: none;
+  transition: background 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+.pay-auth__open:hover {
+  background: rgba(0, 212, 255, 0.22);
+  box-shadow: 0 0 18px rgba(0, 212, 255, 0.28);
 }
 
 /* Modal responsive */

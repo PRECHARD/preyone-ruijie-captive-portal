@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { randomBytes, timingSafeEqual } from 'crypto';
+import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import rateLimit from 'express-rate-limit';
 import { v4 as uuidv4 } from 'uuid';
 import jwt from 'jsonwebtoken';
@@ -37,6 +37,7 @@ import { sendPaymentFailedEmail, sendSubscriptionPaymentReceiptEmail } from '../
 import { dispatchStarlinkPaymentReceipt } from '../services/starlinkPaymentNotices';
 import { queueBulkSaleNoticeInTransaction, queueSaleNoticeInTransaction } from '../services/ceoNoticeService';
 import { findRuijieVoucherByCode, syncRuijieVoucher } from '../services/ruijieVoucherAdmin';
+import { toRuijieHolderFields } from '../services/voucherHolder';
 import { computeBatchDigest, loadShelfDays, prepareVoucherSecurity } from '../services/voucherSecurity';
 import { reconcileStarlinkIntentsOnce } from '../services/starlinkPaymentReconcile';
 import { buildSubscriptionInvoicePdf } from '../services/subscriptionInvoicePdf';
@@ -212,12 +213,8 @@ async function getOrCreateUserByPhone(phone: string, fullName?: string): Promise
 }
 
 function uniqueVoucherCode(): string {
-  // Base32-ish (no 0,1,O,I) so codes are easy to read out loud
-  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
-  const bytes = randomBytes(8);
-  let code = 'CT-';
-  for (const b of bytes) code += alphabet[b % alphabet.length];
-  return code;
+  // 6-digit numeric PIN (string-preserving leading zeros).
+  return String(randomInt(0, 1_000_000)).padStart(6, '0');
 }
 
 interface LegacyMintContext {
@@ -471,10 +468,24 @@ async function completePayment(paymentId: string): Promise<string> {
         code = pooled.code_no;
         usedPool = true;
         console.log(`[payments] claimed pooled voucher ${code} for ${paymentId} (${pay.tier_name})`);
+        // Best-effort: stamp holder details onto the pre-minted Ruijie voucher so
+        // cloud records match the paying customer (mint happened at pool-refill time).
+        try {
+          const holder = toRuijieHolderFields({ holderName: pay.customer_name, holderPhone: pay.phone_number });
+          if (holder.firstName || holder.lastName || holder.phone) {
+            const remote = await findRuijieVoucherByCode(code);
+            if (remote) await syncRuijieVoucher(remote, holder);
+          }
+        } catch (err) {
+          console.warn(`[payments] pooled voucher holder sync failed for ${code}: ${err instanceof Error ? err.message : String(err)}`);
+        }
       } else {
         console.warn(`[payments] voucher pool empty for ${pay.tier_name}; minting for ${paymentId}`);
         try {
-          const minted = await mintRuijieVoucherForTier(pay.tier_name, `Payment ${paymentId}`);
+          const minted = await mintRuijieVoucherForTier(pay.tier_name, `Payment ${paymentId}`, {
+            holderName: pay.customer_name,
+            holderPhone: pay.phone_number,
+          });
           code = minted.codeNo;
           ruijieSource = {
             ruijie_expiry: minted.expiryTime ?? null,
@@ -656,7 +667,20 @@ paymentsRouter.post('/initiate', async (req: Request, res: Response) => {
   const fullName = body.fullName ?? body.client_name ?? body.name;
   const currency = body.currency;
   const macAddress = body.macAddress ?? body.mac ?? body.client_mac ?? null;
-  const railMethod = body.payment_rail === 'omari' ? "O'mari (Pesepay)" : 'EcoCash (Pesepay)';
+  // The portal offers three rails. EcoCash keeps its original seamless call
+  // below; InnBucks and O'mari must go through the multi-rail gateway or the
+  // customer never receives that rail's prompt/code at all (previously every
+  // selection silently initiated an EcoCash request). Unknown values fall back
+  // to EcoCash, preserving the pre-existing behaviour for older clients.
+  const requestedRail = String(body.payment_rail ?? body.rail ?? 'ecocash').toLowerCase();
+  const rail: 'ecocash' | 'innbucks' | 'omari' =
+    requestedRail === 'innbucks' || requestedRail === 'omari' ? requestedRail : 'ecocash';
+  const railMethod =
+    rail === 'omari'
+      ? "O'mari (Pesepay)"
+      : rail === 'innbucks'
+        ? 'InnBucks (Pesepay)'
+        : 'EcoCash (Pesepay)';
   const attemptBase = {
     rawPhone,
     tier,
@@ -744,7 +768,7 @@ paymentsRouter.post('/initiate', async (req: Request, res: Response) => {
       normalizedPhone,
       amount,
       resolvedCurrency,
-      'EcoCash (Pesepay)',
+      railMethod,
       merchantReference,
       macAddress,
       webhookToken,
@@ -756,24 +780,78 @@ paymentsRouter.post('/initiate', async (req: Request, res: Response) => {
   const baseUrl = (process.env.BASE_URL || 'https://wifi.preyone.com').replace(/\/$/, '');
 
   try {
-    const result = await initiateEcoCashPayment({
-      amount,
-      currency: resolvedCurrency,
-      phone: normalizedPhone,
-      reference: merchantReference,
-      description: `${pkg.tier_name} — pre-paid internet access`,
-      // Pesepay redirects the customer's browser here once they have approved (or
-      // abandoned) the EcoCash push. It carries no token: the status token is
-      // minted server-side by /return so a mangled query string cannot break it.
-      returnUrl: `${baseUrl}/api/payments/return?ref=${encodeURIComponent(merchantReference)}`,
-      // Appended to resultUrl by pesepayService; Pesepay echoes it back.
-      webhookToken,
-    });
+    // Normalised gateway outcome. EcoCash keeps its original seamless call and
+    // success rule (a poll URL must come back); the other rails go through the
+    // multi-rail gateway and are accepted on a provider reference alone,
+    // because phone-prompt rails legitimately return no hosted page.
+    let gw: {
+      success: boolean;
+      pollUrl?: string | null;
+      transactionId?: string | null;
+      redirectUrl?: string | null;
+      instructions?: string | null;
+      authorizationCode?: string | null;
+      requiresPin?: boolean;
+      error?: string;
+      detail?: string;
+    };
+    if (rail === 'ecocash') {
+      const result = await initiateEcoCashPayment({
+        amount,
+        currency: resolvedCurrency,
+        phone: normalizedPhone,
+        reference: merchantReference,
+        description: `${pkg.tier_name} — pre-paid internet access`,
+        // Pesepay redirects the customer's browser here once they have approved (or
+        // abandoned) the EcoCash push. It carries no token: the status token is
+        // minted server-side by /return so a mangled query string cannot break it.
+        returnUrl: `${baseUrl}/api/payments/return?ref=${encodeURIComponent(merchantReference)}`,
+        // Appended to resultUrl by pesepayService; Pesepay echoes it back.
+        webhookToken,
+      });
+      gw = {
+        success: result.success,
+        pollUrl: result.pollUrl ?? null,
+        transactionId: result.transactionId ?? null,
+        error: result.error,
+        detail: result.detail,
+      };
+    } else {
+      const gatewayCurrency = normalizeGatewayCurrency(resolvedCurrency) || resolvedCurrency;
+      const result = await initiatePesepayPayment({
+        amount,
+        currencyCode: gatewayCurrency,
+        paymentMethod: rail,
+        reasonForPayment: `${pkg.tier_name} — pre-paid internet access`,
+        reference: merchantReference,
+        phone: normalizedPhone,
+        fullName: (fullName || '').trim() || undefined,
+        returnUrl: `${baseUrl}/api/payments/return?ref=${encodeURIComponent(merchantReference)}`,
+        // Portal payments settle through the /webhook handler (payments table),
+        // NOT the multi-rail /pesepay/callback (pesepay_intents). The per-payment
+        // token rides along exactly as on the EcoCash path.
+        resultUrl: `${baseUrl}/api/payments/webhook?token=${encodeURIComponent(webhookToken)}`,
+      });
+      gw = {
+        success: result.success,
+        pollUrl: result.pollUrl || result.redirectUrl || null,
+        transactionId: result.referenceNumber ?? null,
+        redirectUrl: result.redirectUrl ?? null,
+        instructions: result.instructions ?? null,
+        authorizationCode: result.authorizationCode ?? null,
+        requiresPin: result.requiresPin === true,
+        error: result.error,
+        detail: result.detail,
+      };
+    }
 
-    if (!result.success || !result.pollUrl) {
-      const message = result.error || 'Pesepay did not return a payment page';
-      if (result.detail) {
-        console.error(`Payment ${paymentId} initiation transport failure: ${result.detail}`);
+    const gwUsable =
+      gw.success &&
+      (rail === 'ecocash' ? Boolean(gw.pollUrl) : Boolean(gw.transactionId || gw.pollUrl));
+    if (!gwUsable) {
+      const message = gw.error || 'Pesepay did not return a payment page';
+      if (gw.detail) {
+        console.error(`Payment ${paymentId} initiation transport failure: ${gw.detail}`);
       }
       await pool.query(
         `UPDATE payments SET status = 'failed', error_message = $2 WHERE id = $1`,
@@ -789,20 +867,34 @@ paymentsRouter.post('/initiate', async (req: Request, res: Response) => {
       `UPDATE payments
           SET pesepay_reference = $2, pesepay_poll_url = $3, error_message = NULL
         WHERE id = $1`,
-      [paymentId, result.transactionId ?? null, result.pollUrl]
+      [paymentId, gw.transactionId ?? null, gw.pollUrl]
     );
 
     res.status(200).json({
       paymentId,
       reference: merchantReference,
-      pesepayReference: result.transactionId ?? null,
-      // The client must navigate here: Pesepay hosts the EcoCash approval page.
-      pesepayPollUrl: result.pollUrl,
+      pesepayReference: gw.transactionId ?? null,
+      // The client must NOT navigate here: Pesepay's poll/redirect URL is a
+      // status page the portal polls server-side instead.
+      pesepayPollUrl: gw.pollUrl,
       status: 'pending',
       statusToken: jwt.sign({ paymentId, type: 'status' }, getJwtSecret(), { algorithm: 'HS256', expiresIn: '2h' }),
       amount,
       phone: normalizedPhone,
-      message: 'Approve the EcoCash request on your phone to complete the payment.',
+      // Additive rail metadata. EcoCash answers null/false here exactly as
+      // before; InnBucks may carry an authorization code to display, and
+      // O'mari a flag that its PIN prompt went to the customer's handset.
+      paymentRail: rail,
+      redirectUrl: gw.redirectUrl ?? null,
+      instructions: gw.instructions ?? null,
+      authorizationCode: gw.authorizationCode ?? null,
+      requiresPin: gw.requiresPin === true,
+      message:
+        rail === 'innbucks'
+          ? gw.instructions || 'Open your InnBucks app and approve the payment request.'
+          : rail === 'omari'
+            ? gw.instructions || 'Approve the O\'mari request on your phone to complete the payment.'
+            : 'Approve the EcoCash request on your phone to complete the payment.',
     });
   } catch (err) {
     const message = (err as Error).message || 'Payment provider request failed';
@@ -1059,7 +1151,9 @@ async function sendPaymentStatus(req: Request, res: Response, paymentIdParam: st
 
     const { rows } = await pool.query(
       `SELECT p.id, p.status, p.amount, p.completed_at, p.voucher_code, p.pesepay_reference,
-              p.error_message, p.created_at, p.customer_name, pk.tier_name,
+              p.error_message, p.created_at, p.customer_name, p.currency, p.payment_method,
+              p.phone_number, pk.tier_name, pk.duration_min, pk.data_limit_gb, pk.is_uncapped,
+              pk.bandwidth_mbps_up, pk.bandwidth_mbps_down,
               s.sold_by_name
        FROM payments p
        JOIN packages pk ON pk.id = p.package_id
@@ -1155,7 +1249,7 @@ async function sendPaymentStatus(req: Request, res: Response, paymentIdParam: st
             [
               paymentId,
               `Payment window expired after ${PAYMENT_EXPIRY_MIN} minutes without confirmation. ` +
-                `If EcoCash deducted you, contact support with reference ${pay.pesepay_reference ?? paymentId}.`,
+                `If you were charged, contact support with reference ${pay.pesepay_reference ?? paymentId}.`,
             ]
           );
         }
@@ -1176,6 +1270,15 @@ async function sendPaymentStatus(req: Request, res: Response, paymentIdParam: st
       // Lets the portal re-open the correct package modal after the customer
       // returns from Pesepay's hosted page.
       tier: pay.tier_name,
+      // Package snapshot so a resumed checkout (reloaded page, reconnected
+      // Wi-Fi) can render the voucher card without the original selection.
+      currency: pay.currency ?? null,
+      paymentMethod: pay.payment_method ?? null,
+      durationMin: pay.duration_min == null ? null : Number(pay.duration_min),
+      dataLimitGb: pay.data_limit_gb == null ? null : Number(pay.data_limit_gb),
+      isUncapped: pay.is_uncapped == null ? null : Boolean(pay.is_uncapped),
+      bandwidthMbpsUp: pay.bandwidth_mbps_up == null ? null : Number(pay.bandwidth_mbps_up),
+      bandwidthMbpsDown: pay.bandwidth_mbps_down == null ? null : Number(pay.bandwidth_mbps_down),
       // The customer has paid but Ruijie could not issue a code yet. The portal
       // swaps its waiting copy for a "still working on it" panel and keeps
       // polling, because a later poll may reconcile successfully.

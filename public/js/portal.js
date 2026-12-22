@@ -89,6 +89,52 @@
     return match ? match[1] : '';
   })();
 
+  // --- PENDING PAYMENT PERSISTENCE ---
+  // The payment itself lives server-side (payments row + gateway prompt). This
+  // snapshot only remembers how to get back to it on THIS device: the signed
+  // status token, package and rail. It is saved the instant the gateway
+  // accepts a checkout — before any prompt waiting — so a reload, a Wi-Fi
+  // reconnect or a closed tab resumes the same payment instead of losing the
+  // customer (and their voucher) mid-approval.
+  const PENDING_PAYMENT_STORAGE_KEY = 'preyone:pending-payment:v1';
+  const PENDING_PAYMENT_TTL_MS = 2 * 60 * 60 * 1000; // matches the status-token life
+  const PAYMENT_POLL_WINDOW_MS = 15 * 60 * 1000;
+
+  function clearStoredPendingPayment() {
+    try { localStorage.removeItem(PENDING_PAYMENT_STORAGE_KEY); } catch (_err) { /* private mode */ }
+  }
+
+  function loadStoredPendingPayment() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(PENDING_PAYMENT_STORAGE_KEY) || 'null');
+      if (!saved || !saved.paymentId || !saved.statusToken) return null;
+      if (Date.now() - Number(saved.startedAt || 0) > PENDING_PAYMENT_TTL_MS) {
+        clearStoredPendingPayment();
+        return null;
+      }
+      return saved;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function saveStoredPendingPayment(snapshot) {
+    var stamped = Object.assign({}, snapshot, { v: 1, savedAt: Date.now() });
+    try { localStorage.setItem(PENDING_PAYMENT_STORAGE_KEY, JSON.stringify(stamped)); } catch (_err) { /* storage unavailable */ }
+    return stamped;
+  }
+
+  // Phone fields render a fixed +263 prefix chip and customers type only the
+  // national number. Normalise whatever they type — bare 7..., trunk 0..., or
+  // a full +263... paste — to the +263 format every consumer already accepts.
+  function zwPhoneWithCountryCode(raw) {
+    var digits = String(raw || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.indexOf('263') === 0) return '+' + digits;
+    if (digits.charAt(0) === '0') digits = digits.slice(1);
+    return '+263' + digits;
+  }
+
   let selectedPackage = null;
   let paymentPollTimer = null;
   // Set once /status reports supportRequired, so the give-up message stops
@@ -155,13 +201,19 @@
           </div>
           <div class="field" id="field-contactPhone">
             <label for="pesepay-contactPhone">Primary Contact Number</label>
-            <input type="tel" id="pesepay-contactPhone" placeholder="e.g. 0771 327 202" autocomplete="tel" required />
+            <div class="phone-field">
+              <span class="phone-field__prefix" aria-hidden="true">+263</span>
+              <input type="tel" id="pesepay-contactPhone" placeholder="77 132 7202" autocomplete="tel-national" inputmode="tel" required />
+            </div>
             <div class="field-error" id="pesepay-contactPhone-error"></div>
           </div>
           ` : ''}
           <div class="field">
             <label for="pesepay-phone" id="rail-account-label">Zimbabwe Phone Number</label>
-            <input type="tel" id="pesepay-phone" placeholder="e.g. 0771 327 202" autocomplete="tel" />
+            <div class="phone-field">
+              <span class="phone-field__prefix" aria-hidden="true">+263</span>
+              <input type="tel" id="pesepay-phone" placeholder="77 132 7202" autocomplete="tel-national" inputmode="tel" />
+            </div>
             <div class="field-subtext" id="rail-instruction-text">Check your phone for the USSD prompt.</div>
             <div class="field-error" id="pesepay-phone-error"></div>
           </div>
@@ -174,16 +226,28 @@
               </div>
               <p class="pay-auth__hint" id="pay-auth-hint"></p>
               <p class="pay-auth__ref" id="pay-auth-ref"></p>
-            </div>
-            <div class="pay-auth__pin" id="pay-auth-pin" style="display:none">
-              <label for="omari-auth-pin">O'mari Authorization PIN</label>
-              <input type="password" id="omari-auth-pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="one-time-code" placeholder="Enter the PIN sent to your phone" />
-              <div class="field-error" id="omari-auth-pin-error"></div>
-              <button type="button" class="pay-auth__submit" id="omari-auth-submit">Authorize Payment</button>
+              <a class="pay-auth__open" id="pay-auth-open" style="display:none" target="_blank" rel="noopener">Open approval page</a>
             </div>
             <div class="pay-auth__status" id="pay-auth-status" role="status" aria-live="polite"></div>
             <div class="pay-auth__feedback" id="pay-auth-feedback" role="status" aria-live="polite"></div>
           </div>
+          <div class="pay-wait-help" id="pay-wait-help" style="display:none">
+            <p class="pay-wait-help__title">Didn't get the prompt?</p>
+            <p class="pay-wait-help__body" id="pay-wait-help-body">Approvals travel over your mobile signal, not this Wi-Fi. Keep mobile signal on, watch for the prompt on your phone, then return to this page.</p>
+            <div class="pay-wait-help__actions">
+              <button type="button" class="payment-btn payment-btn--try" id="pay-check-now">Check again</button>
+              <a class="payment-btn payment-btn--close pay-wait-help__wa" id="pay-wait-wa" href="https://wa.me/263771327202" target="_blank" rel="noopener">WhatsApp support</a>
+            </div>
+          </div>
+          <div class="pay-leave" id="pay-leave" style="display:none" role="alert">
+            <p class="pay-leave__title">Payment in progress</p>
+            <p class="pay-leave__body">Your payment is saved on this device. If you leave now and money is deducted, your Wi-Fi code will still be issued — reopen this page to resume.</p>
+            <div class="pay-leave__actions">
+              <button type="button" class="payment-btn payment-btn--try" id="pay-leave-stay">Keep waiting</button>
+              <button type="button" class="payment-btn payment-btn--close" id="pay-leave-confirm">Leave anyway</button>
+            </div>
+          </div>
+          <div class="pay-success-wrap" id="pay-success-wrap" style="display:none"></div>
           <button type="submit" id="confirm-payment-btn">
             <span class="btn-text">Pay $${packageData['data-amount']} USD</span>
             <span class="btn-spinner" style="display:none"></span>
@@ -214,13 +278,27 @@
     const authCodeCopy = form.querySelector('#pay-auth-copy');
     const authHint = form.querySelector('#pay-auth-hint');
     const authRef = form.querySelector('#pay-auth-ref');
-    const authPinPanel = form.querySelector('#pay-auth-pin');
-    const authPinInput = form.querySelector('#omari-auth-pin');
-    const authPinError = form.querySelector('#omari-auth-pin-error');
-    const authSubmit = form.querySelector('#omari-auth-submit');
+    const authOpen = form.querySelector('#pay-auth-open');
     const authStatus = form.querySelector('#pay-auth-status');
     const authFeedback = form.querySelector('#pay-auth-feedback');
+    const waitHelpEl = form.querySelector('#pay-wait-help');
+    const waitHelpBodyEl = form.querySelector('#pay-wait-help-body');
+    const waitHelpWaEl = form.querySelector('#pay-wait-wa');
+    const checkNowBtn = form.querySelector('#pay-check-now');
+    const leaveEl = form.querySelector('#pay-leave');
+    const leaveStayBtn = form.querySelector('#pay-leave-stay');
+    const leaveConfirmBtn = form.querySelector('#pay-leave-confirm');
+    const successWrapEl = form.querySelector('#pay-success-wrap');
     let activeAuthorization = null;
+    // Live-payment state for THIS modal. paymentInFlight guards accidental
+    // dismissal; currentPending mirrors the device-saved snapshot.
+    let paymentInFlight = false;
+    let currentPending = null;
+    let pollAbortController = null;
+    let pollInFlight = false;
+    let waitHelpTimer = null;
+    let resumeVisibilityHandler = null;
+    let resumeOnlineHandler = null;
     const initialBtnLabel = btnText.textContent;
     const railCards = Array.prototype.slice.call(form.querySelectorAll('.pay-method'));
 
@@ -230,7 +308,7 @@
         label: 'EcoCash Phone Number',
         shortName: 'EcoCash',
         subtext: 'Check your phone for the USSD prompt.',
-        placeholder: 'e.g. 0771 327 202',
+        placeholder: '77 132 7202',
         notice: 'A payment request will be sent to your phone. Approve it with your EcoCash PIN.',
         sent: 'A payment request has been sent to your phone. Approve it with your EcoCash PIN. (Keep this page open)',
         currency: 'USD',
@@ -241,7 +319,7 @@
         label: 'InnBucks Phone Number',
         shortName: 'InnBucks',
         subtext: 'Enter your registered InnBucks phone number to generate your authorization code.',
-        placeholder: 'e.g. 0771 327 202',
+        placeholder: '77 132 7202',
         notice: 'A payment request will be sent to your phone. Approve it with your InnBucks PIN.',
         sent: 'A payment request has been sent to your phone. Approve it with your InnBucks PIN. (Keep this page open)',
         currency: 'USD',
@@ -252,7 +330,7 @@
         label: "O'mari Phone Number",
         shortName: "O'mari",
         subtext: "Enter your registered O'mari phone number to receive the payment authorization PIN.",
-        placeholder: "263771327202",
+        placeholder: '77 132 7202',
         notice: "A payment request will be sent to your phone. Approve it with your O'mari PIN.",
         sent: "A payment request has been sent to your phone. Approve it with your O'mari PIN. (Keep this page open)",
         currency: 'USD',
@@ -282,7 +360,7 @@
       if (!cfg) return;
       railLabelEl.textContent = cfg.label;
       railInstructionEl.textContent = cfg.subtext;
-      phoneEl.placeholder = cfg.placeholder || 'e.g. 0771 327 202';
+      phoneEl.placeholder = cfg.placeholder || '77 132 7202';
       phoneErrorEl.textContent = '';
       phoneEl.classList.remove('invalid');
       phoneEl.removeAttribute('aria-invalid');
@@ -349,15 +427,9 @@
       if (!authPanel) return;
       authPanel.style.display = 'none';
       authCodeCard.style.display = 'none';
-      authPinPanel.style.display = 'none';
+      if (authOpen) authOpen.style.display = 'none';
       authStatus.textContent = '';
       authFeedback.textContent = '';
-      authPinError.textContent = '';
-      authPinInput.value = '';
-      authPinInput.classList.remove('invalid');
-      authPinInput.removeAttribute('aria-invalid');
-      authSubmit.disabled = false;
-      authSubmit.textContent = 'Authorize Payment';
     }
 
     function copyText(text, feedbackEl, successMessage) {
@@ -398,7 +470,6 @@
       resultEl.style.display = 'none';
       authPanel.style.display = 'block';
       authCodeCard.style.display = 'block';
-      authPinPanel.style.display = 'none';
       var code = data.authorizationCode || '';
       authCodeValue.textContent = code;
       authCodeValue.style.display = code ? '' : 'none';
@@ -407,34 +478,23 @@
         ? 'Open your InnBucks app and enter this code to authorize the payment.'
         : 'Open your InnBucks app and approve the payment request.');
       authRef.textContent = data.referenceNumber ? 'Payment reference: ' + data.referenceNumber : '';
+      // Hosted approval page (when the rail returns one) opens in a new tab so
+      // this checkout — and its polling — stays alive underneath.
+      if (authOpen) {
+        if (data.redirectUrl) {
+          authOpen.href = data.redirectUrl;
+          authOpen.style.display = '';
+        } else {
+          authOpen.style.display = 'none';
+        }
+      }
       authStatus.textContent = 'Waiting for InnBucks to confirm the payment\u2026 Keep this page open.';
     }
 
-    function showAuthPin(data) {
-      activeAuthorization = {
-        paymentId: data.paymentId || data.transaction_id,
-        statusToken: data.statusToken,
-        referenceNumber: data.referenceNumber || null,
-      };
-      hideCheckoutFields();
-      statusEl.style.display = 'none';
-      resultEl.style.display = 'none';
-      authPanel.style.display = 'block';
-      authCodeCard.style.display = 'none';
-      authPinPanel.style.display = 'block';
-      authStatus.textContent = data.message || 'Enter the authorization PIN sent to your phone.';
-      authPinError.textContent = '';
-      authPinInput.value = '';
-      authPinInput.classList.remove('invalid');
-      authPinInput.removeAttribute('aria-invalid');
-      setTimeout(function () { authPinInput.focus(); }, 50);
-    }
-
-    function showPaymentSuccess(data) {
-      hideAuthPanel();
-      stopPolling();
-      setLoading(false);
-
+    // Query string for the (existing, unchanged) success/connect page. Built
+    // exactly as before, but now only used when the customer taps Connect on
+    // the inline voucher card — never as an automatic redirect.
+    function buildSuccessQuery(data) {
       var qs = new URLSearchParams();
       var gatewayKeys = [
         'mac', 'client_mac', 'clientMac', 'ip', 'client_ip', 'wlanuserip', 'res', 'userurl',
@@ -478,15 +538,100 @@
       if (data.soldByName) qs.set('soldby', data.soldByName);
       if (data.clientPhone) qs.set('phone', data.clientPhone);
       if (data.paymentId || data.transaction_id) qs.set('paymentId', data.paymentId || data.transaction_id);
+      return qs;
+    }
 
-      location.assign('/success.html?' + qs.toString());
+    function showPaymentSuccess(data) {
+      var pendingSnapshot = currentPending;
+      hideAuthPanel();
+      stopPolling();
+      paymentInFlight = false;
+      currentPending = null;
+      setLoading(false);
+      if (waitHelpTimer) { clearTimeout(waitHelpTimer); waitHelpTimer = null; }
+      if (waitHelpEl) waitHelpEl.style.display = 'none';
+      if (leaveEl) leaveEl.style.display = 'none';
+
+      // A resumed completed snapshot carries the exact connect query built at
+      // purchase time (gateway params may be gone by the time they return).
+      var qs = (pendingSnapshot && pendingSnapshot.kind === 'completed' && pendingSnapshot.successQuery)
+        ? new URLSearchParams(pendingSnapshot.successQuery)
+        : buildSuccessQuery(data);
+
+      // Save the finished payment on this device BEFORE rendering, so a reload
+      // or reconnect re-opens this card instead of losing the code.
+      saveStoredPendingPayment({
+        kind: 'completed',
+        paymentId: data.paymentId || (pendingSnapshot && pendingSnapshot.paymentId) || null,
+        statusToken: (pendingSnapshot && pendingSnapshot.statusToken) || null,
+        reference: data.reference || data.referenceNumber || (pendingSnapshot && pendingSnapshot.reference) || null,
+        tier: data.tier || (pendingSnapshot && pendingSnapshot.tier) || null,
+        rail: (pendingSnapshot && pendingSnapshot.rail) || null,
+        startedAt: (pendingSnapshot && pendingSnapshot.startedAt) || Date.now(),
+        packageData: Object.assign({}, selectedPackage || {}, pendingSnapshot && pendingSnapshot.packageData),
+        result: data,
+        successQuery: qs.toString(),
+      });
+
+      hideCheckoutFields();
+      statusEl.style.display = 'none';
+      resultEl.style.display = 'none';
+
+      var code = data.voucherCode || '';
+      var pkg = selectedPackage || (pendingSnapshot && pendingSnapshot.packageData) || {};
+      var packageName = data.packageName || data.tier || pkg['data-tier'] || 'Prepaid';
+      var ref = data.reference || data.referenceNumber || null;
+      successWrapEl.innerHTML = [
+        '<div class="pay-success">',
+        '<div class="pay-success-icon" aria-hidden="true">\u2713</div>',
+        '<p class="pay-success-title">Payment successful</p>',
+        '<p class="pay-success-sub">Your Wi-Fi code is ready. Copy it now \u2014 it stays saved on this device if you leave this page.</p>',
+        '<div class="pay-success-codebox">',
+        '<span class="pay-success-codelabel">YOUR WI-FI VOUCHER CODE</span>',
+        '<div class="pay-success-coderow">',
+        '<code class="pay-success-code">' + escapeHtml(code) + '</code>',
+        '<button type="button" class="pay-success-copy" id="pay-success-copy">Copy</button>',
+        '</div>',
+        '<span class="pay-success-feedback" id="pay-success-feedback" role="status"></span>',
+        '</div>',
+        '<div class="pay-success-meta">',
+        '<p><span>Package</span><strong>' + escapeHtml(packageName) + '</strong></p>',
+        ref ? '<p><span>Reference</span><strong>' + escapeHtml(ref) + '</strong></p>' : '',
+        '</div>',
+        '<p class="pay-success-hint">Tap Connect now to activate this code on this device.</p>',
+        '<div class="pay-success-actions">',
+        '<button type="button" class="payment-btn payment-btn--try pay-success-connect" id="pay-success-connect">Connect now</button>',
+        '<button type="button" class="payment-btn payment-btn--close" id="pay-success-done">Done</button>',
+        '</div>',
+        '</div>'
+      ].join('');
+      successWrapEl.style.display = 'block';
+
+      var copyBtn = successWrapEl.querySelector('#pay-success-copy');
+      if (copyBtn) {
+        copyBtn.addEventListener('click', function () {
+          copyText(code, successWrapEl.querySelector('#pay-success-feedback'), 'Code copied!');
+        });
+      }
+      var connectBtn = successWrapEl.querySelector('#pay-success-connect');
+      if (connectBtn) {
+        connectBtn.addEventListener('click', function () {
+          location.assign('/success.html?' + qs.toString());
+        });
+      }
+      var doneBtn = successWrapEl.querySelector('#pay-success-done');
+      if (doneBtn) {
+        doneBtn.addEventListener('click', function () { closeModal(true); });
+      }
+      var card = modal.querySelector('.payment-modal');
+      if (card) card.scrollTop = 0;
     }
 
     // The customer has paid, but Ruijie Cloud could not issue the code yet
     // (outage, or the tier has no mapped group). We must never imply their money
     // is lost, and must never show a voucher that does not exist. Polling
     // continues, so this state can resolve itself into a real code.
-    function showSupportPending(reference, attemptsLeft) {
+    function showSupportPending(reference) {
       hideAuthPanel();
       const ref = reference ? escapeHtml(reference) : 'not recorded yet';
       const waText = encodeURIComponent(
@@ -494,9 +639,7 @@
         'Payment reference: ' + reference + ' (package: ' + packageData['data-tier'] + ')'
       );
       const stayOpen =
-        attemptsLeft * 3 >= 60
-          ? 'Keep this page open and your code will appear here automatically.'
-          : 'If it does not appear shortly, message us and we will sort it out.';
+        'Keep this page open and your code will appear here automatically.';
 
       statusEl.style.display = 'block';
       statusEl.innerHTML = [
@@ -513,6 +656,14 @@
 
     function showPaymentFailure(detail) {
       stopPolling();
+      paymentInFlight = false;
+      currentPending = null;
+      // A terminal failure leaves nothing to resume; keep only the reference
+      // inside the WhatsApp/support copy already shown to the customer.
+      clearStoredPendingPayment();
+      if (waitHelpTimer) { clearTimeout(waitHelpTimer); waitHelpTimer = null; }
+      if (waitHelpEl) waitHelpEl.style.display = 'none';
+      if (leaveEl) leaveEl.style.display = 'none';
       hideAuthPanel();
       setLoading(false);
       form.querySelectorAll('.field').forEach((f) => { f.style.display = 'none'; });
@@ -538,11 +689,17 @@
         '</div>'
       ].join('');
       resultEl.querySelector('.payment-btn--try').addEventListener('click', resetPaymentForm);
-      resultEl.querySelector('.payment-btn--close').addEventListener('click', closeModal);
+      resultEl.querySelector('.payment-btn--close').addEventListener('click', function () { closeModal(true); });
     }
 
     function resetPaymentForm() {
       stopPolling();
+      paymentInFlight = false;
+      currentPending = null;
+      clearStoredPendingPayment();
+      if (waitHelpEl) waitHelpEl.style.display = 'none';
+      if (leaveEl) leaveEl.style.display = 'none';
+      if (successWrapEl) { successWrapEl.style.display = 'none'; successWrapEl.innerHTML = ''; }
       hideAuthPanel();
       paymentSupportPending = false;
       lastPaymentReference = null;
@@ -585,11 +742,35 @@
       phoneEl.focus();
     }
 
-    function closeModal() {
+    function cleanupModalListeners() {
+      if (waitHelpTimer) { clearTimeout(waitHelpTimer); waitHelpTimer = null; }
+      if (pollAbortController) {
+        try { pollAbortController.abort(); } catch (_err) { /* already settled */ }
+        pollAbortController = null;
+      }
+      if (resumeVisibilityHandler) {
+        document.removeEventListener('visibilitychange', resumeVisibilityHandler);
+        resumeVisibilityHandler = null;
+      }
+      if (resumeOnlineHandler) {
+        window.removeEventListener('online', resumeOnlineHandler);
+        resumeOnlineHandler = null;
+      }
+    }
+
+    function closeModal(force) {
+      // A live payment must never vanish on an accidental tap. Leaving stays
+      // possible — explicitly — because the payment is saved on this device
+      // and resumes on return; the modal just refuses to disappear silently.
+      if (paymentInFlight && !force) {
+        if (leaveEl) leaveEl.style.display = 'block';
+        return;
+      }
       if (paymentPollTimer) {
         clearTimeout(paymentPollTimer);
         paymentPollTimer = null;
       }
+      cleanupModalListeners();
       modal.classList.add('payment-modal-overlay--closing');
       setTimeout(() => {
         modal.remove();
@@ -608,79 +789,181 @@
       }
     }
 
-    function pollPaymentStatus(paymentId, statusToken, attemptsLeft, options) {
-      stopPolling();
-      options = options || {};
-      var intervalMs = options.intervalMs || 1000;
-      var referenceNumber = options.referenceNumber || null;
-      var authFlow = Boolean(options.authFlow);
+    function setWaitingMessage(msg) {
+      if (authPanel && authPanel.style.display !== 'none' && authStatus) {
+        authStatus.textContent = msg;
+      } else {
+        setStatus(msg);
+      }
+    }
 
-      if (attemptsLeft <= 0) {
-        setLoading(false);
-        if (authFlow) {
-          showPaymentFailure('We did not receive confirmation within 90 seconds. If you approved the payment, contact support with your reference.');
-          return;
-        }
-        // Never tell a customer whose money is confirmed that we have not
-        // received it. Fall back to the support panel instead.
-        if (paymentSupportPending) {
-          showSupportPending(lastPaymentReference, 0);
-        } else {
-          setStatus('No payment confirmation was received within 5 minutes. You were not charged \u2014 check your connection and try again.');
-        }
-        return;
+    function updateWaitHelpLink() {
+      if (!waitHelpWaEl) return;
+      var ref = lastPaymentReference
+        || (currentPending && currentPending.reference)
+        || (currentPending && currentPending.paymentId)
+        || '';
+      var text = encodeURIComponent(
+        'Hi Preyone, I am paying for package ' + packageData['data-tier'] +
+        ' but I have not received the payment prompt yet. Reference: ' + ref
+      );
+      waitHelpWaEl.href = 'https://wa.me/' + SUPPORT_WHATSAPP + '?text=' + text;
+    }
+
+    function showWaitHelp() {
+      if (!paymentInFlight || !waitHelpEl) return;
+      var cfg = railConfig[getRailKey()] || railConfig.ecocash;
+      if (waitHelpBodyEl) {
+        waitHelpBodyEl.textContent = cfg.shortName === 'InnBucks'
+          ? 'Open your InnBucks app and approve the payment (enter the authorization code above if one is shown). Approvals travel over your mobile signal, not this Wi-Fi.'
+          : 'Approvals travel over your mobile signal, not this Wi-Fi. Keep mobile signal on, watch for the ' + (cfg.shortName || 'payment') + ' prompt on your phone, then return to this page \u2014 your payment is saved here even if this page reloads.';
+      }
+      updateWaitHelpLink();
+      waitHelpEl.style.display = 'block';
+    }
+
+    function scheduleWaitHelp(startedAt) {
+      if (waitHelpTimer) clearTimeout(waitHelpTimer);
+      var delay = Math.max(0, 25000 - (Date.now() - (startedAt || Date.now())));
+      waitHelpTimer = setTimeout(showWaitHelp, delay);
+    }
+
+    // Time-based polling: a network error is never a payment failure. Polls
+    // back off gently, time out individually, and resume instantly when the
+    // phone reconnects or the tab becomes visible again. The window is
+    // generous because the prompt may arrive late on a weak mobile signal;
+    // paymentInFlight only ends on a terminal server state.
+    function pollPaymentStatus(paymentId, statusToken, options) {
+      options = options || {};
+      stopPolling();
+      if (pollAbortController) {
+        try { pollAbortController.abort(); } catch (_err) { /* already settled */ }
+        pollAbortController = null;
+      }
+      pollInFlight = false;
+      var startedAt = options.startedAt || (currentPending && currentPending.startedAt) || Date.now();
+      // A resumed payment gets at least a grace minute to fetch its terminal
+      // state (it may have completed while the customer was away).
+      var deadline = options.deadline || Math.max(startedAt + PAYMENT_POLL_WINDOW_MS, Date.now() + 60000);
+      var referenceNumber = options.referenceNumber || null;
+      var waitingMessage = options.waitingMessage
+        || 'Waiting for payment confirmation\u2026 Approve the prompt on your phone. (Keep this page open)';
+      var delayMs = 1200;
+      scheduleWaitHelp(startedAt);
+
+      function scheduleNext() {
+        paymentPollTimer = setTimeout(tick, delayMs);
       }
 
-      // Canonical path route. The old query-string form 404'd against the
-      // backend, so every poll failed and checkout spun forever.
-      var statusUrl = (!paymentId && referenceNumber)
-        ? `/api/payments/status?referenceNumber=${encodeURIComponent(referenceNumber)}&token=${encodeURIComponent(statusToken)}`
-        : `/api/payments/status/${encodeURIComponent(paymentId)}?token=${encodeURIComponent(statusToken)}`;
+      function handleDeadline() {
+        stopPolling();
+        setLoading(false);
+        // Never tell a customer whose money is confirmed that nothing arrived.
+        if (paymentSupportPending) {
+          showSupportPending(lastPaymentReference);
+          return;
+        }
+        // Unconfirmed is not failed: on a weak signal the prompt may simply
+        // never have arrived. Offer recovery, keep the payment resumable.
+        showWaitHelp();
+        setWaitingMessage('We could not confirm this payment yet. If you approved it, reopen this page and your code will appear \u2014 or tap Check again.');
+      }
 
-      fetch(statusUrl)
-        .then((r) => {
-          if (r.status === 401 || r.status === 403) {
-            throw Object.assign(new Error('Payment session expired'), { fatal: true });
-          }
-          return r.ok ? r.json() : Promise.reject(new Error('status unavailable'));
-        })
-        .then((data) => {
-          if (data.status === 'completed') {
-            showPaymentSuccess(data);
-            return;
-          }
-          if (data.status === 'failed' || data.status === 'refunded') {
-            showPaymentFailure(data.message || 'Payment was declined. Check your balance and try again.');
-            return;
-          }
-          // Paid, but no code yet. Reassure, surface the reference for support,
-          // and keep polling: a later poll may still mint successfully.
-          if (data.supportRequired) {
-            paymentSupportPending = true;
-            lastPaymentReference = data.reference || null;
-            showSupportPending(data.reference, attemptsLeft);
-          } else if (authFlow) {
-            authStatus.textContent = 'Waiting for payment confirmation\u2026 Keep this page open.';
-          } else {
-            setStatus('Waiting for payment confirmation\u2026 Approve the prompt on your phone. (Keep this page open)');
-          }
-          paymentPollTimer = setTimeout(
-            () => pollPaymentStatus(paymentId, statusToken, attemptsLeft - 1, options),
-            intervalMs
-          );
-        })
-        .catch((err) => {
-          if (err && err.fatal) {
-            stopPolling();
-            setLoading(false);
-            showPaymentFailure('Your payment session expired. If you were charged, contact support with your reference.');
-            return;
-          }
-          paymentPollTimer = setTimeout(
-            () => pollPaymentStatus(paymentId, statusToken, attemptsLeft - 1, options),
-            intervalMs
-          );
-        });
+      function tick() {
+        if (!paymentInFlight) return;
+        if (Date.now() > deadline) { handleDeadline(); return; }
+        if (pollInFlight) { scheduleNext(); return; }
+        pollInFlight = true;
+
+        // Canonical path route (the old query form 404'd and spun forever).
+        var statusUrl = (!paymentId && referenceNumber)
+          ? `/api/payments/status?referenceNumber=${encodeURIComponent(referenceNumber)}&token=${encodeURIComponent(statusToken)}`
+          : `/api/payments/status/${encodeURIComponent(paymentId)}?token=${encodeURIComponent(statusToken)}`;
+
+        var controller = ('AbortController' in window) ? new AbortController() : null;
+        pollAbortController = controller;
+        var timeoutId = controller
+          ? setTimeout(function () { try { controller.abort(); } catch (_err) { /* settled */ } }, 10000)
+          : null;
+
+        fetch(statusUrl, controller ? { signal: controller.signal } : undefined)
+          .then((r) => {
+            if (timeoutId) clearTimeout(timeoutId);
+            if (r.status === 401 || r.status === 403) {
+              throw Object.assign(new Error('Payment session expired'), { fatal: true });
+            }
+            return r.ok ? r.json() : Promise.reject(new Error('status unavailable'));
+          })
+          .then((data) => {
+            pollInFlight = false;
+            delayMs = 1200;
+            if (data.status === 'completed' && data.voucherCode) {
+              showPaymentSuccess(data);
+              return;
+            }
+            if (data.status === 'completed') {
+              // Paid, but no code yet: keep polling, a later poll may mint it.
+              paymentSupportPending = true;
+              lastPaymentReference = data.reference || lastPaymentReference;
+              showSupportPending(data.reference);
+              delayMs = 3000;
+              scheduleNext();
+              return;
+            }
+            if (data.status === 'failed' || data.status === 'refunded') {
+              showPaymentFailure(data.message || 'Payment was declined. Check your balance and try again.');
+              return;
+            }
+            // Paid, but no code yet. Reassure, surface the reference for support,
+            // and keep polling: a later poll may still mint successfully.
+            if (data.supportRequired) {
+              paymentSupportPending = true;
+              lastPaymentReference = data.reference || null;
+              showSupportPending(data.reference);
+            } else {
+              setWaitingMessage(waitingMessage);
+            }
+            delayMs = Math.min(Math.round(delayMs * 1.4), 5000);
+            scheduleNext();
+          })
+          .catch((err) => {
+            if (timeoutId) clearTimeout(timeoutId);
+            pollInFlight = false;
+            if (err && err.fatal) {
+              stopPolling();
+              showPaymentFailure('Your payment session expired. If you were charged, contact support with your reference.');
+              return;
+            }
+            if (!paymentInFlight) return;
+            // Bad network is expected here (captive Wi-Fi, weak mobile
+            // signal). Retry quietly until the window really runs out.
+            setWaitingMessage('Connection to Preyone paused \u2014 retrying automatically. Keep this page open; your payment is still being checked.');
+            delayMs = Math.min(Math.round(delayMs * 1.5) + 200, 5000);
+            scheduleNext();
+          });
+      }
+
+      tick();
+
+      // Phones throttle timers in background tabs and may drop the Wi-Fi
+      // mid-payment; both events mean "check again right now".
+      if (resumeVisibilityHandler) document.removeEventListener('visibilitychange', resumeVisibilityHandler);
+      resumeVisibilityHandler = function () {
+        if (document.visibilityState === 'visible' && paymentInFlight) {
+          stopPolling();
+          tick();
+        }
+      };
+      document.addEventListener('visibilitychange', resumeVisibilityHandler);
+
+      if (resumeOnlineHandler) window.removeEventListener('online', resumeOnlineHandler);
+      resumeOnlineHandler = function () {
+        if (paymentInFlight) {
+          stopPolling();
+          tick();
+        }
+      };
+      window.addEventListener('online', resumeOnlineHandler);
     }
 
     form.querySelector('#pesepay-phone').addEventListener('input', () => {
@@ -691,79 +974,32 @@
       copyText(authCodeValue.textContent || '', authFeedback, 'Authorization code copied!');
     });
 
-    authPinInput.addEventListener('input', function () {
-      authPinError.textContent = '';
-      authPinInput.classList.remove('invalid');
-      authPinInput.removeAttribute('aria-invalid');
-    });
-
-    authPinInput.addEventListener('keydown', function (event) {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        authSubmit.click();
-      }
-    });
-
-    authSubmit.addEventListener('click', async function () {
-      if (!activeAuthorization) {
-        showPaymentFailure('Your payment session expired. Please try again.');
-        return;
-      }
-      var pin = authPinInput.value.trim();
-      if (!/^\d{4,8}$/.test(pin)) {
-        authPinError.textContent = 'Enter the numeric PIN sent to your phone.';
-        authPinInput.classList.add('invalid');
-        authPinInput.setAttribute('aria-invalid', 'true');
-        authPinInput.focus();
-        return;
-      }
-
-      authSubmit.disabled = true;
-      authSubmit.textContent = 'Authorizing\u2026';
-      authStatus.textContent = 'Checking your authorization PIN\u2026';
-      authPinError.textContent = '';
-
-      var authorization = activeAuthorization;
-      try {
-        var response = await fetch('/api/payments/authorize', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            transaction_id: authorization.paymentId,
-            pin: pin,
-            token: authorization.statusToken,
-          }),
+    // "Check again" restarts the poll window from now: the prompt may have
+    // arrived late on a weak signal, and the server snapshot is the truth.
+    if (checkNowBtn) {
+      checkNowBtn.addEventListener('click', function () {
+        if (!currentPending) return;
+        paymentInFlight = true;
+        setLoading(true, 'Checking payment\u2026');
+        pollPaymentStatus(currentPending.paymentId, currentPending.statusToken, {
+          startedAt: Date.now(),
         });
-        var data = {};
-        try { data = await response.json(); } catch (e) { data = {}; }
-        if (!response.ok || data.success === false) {
-          showPaymentFailure(data.error || 'The authorization PIN was not accepted. Please try again.');
-          return;
-        }
-        if (data.status === 'completed' && data.voucherCode) {
-          showPaymentSuccess(data);
-          return;
-        }
+      });
+    }
 
-        authSubmit.textContent = 'Authorized';
-        authPinPanel.style.display = 'none';
-        authStatus.textContent = 'PIN accepted. Waiting for O\'mari to confirm the payment\u2026';
-        setLoading(true, 'Waiting for approval\u2026');
-        pollPaymentStatus(authorization.paymentId, authorization.statusToken, 90, {
-          intervalMs: 1000,
-          referenceNumber: authorization.referenceNumber,
-          authFlow: true,
-        });
-      } catch (err) {
-        authSubmit.disabled = false;
-        authSubmit.textContent = 'Authorize Payment';
-        authStatus.textContent = 'We could not reach the payment provider. Please try again.';
-      }
-    });
+    // (Mobile-money PINs are entered on the customer's own handset prompt,
+    // never on this page — there is intentionally no PIN form or endpoint.)
+
+    // (PIN entry happens on the handset; see note above.)
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const phone = phoneEl.value.trim();
+      // One live prompt at a time: a second submit while waiting would push a
+      // duplicate request to the customer's phone.
+      if (paymentInFlight) return;
+      // The +263 prefix is rendered by the field; combine it with whatever
+      // national number was typed before validating or sending.
+      const phone = zwPhoneWithCountryCode(phoneEl.value);
       var checked = form.querySelector('input[name="pay_method"]:checked');
       var railKey = checked ? getRailKey() : 'ecocash';
       var cfg = railConfig[railKey] || railConfig.ecocash;
@@ -793,7 +1029,7 @@
       }
 
       if (requiresPhone && !/^(\+?263|0)?7\d{8}$/.test(phone.replace(/[\s-]/g, ''))) {
-        phoneErrorEl.textContent = 'Enter a valid Zimbabwe mobile number, e.g. 0771 327 202.';
+        phoneErrorEl.textContent = 'Enter a valid Zimbabwe mobile number, e.g. 77 132 7202.';
         return;
       }
       resultEl.className = 'field-success';
@@ -802,6 +1038,9 @@
       resultEl.style.color = '';
       resultEl.style.background = '';
       resultEl.style.border = '';
+      // From here the checkout is live: guard dismissal and remember it on
+      // this device before the gateway round-trip completes.
+      paymentInFlight = true;
       setLoading(true, 'Processing Payment\u2026');
 
       try {
@@ -811,73 +1050,125 @@
           return;
         }
 
-        // Pesepay sends the EcoCash request straight to the customer's phone as
-        // a USSD pull prompt, so there is no hosted page to redirect to — the
-        // pesepayPollUrl we get back is a JSON status endpoint that must NOT be
+        // The gateway creates no hosted checkout page for the phone-prompt
+        // rails — its poll URL is a JSON status endpoint that must NOT be
         // shown in a browser. Poll our own status endpoint from here instead.
         if (!result.paymentId || !result.statusToken) {
           showPaymentFailure('We could not reach ' + (cfg.shortName || railKey) + '. Please try again in a moment.');
           return;
         }
 
-        if (railKey === 'omari' && result.requires_pin) {
-          setLoading(true, 'Waiting for authorization\u2026');
-          showAuthPin(result);
-          return;
-        }
+        // Persist BEFORE waiting: reloads, Wi-Fi reconnects and closed tabs
+        // all resume this exact payment (see loadStoredPendingPayment).
+        currentPending = saveStoredPendingPayment({
+          kind: 'pending',
+          paymentId: result.paymentId,
+          statusToken: result.statusToken,
+          reference: result.reference || result.pesepayReference || null,
+          tier: packageData['data-tier'],
+          rail: railKey,
+          phone: phone.replace(/[\s-]/g, ''),
+          authorizationCode: result.authorizationCode || null,
+          instructions: result.instructions || null,
+          redirectUrl: result.redirectUrl || null,
+          startedAt: Date.now(),
+          packageData: Object.assign({}, packageData),
+        });
 
         if (railKey === 'innbucks') {
           setLoading(true, 'Waiting for approval\u2026');
           showAuthCode(result);
-          pollPaymentStatus(result.paymentId, result.statusToken, 90, {
-            intervalMs: 1000,
-            referenceNumber: result.referenceNumber || null,
-            authFlow: true,
+          pollPaymentStatus(result.paymentId, result.statusToken, {
+            waitingMessage: 'Waiting for InnBucks to confirm the payment\u2026 Keep this page open.',
           });
           return;
         }
 
-        // EcoCash sends the USSD prompt straight to the customer's phone. The
-        // response arrives before Pesepay has a reference, so poll by payment id.
-        form.querySelectorAll('.field').forEach((f) => { f.style.display = 'none'; });
-        phoneEl.style.display = 'none';
-        payBtn.style.display = 'none';
+        // EcoCash/O'mari send the prompt straight to the customer's phone.
+        // A PIN, when one is required, is entered in that handset prompt —
+        // never on this page — so both rails simply wait here and poll.
+        hideCheckoutFields();
         setLoading(true, 'Waiting for approval\u2026');
-        setStatus(cfg.sent);
-        pollPaymentStatus(result.paymentId, result.statusToken, 300);
+        if (railKey === 'omari') {
+          setStatus(result.instructions || result.message || (result.requiresPin
+            ? 'O\'mari sent a PIN to your phone. Enter it in the O\'mari prompt on your phone \u2014 not on this page \u2014 then keep this page open.'
+            : cfg.sent));
+        } else {
+          setStatus(cfg.sent);
+        }
+        pollPaymentStatus(result.paymentId, result.statusToken, {});
       } catch (err) {
         console.error('Payment error:', err);
         showPaymentFailure((err && err.message) || 'Something unexpected went wrong. Please try again.');
       }
     });
 
-    // Re-opened automatically after returning from Pesepay: start polling straight
-    // away instead of showing the phone-number form again.
-    if (pendingReturn && pendingReturn.paymentId) {
-      form.querySelectorAll('.field').forEach((f) => { f.style.display = 'none'; });
-      phoneEl.style.display = 'none';
-      payBtn.style.display = 'none';
-      setLoading(true, 'Checking payment\u2026');
-      setStatus('Waiting for payment confirmation\u2026');
-      pollPaymentStatus(pendingReturn.paymentId, pendingReturn.token, 300);
+    // Re-opened automatically (return from Pesepay, reload mid-payment, or a
+    // finished voucher saved on this device): restore the waiting state or
+    // the voucher card instead of asking for a phone number again.
+    var resumeSnapshot = null;
+    if (pendingReturn && pendingReturn.stored) {
+      resumeSnapshot = pendingReturn.stored;
+    } else if (pendingReturn && pendingReturn.paymentId) {
+      resumeSnapshot = saveStoredPendingPayment({
+        kind: 'pending',
+        paymentId: pendingReturn.paymentId,
+        statusToken: pendingReturn.token,
+        tier: packageData['data-tier'],
+        startedAt: Date.now(),
+        packageData: Object.assign({}, packageData),
+      });
+    }
+    if (resumeSnapshot && resumeSnapshot.paymentId) {
+      currentPending = resumeSnapshot;
+      if (resumeSnapshot.kind === 'completed' && resumeSnapshot.result && resumeSnapshot.result.voucherCode) {
+        showPaymentSuccess(resumeSnapshot.result);
+      } else {
+        paymentInFlight = true;
+        hideCheckoutFields();
+        setLoading(true, 'Checking payment\u2026');
+        setStatus('Waiting for payment confirmation\u2026');
+        if (resumeSnapshot.rail === 'innbucks' || resumeSnapshot.authorizationCode || resumeSnapshot.redirectUrl) {
+          showAuthCode({
+            paymentId: resumeSnapshot.paymentId,
+            statusToken: resumeSnapshot.statusToken,
+            authorizationCode: resumeSnapshot.authorizationCode || '',
+            instructions: resumeSnapshot.instructions || '',
+            redirectUrl: resumeSnapshot.redirectUrl || null,
+            referenceNumber: resumeSnapshot.reference || null,
+          });
+        }
+        pollPaymentStatus(resumeSnapshot.paymentId, resumeSnapshot.statusToken, {
+          startedAt: resumeSnapshot.startedAt || Date.now(),
+        });
+      }
       pendingReturn = null;
     }
 
-    // Close modal on X click
-    modal.querySelector('.modal-close').addEventListener('click', closeModal);
+    // Close modal on X click (guarded while a payment is live)
+    modal.querySelector('.modal-close').addEventListener('click', function () { closeModal(false); });
 
-    // Close on outside click
+    // Close on outside click (same guard)
     modal.addEventListener('click', (e) => {
-      if (e.target === modal) closeModal();
+      if (e.target === modal) closeModal(false);
     });
+
+    if (leaveStayBtn) {
+      leaveStayBtn.addEventListener('click', function () {
+        if (leaveEl) leaveEl.style.display = 'none';
+      });
+    }
+    if (leaveConfirmBtn) {
+      leaveConfirmBtn.addEventListener('click', function () { closeModal(true); });
+    }
   }
 
   async function initiatePackagePayment(packageData, phone) {
     const fullNameInput = document.getElementById('pesepay-fullName');
     const contactPhoneInput = document.getElementById('pesepay-contactPhone');
     const fullName = (fullNameInput ? fullNameInput.value.trim() : '') || 'Guest User';
-    const contactPhone = contactPhoneInput ? contactPhoneInput.value.trim() : phone;
-    const macAddress = ruijieParams.get('mac') || ruijieParams.get('clientMac');
+    const contactPhone = contactPhoneInput ? zwPhoneWithCountryCode(contactPhoneInput.value) : '';
+    const macAddress = ruijieParams.get('mac') || ruijieParams.get('clientMac') || ruijieParams.get('client_mac');
 
     var checked = document.querySelector('input[name="pay_method"]:checked');
     var paymentRail = checked ? checked.value : 'ecocash';
@@ -948,7 +1239,40 @@
     const paymentId = params.get('pay');
     const token = params.get('tok');
     const failure = params.get('payment');
-    if (!paymentId && !token && !failure) return;
+
+    function openSnapshot(snapshot) {
+      if (!snapshot) return false;
+      for (let i = 0; i < packageButtons.length; i++) {
+        if (packageButtons[i].dataset.tier === snapshot.tier) {
+          pendingReturn = { paymentId: snapshot.paymentId, token: snapshot.statusToken, stored: snapshot };
+          packageButtons[i].click();
+          return true;
+        }
+      }
+      // Package card gone from the page: rebuild the modal from the snapshot.
+      if (snapshot.packageData && snapshot.packageData['data-tier']) {
+        pendingReturn = { paymentId: snapshot.paymentId, token: snapshot.statusToken, stored: snapshot };
+        selectedPackage = snapshot.packageData;
+        showPackagePaymentModal(snapshot.packageData, null);
+        return true;
+      }
+      return false;
+    }
+
+    if (!paymentId && !token && !failure) {
+      // No gateway hand-off in the URL: fall back to the payment saved on this
+      // device (reload, Wi-Fi reconnect, closed tab). A live payment resumes
+      // waiting; a finished voucher re-opens its card. A voucher completed
+      // long ago stops auto-opening so returning customers are not nagged.
+      var stored = loadStoredPendingPayment();
+      if (stored) {
+        var completedLongAgo = stored.kind === 'completed'
+          && Date.now() - Number(stored.startedAt || 0) > 30 * 60 * 1000;
+        if (!completedLongAgo && openSnapshot(stored)) return;
+        if (!completedLongAgo) clearStoredPendingPayment();
+      }
+      return;
+    }
 
     // Drop the token from the address bar so a refresh cannot replay this path.
     if (window.history && window.history.replaceState) {
@@ -964,14 +1288,17 @@
     fetch('/api/payments/status/' + encodeURIComponent(paymentId) + '?token=' + encodeURIComponent(token))
       .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('lookup failed')); })
       .then(function (data) {
-        pendingReturn = { paymentId: paymentId, token: token };
-        for (let i = 0; i < packageButtons.length; i++) {
-          if (packageButtons[i].dataset.tier === data.tier) {
-            packageButtons[i].click();
-            return;
-          }
-        }
-        pendingReturn = null;
+        var finished = data.status === 'completed' && data.voucherCode;
+        var snapshot = saveStoredPendingPayment({
+          kind: finished ? 'completed' : 'pending',
+          paymentId: paymentId,
+          statusToken: token,
+          reference: data.reference || null,
+          tier: data.tier || null,
+          startedAt: Date.now(),
+          result: finished ? data : undefined,
+        });
+        if (openSnapshot(snapshot)) return;
         alert('Payment received, but we could not reopen the package. Refresh to see your voucher.');
       })
       .catch(function () {
@@ -1398,7 +1725,7 @@
       clearErrors();
 
       var fullName = document.getElementById('fullName').value.trim();
-      var phone = document.getElementById('phone').value.trim();
+      var phone = zwPhoneWithCountryCode(document.getElementById('phone').value);
       var email = document.getElementById('email').value.trim();
       var password = document.getElementById('suPassword')?.value.trim() || '';
       var passwordConfirm = document.getElementById('suPasswordConfirm')?.value || '';
