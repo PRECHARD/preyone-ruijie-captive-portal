@@ -254,6 +254,11 @@ function ruijieOnlyResponse(rv: RuijieVoucher, typed: string) {
     voucherCode: rv.voucherCode || rv.codeNo || typed.trim(),
     packageTier: rv.packageName ?? null,
     holderName: null,
+    // Ruijie knows nothing about the local holder/renewal records.
+    holderPhone: null,
+    renewalCount: 0,
+    lastRenewedAt: null,
+    renewed: false,
     bytesUsed: usedMB != null ? usedMB * MB : null,
     bytesTotal: totalMB != null ? totalMB * MB : null,
     usedMB,
@@ -400,6 +405,11 @@ usageRouter.get('/', usageLimiter, async (req: Request, res: Response) => {
               v.used_count,
               v.max_uses,
               v.holder_name,
+              v.holder_phone,
+              (SELECT count(*)::int FROM sales s
+                WHERE s.voucher_id = v.id AND s.sale_type = 'renewal') AS renewal_count,
+              (SELECT max(s.sold_at) FROM sales s
+                WHERE s.voucher_id = v.id AND s.sale_type = 'renewal') AS last_renewed_at,
               (SELECT count(*)::int FROM voucher_devices d
                 WHERE d.voucher_id = v.id AND d.is_active) AS bound_devices
        FROM vouchers v
@@ -570,6 +580,15 @@ usageRouter.get('/', usageLimiter, async (req: Request, res: Response) => {
       voucherCode: row.code,
       packageTier: row.package_tier ?? rv?.packageName ?? null,
       holderName: row.holder_name || null,
+      // Recorded at purchase (or backfilled from the payment). Shown only to
+      // the PIN holder, next to the holder name they already see.
+      holderPhone: row.holder_phone || null,
+      // Renewals never change the voucher code: the SAME row is extended and
+      // its quota reset, so the PWA can label the record as renewed while the
+      // figures below already show the new plan parameters.
+      renewalCount: Number(row.renewal_count ?? 0),
+      lastRenewedAt: row.last_renewed_at ?? null,
+      renewed: Number(row.renewal_count ?? 0) > 0,
       bytesUsed: usedBytes,
       bytesTotal: effectiveTotalBytes,
       usedMB,

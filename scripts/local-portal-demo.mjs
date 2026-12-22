@@ -197,6 +197,52 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === '/api/check-usage' && req.method === 'GET') {
+    const voucher = String(url.searchParams.get('voucher') || '').toLowerCase();
+    if (!voucher) {
+      sendJson(res, 400, { error: 'missing_credentials' });
+      return;
+    }
+    // Sample record for the demo: renewed voucher with recorded holder.
+    sendJson(res, 200, {
+      active: true,
+      voucherCode: voucher,
+      packageTier: 'PreFlow',
+      holderName: 'Tendai Moyo',
+      holderPhone: '263771327202',
+      renewalCount: 2,
+      lastRenewedAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+      renewed: true,
+      bytesUsed: 8 * 1024 * 1024 * 1024,
+      bytesTotal: 40 * 1024 * 1024 * 1024,
+      usedMB: 8192,
+      remainingMB: 32768,
+      totalMB: 40960,
+      percentUsed: 20,
+      isUncapped: false,
+      unlimited: false,
+      dataLimitGb: 40,
+      usageSource: 'ruijie_voucher',
+      onlineNow: true,
+      boundDevices: 1,
+      durationMin: 1440,
+      usedCount: 2,
+      maxUses: 1,
+      expiresAt: new Date(Date.now() + 20 * 86400 * 1000).toISOString(),
+      activatedAt: new Date(Date.now() - 4 * 86400 * 1000).toISOString(),
+    });
+    return;
+  }
+
+  if (pathname === '/api/check-usage/history' && req.method === 'GET') {
+    sendJson(res, 200, {
+      voucher: { code: 'demox1', tier: 'PreFlow', isUncapped: false, unlimited: false },
+      sessions: [{ at: new Date(Date.now() - 7200 * 1000).toISOString(), device: '•••• 1A2B' }],
+      alerts: [],
+    });
+    return;
+  }
+
   if (pathname.startsWith('/api/')) {
     sendJson(res, 200, {});
     return;

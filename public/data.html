@@ -517,6 +517,16 @@
       text-overflow: ellipsis;
       max-width: 100%;
     }
+    .hero-holder__phone {
+      margin-top: 0.2rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: #9fd9ff;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+    .hero-holder__phone[hidden] { display: none !important; }
 
     .hero-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
 
@@ -536,6 +546,12 @@
     }
 
     .chip--plan { color: var(--app-cyan); border-color: rgba(0, 212, 255, 0.42); }
+    /* A renewal extends the SAME voucher: same PIN, reset quota, new expiry. */
+    .chip--renewed {
+      color: var(--app-green);
+      border-color: rgba(37, 211, 102, 0.42);
+      background: rgba(37, 211, 102, 0.08);
+    }
     .chip--online { color: var(--app-green); border-color: rgba(37, 211, 102, 0.42); }
     .chip--offline { color: #f87171; border-color: rgba(239, 68, 68, 0.42); }
     .chip--action {
@@ -1240,6 +1256,7 @@
             <span class="hero-holder__text">
               <span class="hero-holder__label">Voucher holder</span>
               <span class="hero-holder__name" id="heroHolderName"></span>
+              <span class="hero-holder__phone" id="heroHolderPhone" hidden></span>
             </span>
           </div>
           <div class="hero-chips">
@@ -1247,6 +1264,7 @@
               aria-label="Enter another voucher PIN" title="Enter another voucher PIN">PIN ••••<span
                 id="metaVoucherTail"></span><span class="chip-change">CHANGE</span></button>
             <span class="chip chip--plan" id="planChip" hidden>UNLIMITED</span>
+            <span class="chip chip--renewed" id="chipRenewed" hidden>RENEWED</span>
             <span class="chip" id="chipOnline" hidden>● ONLINE</span>
             <button type="button" class="chip-btn" id="switchPinChip" hidden>ENTER ANOTHER PIN</button>
           </div>
@@ -1320,6 +1338,7 @@
           <div><dt>Activated</dt><dd id="detailActivated">—</dd></div>
           <div><dt>Expires</dt><dd id="detailExpires">—</dd></div>
           <div><dt>Time left</dt><dd id="detailTimeLeft">—</dd></div>
+          <div><dt>Renewed</dt><dd id="detailRenewed">—</dd></div>
           <div><dt>Data cap</dt><dd id="detailCap">—</dd></div>
           <div><dt>Devices</dt><dd id="detailDevices">—</dd></div>
           <div><dt>Network</dt><dd>Preyone UltraNet Wi-Fi</dd></div>
@@ -1701,6 +1720,29 @@
         return d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' });
       }
 
+      // The holder phone is stored as the gateway's 2637XXXXXXXXX form; show a
+      // readable Zimbabwe number when it matches, otherwise the raw value.
+      function fmtHolderPhone(raw) {
+        var digits = String(raw == null ? '' : raw).replace(/\D/g, '');
+        if (!digits) return '';
+        if (digits.length === 12 && digits.indexOf('263') === 0) {
+          var n = digits.slice(3);
+          return '+263 ' + n.slice(0, 2) + ' ' + n.slice(2, 5) + ' ' + n.slice(5);
+        }
+        return String(raw).trim();
+      }
+
+      // A renewal extends the same voucher (same PIN) and resets its quota, so
+      // the label reports the last renewal while the tiles/expiry above already
+      // show the NEW plan parameters from the same API response.
+      function renewalText(j) {
+        var count = Number(j && j.renewalCount ? j.renewalCount : 0);
+        if (!count) return '—';
+        var when = j.lastRenewedAt ? fmtWhen(j.lastRenewedAt) : '';
+        var label = count > 1 ? count + ' renewals' : 'Renewed';
+        return when ? label + ' · ' + when + ' · quota reset' : label + ' · quota reset';
+      }
+
       function timeLeft(iso) {
         if (!iso) return '—';
         var ms = new Date(iso).getTime() - Date.now();
@@ -2058,6 +2100,10 @@
           bytesUsed: j.bytesUsed != null ? j.bytesUsed : (prev.bytesUsed != null ? prev.bytesUsed : null),
           bytesTotal: j.bytesTotal !== undefined ? j.bytesTotal : (prev.bytesTotal != null ? prev.bytesTotal : null),
           usageSource: j.usageSource || prev.usageSource || null,
+          holderName: j.holderName != null ? j.holderName : (prev.holderName || null),
+          holderPhone: j.holderPhone != null ? j.holderPhone : (prev.holderPhone || null),
+          renewalCount: j.renewalCount != null ? j.renewalCount : (prev.renewalCount || 0),
+          lastRenewedAt: j.lastRenewedAt !== undefined ? j.lastRenewedAt : (prev.lastRenewedAt || null),
           savedAt: Date.now(),
         };
         // Expired vouchers are the only records we ever drop.
@@ -2327,8 +2373,19 @@
             ? fmtMB(remaining) + ' left of ' + fmtMB(total) + '.'
             : 'Usage is being reconciled with the network.');
         var holder = j && j.holderName ? String(j.holderName).trim() : '';
+        var holderPhone = j && j.holderPhone ? fmtHolderPhone(j.holderPhone) : '';
         $('heroHolderName').textContent = holder;
-        $('heroHolder').hidden = !holder;
+        $('heroHolderPhone').textContent = holderPhone;
+        $('heroHolderPhone').hidden = !holderPhone;
+        $('heroHolder').hidden = !holder && !holderPhone;
+
+        // Renewal is a property of the SAME voucher row: the code never changes,
+        // the quota/expiry above are already the post-renewal values.
+        var renewalCount = Number(j && j.renewalCount ? j.renewalCount : 0);
+        var renewedChip = $('chipRenewed');
+        renewedChip.hidden = renewalCount <= 0;
+        renewedChip.textContent = renewalCount > 1 ? 'RENEWED ×' + renewalCount : 'RENEWED';
+        $('detailRenewed').textContent = renewalText(j);
 
         $('lastUpdated').textContent = 'Updated ' + fmtClock(Date.now()) + ' · refreshes every 15s';
 
@@ -2396,8 +2453,17 @@
 
         setNetBadge('UPDATING…');
 
-        fetch('/api/check-usage?' + qs.toString(), { credentials: 'same-origin' })
-          .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        // A poll that hangs must not freeze the app on a weak hotspot: abort
+        // after 12s, keep the last figures on screen and retry on the next tick.
+        var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        var timeoutId = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 12000) : null;
+        function settle() { if (timeoutId) { clearTimeout(timeoutId); timeoutId = null; } }
+
+        fetch('/api/check-usage?' + qs.toString(), {
+          credentials: 'same-origin',
+          signal: ctrl ? ctrl.signal : undefined,
+        })
+          .then(function (r) { settle(); return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
           .then(function (res) {
             if (seq !== usageSeq) return;
             if (!res.ok || res.body.error) {
@@ -2411,7 +2477,7 @@
             // switching hide it explicitly.
             render(res.body);
           })
-          .catch(function () { if (seq === usageSeq) renderError(true); });
+          .catch(function () { settle(); if (seq === usageSeq) renderError(true); });
       }
 
       // Blank every stale figure so a dead PIN's numbers can never sit next to
@@ -2434,9 +2500,11 @@
         $('detailActivated').textContent = '—';
         $('detailExpires').textContent = '—';
         $('detailTimeLeft').textContent = '—';
+        $('detailRenewed').textContent = '—';
         $('detailDevices').textContent = '—';
         $('detailCap').textContent = '—';
         $('planChip').hidden = true;
+        $('chipRenewed').hidden = true;
         $('chipOnline').hidden = true;
         setWifi(false);
         $('gaugeFigure').removeAttribute('hidden');
@@ -2461,6 +2529,8 @@
         $('heroSub').textContent = 'Enter your new PIN below to see its balance and records.';
         $('metaTier').textContent = 'PREYONE ULTRANET';
         $('heroHolderName').textContent = '';
+        $('heroHolderPhone').textContent = '';
+        $('heroHolderPhone').hidden = true;
         $('heroHolder').hidden = true;
 
         setAlert('over', 'VOUCHER EXPIRED OR USED UP',
@@ -2537,6 +2607,8 @@
           $('heroTitle').textContent = 'Checking voucher…';
           $('heroSub').textContent = 'Looking up ••••' + v.slice(-4) + '…';
           $('heroHolderName').textContent = '';
+          $('heroHolderPhone').textContent = '';
+          $('heroHolderPhone').hidden = true;
           $('heroHolder').hidden = true;
         }
         $('detailStatus').textContent = 'CHECKING…';
@@ -2867,12 +2939,15 @@
         startPolling();
       }
 
-      // Refresh when the app returns to the foreground.
+      // Refresh when the app returns to the foreground; stop the 15s poll in
+      // the background so a phone with the app tucked away stays fast and cool.
       document.addEventListener('visibilitychange', function () {
-        if (!document.hidden && state.voucher) {
+        if (document.hidden) { stopPolling(); return; }
+        if (state.voucher) {
           checkUsage();
           fetchHistory(true);
           fetchPendingAlerts();
+          startPolling();
         }
       });
 
