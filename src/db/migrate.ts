@@ -184,6 +184,34 @@ const SQL = `
   CREATE INDEX IF NOT EXISTS idx_wispr_user_id ON wispr_profiles (user_id);
   CREATE INDEX IF NOT EXISTS idx_wispr_mac_address ON wispr_profiles (mac_address);
 
+  -- Per-device session ledger written by the captive-portal redemption route
+  -- (src/routes/portal.ts) and read by the WiFi dashboard. It existed on live
+  -- databases but was never mirrored here, so a fresh install could not redeem.
+  CREATE TABLE IF NOT EXISTS active_sessions (
+    id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    session_token         TEXT UNIQUE,
+    user_id               UUID REFERENCES users(id) ON DELETE SET NULL,
+    voucher_id            UUID,
+    voucher_code          TEXT,
+    client_mac            TEXT,
+    client_ip             INET,
+    package_tier          TEXT,
+    duration_min          INTEGER,
+    bandwidth_mbps_up     INTEGER,
+    bandwidth_mbps_down   INTEGER,
+    data_limit_gb         NUMERIC(10,2),
+    is_uncapped           BOOLEAN NOT NULL DEFAULT FALSE,
+    started_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at            TIMESTAMPTZ,
+    last_seen_at          TIMESTAMPTZ,
+    status                TEXT NOT NULL DEFAULT 'active',
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_active_sessions_token ON active_sessions (session_token);
+  CREATE INDEX IF NOT EXISTS idx_active_sessions_voucher ON active_sessions (voucher_code);
+  CREATE INDEX IF NOT EXISTS idx_active_sessions_status ON active_sessions (status);
+
   CREATE TABLE IF NOT EXISTS access_log (
     id             BIGSERIAL PRIMARY KEY,
     user_id        UUID REFERENCES users(id) ON DELETE SET NULL,
@@ -959,6 +987,34 @@ const SQL = `
   );
   CREATE INDEX IF NOT EXISTS idx_company_permissions_company ON company_permissions (company_id);
 
+  -- Company profile (single source of truth for receipts/notifications).
+  -- Created BEFORE admin_users.portal_company_id references it: on a fresh
+  -- database the FK below used to fail because this block lived much later
+  -- (it only ever worked on databases where companies pre-existed).
+  CREATE TABLE IF NOT EXISTS companies (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name           TEXT NOT NULL DEFAULT 'Preyone',
+    tagline        TEXT,
+    address        TEXT,
+    email          TEXT,
+    support_phone  TEXT,
+    website        TEXT,
+    logo_path      TEXT,
+    currency       TEXT NOT NULL DEFAULT 'USD',
+    tax_pct        NUMERIC(5,2) NOT NULL DEFAULT 0,
+    invoice_prefix TEXT NOT NULL DEFAULT 'INV',
+    quote_prefix   TEXT NOT NULL DEFAULT 'QT',
+    receipt_footer TEXT,
+    terms_text     TEXT,
+    updated_by     UUID REFERENCES admin_users(id) ON DELETE SET NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  ALTER TABLE companies ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+  INSERT INTO companies (name, tagline, email, support_phone, currency, tax_pct)
+  SELECT 'Preyone', 'Connecting People. Powering Business.', 'info@preyone.com', '+263771327202', 'USD', 0
+  WHERE NOT EXISTS (SELECT 1 FROM companies);
+
   -- Level 1 company admins belong to a transit company; NULL (Level 0) means platform ops
   ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS company_id UUID REFERENCES transit_companies(id);
   CREATE INDEX IF NOT EXISTS idx_admin_users_company ON admin_users (company_id);
@@ -1207,6 +1263,10 @@ const SQL = `
   -- Long-form product description shown in the till, invoice line picker and
   -- stock manager. Added after the table so older databases upgrade in place.
   ALTER TABLE pos_products ADD COLUMN IF NOT EXISTS description TEXT;
+  -- Tenant scoping: added by the v3.5 multi-tenant work on live databases but
+  -- never mirrored here, so a fresh install failed when the tenant index was
+  -- created below. companies exists at this point (created before admin_users).
+  ALTER TABLE pos_products ADD COLUMN IF NOT EXISTS company_id UUID REFERENCES companies(id) ON DELETE SET NULL;
 
   -- SKU and barcode uniqueness is per tenant, created by
   -- v3_5_tenant_catalog.sql as (company_id, sku) / (company_id, barcode).
@@ -1348,30 +1408,7 @@ const SQL = `
   CREATE INDEX IF NOT EXISTS idx_pos_doc_pay_method   ON pos_document_payments (method);
   CREATE INDEX IF NOT EXISTS idx_pos_doc_pay_paid_at  ON pos_document_payments (paid_at);
 
-  -- Company profile (single source of truth for receipts/notifications)
-  CREATE TABLE IF NOT EXISTS companies (
-    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name           TEXT NOT NULL DEFAULT 'Preyone',
-    tagline        TEXT,
-    address        TEXT,
-    email          TEXT,
-    support_phone  TEXT,
-    website        TEXT,
-    logo_path      TEXT,
-    currency       TEXT NOT NULL DEFAULT 'USD',
-    tax_pct        NUMERIC(5,2) NOT NULL DEFAULT 0,
-    invoice_prefix TEXT NOT NULL DEFAULT 'INV',
-    quote_prefix   TEXT NOT NULL DEFAULT 'QT',
-    receipt_footer TEXT,
-    terms_text     TEXT,
-    updated_by     UUID REFERENCES admin_users(id) ON DELETE SET NULL,
-    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
-  );
-  ALTER TABLE companies ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
-  INSERT INTO companies (name, tagline, email, support_phone, currency, tax_pct)
-  SELECT 'Preyone', 'Connecting People. Powering Business.', 'info@preyone.com', '+263771327202', 'USD', 0
-  WHERE NOT EXISTS (SELECT 1 FROM companies);
+  -- Company profile block now lives earlier (before admin_users.portal_company_id).
 
   -- Historical currency totals that were kept outside the itemised ledger
   -- (e.g. the ZAR summary at the top of the ZIM client workbook). Keeping
@@ -1594,6 +1631,13 @@ const SQL = `
   CREATE UNIQUE INDEX IF NOT EXISTS idx_ruijie_vouchers_code_no ON ruijie_vouchers (code_no);
   CREATE INDEX IF NOT EXISTS idx_ruijie_vouchers_payment ON ruijie_vouchers (payment_id);
   CREATE INDEX IF NOT EXISTS idx_ruijie_vouchers_tier ON ruijie_vouchers (tier_name);
+  -- Pre-minted stock pool (src/services/voucherPool.ts): codes minted in Ruijie
+  -- ahead of time are claimed atomically per payment. Applied out-of-band on
+  -- live databases originally; mirror it so fresh installs serve pooled stock.
+  ALTER TABLE ruijie_vouchers ADD COLUMN IF NOT EXISTS pool_status TEXT NOT NULL DEFAULT 'available';
+  ALTER TABLE ruijie_vouchers ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ;
+  CREATE INDEX IF NOT EXISTS idx_ruijie_vouchers_pool
+    ON ruijie_vouchers (tier_name, pool_status) WHERE payment_id IS NULL;
 
   -- â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• Multi-device Voucher Binding â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
   -- One voucher code can authorize several devices (a phone, a laptop, a TV).
@@ -1750,6 +1794,10 @@ const SQL = `
   ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS batch_index      INTEGER;
   ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS batch_count      INTEGER;
   ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS batch_digest     TEXT;
+  -- First device that consumed the code (src/models/voucher.ts markVoucherRedeemed).
+  -- Present on live databases, never mirrored here.
+  ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS client_mac       TEXT;
+  ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS client_ip        INET;
 
   INSERT INTO settings (key, value) VALUES ('voucher_shelf_life_days', '90') ON CONFLICT (key) DO NOTHING;
 
