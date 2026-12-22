@@ -459,10 +459,11 @@ const codes = a.voucher_data?.codes;
     return () => clearInterval(interval);
   }, [packages]);
 
-  const generateCode = useCallback((tier: string) => {
-    const prefix = tier.slice(0, 4);
-    const rand = Math.random().toString(36).substring(2, 8);
-    return (prefix + '-' + rand).toLowerCase();
+  const generateCode = useCallback((_tier: string) => {
+    // 6-digit numeric PIN (leading zeros allowed). Kept as a string so the
+    // voucher code is never mangled by number formatting.
+    const n = Math.floor(Math.random() * 1_000_000);
+    return String(n).padStart(6, '0');
   }, []);
 
   const selectPackage = useCallback((tier: string) => {
@@ -2108,6 +2109,11 @@ const codes = a.voucher_data?.codes;
                           <span className="live-dot" />In use
                         </span>
                       )}
+                      {!bound && v.status === 'Active' && !v.deleted_at && (
+                        <span className="badge badge--offline" title="Voucher is active but no device is currently online">
+                          <span className="live-dot" />Offline
+                        </span>
+                      )}
                       {(v.renewal_count ?? 0) > 0 && (
                         <span
                           className="badge badge--renewal"
@@ -2360,6 +2366,9 @@ const codes = a.voucher_data?.codes;
                   )}
                   {activeDevices > 0 && (
                     <span className="badge badge--live"><span className="live-dot" />In use</span>
+                  )}
+                  {activeDevices === 0 && v.status === 'Active' && !v.deleted_at && (
+                    <span className="badge badge--offline"><span className="live-dot" />Offline</span>
                   )}
                   <span className="vd-head__package">{v.package_tier || 'Custom'}</span>
                 </div>

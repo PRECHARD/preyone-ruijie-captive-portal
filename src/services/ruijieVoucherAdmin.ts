@@ -103,6 +103,10 @@ export interface RuijieVoucherPatch {
   maxClients?: number;
   downloadRateLimit?: number;
   uploadRateLimit?: number;
+  /** Holder metadata (stored by Ruijie console voucher API). */
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
 }
 
 export interface RuijieVoucherSyncResult {
@@ -197,8 +201,8 @@ export async function syncRuijieVoucher(
 
   // The cloud console's edit endpoint only accepts editable policy fields.
   // Expiry is derived from the profile/period and is re-armed by `reset`, not
-  // by writing an expiry timestamp. Only call update when a package swap
-  // actually changes the policy.
+  // by writing an expiry timestamp. Only call update when a package swap or
+  // holder metadata changes.
   const policyChanged =
     patch.userGroupId !== undefined ||
     patch.profileId !== undefined ||
@@ -206,7 +210,10 @@ export async function syncRuijieVoucher(
     patch.quotaMb !== undefined ||
     patch.maxClients !== undefined ||
     patch.downloadRateLimit !== undefined ||
-    patch.uploadRateLimit !== undefined;
+    patch.uploadRateLimit !== undefined ||
+    patch.firstName !== undefined ||
+    patch.lastName !== undefined ||
+    patch.phone !== undefined;
 
   if (policyChanged) {
     const body = cleanBody({
@@ -234,6 +241,9 @@ export async function syncRuijieVoucher(
       comment: remote.comment,
       disableStatus: remote.disableStatus,
       limitClients: remote.limitClients,
+      firstName: patch.firstName ?? remote.firstName,
+      lastName: patch.lastName ?? remote.lastName,
+      phone: patch.phone ?? remote.phone,
     });
     await postVoucherAction(
       WEB_UPDATE_URL,

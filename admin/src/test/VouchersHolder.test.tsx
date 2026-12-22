@@ -435,6 +435,17 @@ describe('Voucher list liveness', () => {
     expect(api.get).not.toHaveBeenCalledWith('/vouchers?pageSize=200&page=2');
   });
 
+  it('shows a red Offline tag for an active voucher with no devices online', async () => {
+    listState.rows = [
+      { ...listState.defaultRow, id: 'v-offline', code: 'offline-code', status: 'Active', device_count: 0 },
+    ];
+    render(<Vouchers />);
+    const row = await (async () => (await screen.findByRole('button', { name: 'View details for voucher offline-code' })).closest('tr') as HTMLElement)();
+    expect(within(row).getByText('Active')).toHaveClass('badge--yes');
+    expect(within(row).getByText('Offline')).toHaveClass('badge--offline');
+    expect(within(row).queryByText('In use')).toBeNull();
+  });
+
   it('flags a bound voucher with a status badge and a live In use chip', async () => {
     listState.rows = [
       { ...listState.defaultRow, id: 'v-live', code: 'live-code', status: 'Active', device_count: 2 },

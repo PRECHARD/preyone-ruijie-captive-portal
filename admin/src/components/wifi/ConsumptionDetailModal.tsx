@@ -332,7 +332,9 @@ export default function ConsumptionDetailModal({ code, row, onClose }: Props) {
               ? <span className="badge badge--live"><span className="live-dot" />Online</span>
               : sale && (sale.device_count ?? 0) > 0
                 ? <span className="badge badge--live"><span className="live-dot" />In use</span>
-                : null}
+                : row && ['ok', 'low', 'critical', 'exhausted', 'unlimited'].includes(row.status)
+                  ? <span className="badge badge--offline"><span className="live-dot" />Offline</span>
+                  : null}
             {sale && <span className={`badge badge--${statusTone(sale.status)}`}>{sale.status || 'Unknown'}</span>}
           </span>
         </div>

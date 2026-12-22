@@ -132,6 +132,11 @@ export interface RuijieVoucher {
   onlineStatus?: boolean | number | string;
   packageName?: string;
   disableStatus?: number;
+  /** Holder metadata (stored by Ruijie console voucher API). */
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
+  email?: string;
 }
 
 function toNum(v: unknown): number | undefined {
@@ -326,6 +331,12 @@ export interface CreateRuijieVoucherInput {
   comment?: string;
   /** Per-request timeout. The default axios client timeout is 15s. */
   timeoutMs?: number;
+  /** Voucher holder first name (Ruijie console field, max 60 chars). */
+  firstName?: string;
+  /** Voucher holder last name (Ruijie console field, max 60 chars). */
+  lastName?: string;
+  /** Voucher holder phone (Ruijie console field, numeric, max 25 chars). */
+  phone?: string;
 }
 
 export async function createRuijieVoucher(input: CreateRuijieVoucherInput): Promise<RuijieVoucher> {
@@ -335,9 +346,24 @@ export async function createRuijieVoucher(input: CreateRuijieVoucherInput): Prom
   return withRateLimitRetry(() => withTokenRefresh(async (accessToken) => {
     const cfg = getConfig();
     const comment = (input.comment || '').slice(0, 50);
+    const firstName = input.firstName?.trim().slice(0, 60) || undefined;
+    const lastName = input.lastName?.trim().slice(0, 60) || undefined;
+    const phone = input.phone?.replace(/\D+/g, '').slice(0, 25) || undefined;
     const res = await client().post(
       `${VOUCHER_CREATE_URL}/${cfg.groupId}?access_token=${encodeURIComponent(accessToken)}`,
-      { quantity: 1, profile: input.profile, userGroupId: input.userGroupId, comment },
+      {
+        quantity: 1,
+        profile: input.profile,
+        userGroupId: input.userGroupId,
+        comment,
+        // Numeric 6-digit PINs (Ruijie createCodeType 3). Existing alphanumeric
+        // vouchers remain redeemable because auth stores/looks up code strings.
+        createCodeType: '3',
+        codeSize: 6,
+        ...(firstName ? { firstName } : {}),
+        ...(lastName ? { lastName } : {}),
+        ...(phone ? { phone } : {}),
+      },
       {
         headers: { 'Content-Type': 'application/json' },
         ...(input.timeoutMs != null ? { timeout: input.timeoutMs } : {}),
@@ -359,6 +385,9 @@ export async function createRuijieVoucher(input: CreateRuijieVoucherInput): Prom
       profile: entry?.profile != null ? String(entry.profile) : input.profile,
       userGroupId: entry?.userGroupId != null ? String(entry.userGroupId) : input.userGroupId,
       comment,
+      firstName: entry?.firstName != null ? String(entry.firstName) : firstName,
+      lastName: entry?.lastName != null ? String(entry.lastName) : lastName,
+      phone: entry?.phone != null ? String(entry.phone) : phone,
     };
   }));
 }
@@ -471,6 +500,10 @@ export async function getRuijieVouchers(input: GetRuijieVouchersInput = {}): Pro
         onlineStatus: v.onlineStatus ?? v.online_status,
         packageName: v.packageName != null ? String(v.packageName) : undefined,
         disableStatus: toNum(v.disableStatus ?? v.disable_status),
+        firstName: v.firstName != null ? String(v.firstName) : v.first_name != null ? String(v.first_name) : undefined,
+        lastName: v.lastName != null ? String(v.lastName) : v.last_name != null ? String(v.last_name) : undefined,
+        phone: v.phone != null ? String(v.phone) : undefined,
+        email: v.email != null ? String(v.email) : undefined,
       }));
     });
   } catch (err) {

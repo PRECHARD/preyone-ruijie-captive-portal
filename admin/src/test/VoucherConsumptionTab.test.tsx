@@ -78,6 +78,24 @@ describe('VoucherConsumptionTab', () => {
     expect(document.querySelectorAll('.un-consume__tick').length).toBeGreaterThan(0);
   });
 
+  it('shows a red Offline tag for active vouchers that are not online', async () => {
+    apiState.get.mockResolvedValue(payload({
+      rows: [
+        row({ code: 'off1', pct: 10, status: 'ok', onlineNow: false }),
+        row({ code: 'on1', pct: 10, status: 'ok', onlineNow: true, activeDevices: 1 }),
+        row({ code: 'idle1', pct: 0, status: 'idle', onlineNow: false }),
+      ],
+      summary: { total: 3, ok: 2, low: 0, critical: 0, exhausted: 0, unlimited: 0, idle: 1, disabled: 0, expired: 0 },
+    }));
+    render(<VoucherConsumptionTab />);
+    await waitFor(() => expect(screen.getByText('off1')).toBeTruthy());
+    expect(screen.getAllByText('Offline').length).toBeGreaterThan(0);
+    expect(screen.getByText(/1 online/)).toBeTruthy();
+    // idle voucher is not "active but offline"
+    const idleRow = screen.getByText('idle1').closest('tr');
+    expect(idleRow?.textContent).not.toContain('Offline');
+  });
+
   it('shows used / Unlimited dynamically for uncapped bundles', async () => {
     render(<VoucherConsumptionTab />);
     await waitFor(() => expect(screen.getByText('unl1')).toBeTruthy());

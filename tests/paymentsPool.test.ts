@@ -178,6 +178,9 @@ describe('payments voucher pool', () => {
     expect(res.body.state).toBe('completed');
     expect(res.body.voucherCode).toBe('MINT456');
     expect(claimPooledVoucher).toHaveBeenCalled();
-    expect(mintRuijieVoucherForTier).toHaveBeenCalledWith('PreLite', 'Payment pay-pool');
+    expect(mintRuijieVoucherForTier).toHaveBeenCalledWith('PreLite', 'Payment pay-pool', {
+      holderName: 'Tendai Moyo',
+      holderPhone: '263771234567',
+    });
   });
 });

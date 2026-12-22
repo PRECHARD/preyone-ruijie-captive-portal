@@ -4,6 +4,7 @@ import {
   isRuijieCloudConfigured as ruijieConfigured,
   RuijieApiError,
 } from './ruijieCloud';
+import { toRuijieHolderFields } from './voucherHolder';
 
 export interface RuijieProfileMapping {
   ruijie_user_group_id: string;
@@ -46,6 +47,12 @@ export interface MintedRuijieVoucher {
   comment: string;
 }
 
+export interface MintRuijieVoucherOptions {
+  timeoutMs?: number;
+  holderName?: string | null;
+  holderPhone?: string | null;
+}
+
 /**
  * Mint a single Ruijie Cloud voucher for a tier. Throws RuijieApiError when the
  * tier has no active mapping (unmapped = cannot be sold) or the API rejects the
@@ -54,18 +61,23 @@ export interface MintedRuijieVoucher {
 export async function mintRuijieVoucherForTier(
   tierName: string,
   comment?: string,
-  options: { timeoutMs?: number } = {}
+  options: MintRuijieVoucherOptions = {}
 ): Promise<MintedRuijieVoucher> {
   const profile = await findRuijieProfile(tierName);
   if (!profile) {
     throw new RuijieApiError('unmapped_tier', `Package tier '${tierName}' has no active Ruijie Cloud profile mapping`);
   }
   const cleanComment = (comment || '').slice(0, 50);
+  const holder = toRuijieHolderFields({
+    holderName: options.holderName,
+    holderPhone: options.holderPhone,
+  });
   const voucher = await createRuijieVoucher({
     profile: profile.ruijie_profile_uuid,
     userGroupId: profile.ruijie_user_group_id,
     comment: cleanComment,
     timeoutMs: options.timeoutMs,
+    ...holder,
   });
   return {
     codeNo: voucher.codeNo,

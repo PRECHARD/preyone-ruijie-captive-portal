@@ -538,7 +538,13 @@ export default function VoucherConsumptionTab() {
                           {row.maxDevices ? `/${row.maxDevices}` : ''} online
                         </span>
                       )
-                      : <span className="un-consume__muted">—</span>}
+                      : ['ok', 'low', 'critical', 'exhausted', 'unlimited'].includes(row.status)
+                        ? (
+                          <span className="badge badge--offline">
+                            <span className="live-dot" />Offline
+                          </span>
+                        )
+                        : <span className="un-consume__muted">—</span>}
                   </td>
                   <td>
                     <span className="un-consume__alerts">

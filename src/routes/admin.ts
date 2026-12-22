@@ -53,6 +53,7 @@ import {
   syncRuijieVoucher,
   type RuijieVoucherSyncResult,
 } from '../services/ruijieVoucherAdmin';
+import { normalizeHolderName, normalizeHolderPhone, toRuijieHolderFields } from '../services/voucherHolder';
 import { TIER_CATALOG } from './subscription';
 import { initiateVoucherSaleIntent, voucherSaleMethodLabel } from './payments';
 import { buildSubscriptionInvoicePdf } from '../services/subscriptionInvoicePdf';
@@ -104,9 +105,28 @@ interface StaffRuijieMint {
   userGroupId: string;
   expiryTime: number | null;
 }
-async function staffRuijieMint(packageTier: string, comment: string): Promise<StaffRuijieMint | null> {
+interface StaffRuijieMintOptions {
+  holderName?: string | null;
+  holderPhone?: string | null;
+}
+
+function generateNumericPin(length = 6): string {
+  // 6-digit numeric PIN, string-preserving leading zeros.
+  const max = 10 ** length;
+  const n = crypto.randomInt(0, max);
+  return String(n).padStart(length, '0');
+}
+
+async function staffRuijieMint(
+  packageTier: string,
+  comment: string,
+  options: StaffRuijieMintOptions = {}
+): Promise<StaffRuijieMint | null> {
   if (!isRuijieCloudConfigured()) return null;
-  const minted = await mintRuijieVoucherForTier(packageTier, comment);
+  const minted = await mintRuijieVoucherForTier(packageTier, comment, {
+    holderName: options.holderName,
+    holderPhone: options.holderPhone,
+  });
   return {
     code: minted.codeNo,
     profile: minted.profile,
@@ -294,7 +314,7 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
 
   const saleMethod = paymentMethod && paymentMethod.trim() ? paymentMethod.trim() : 'Cash';
   const saleReference = paymentReference && paymentReference.trim() ? paymentReference.trim() : null;
-  const holderNameValue = holderName && holderName.trim() ? holderName.trim().slice(0, 120) : null;
+  const holderNameValue = normalizeHolderName(holderName) ? normalizeHolderName(holderName)!.slice(0, 120) : null;
   const holderPhoneValue = holderPhone && holderPhone.trim() ? holderPhone.trim().slice(0, 32) : null;
 
   // Mobile-money rails are payment-first: the voucher is minted DISABLED and
@@ -318,7 +338,7 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
   let maxDevices: number | null = null;
   let resolvedPackageTier: string | null = null;
 
-  if (!code) { res.status(422).json({ error: 'code is required' }); return; }
+  if (!code && !isRuijieCloudConfigured()) { res.status(422).json({ error: 'code is required' }); return; }
 
   // Voucher security: never issue a voucher that is already expired. An
   // explicit expiresAt overrides the default shelf window; an absent one
@@ -370,13 +390,18 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
     if (!resolvedPackageTier) {
       throw new RuijieApiError('missing_tier', 'Ruijie Cloud requires a package tier to mint a voucher');
     }
-    ruijieMint = await staffRuijieMint(resolvedPackageTier, `Staff sale by ${req.adminUser!.fullName}`);
+    ruijieMint = await staffRuijieMint(resolvedPackageTier, `Staff sale by ${req.adminUser!.fullName}`, {
+      holderName: holderNameValue,
+      holderPhone: holderPhoneValue,
+    });
   }
   // Canonical stored PIN is lowercase. Authentication is case-insensitive
   // (gateway + portal compare UPPER(code)), and every output path renders the
   // stored code, so one case at the source keeps preview/JPEG/PDF/print/share,
   // admin lists and copy-PIN all presenting the same lowercase PIN.
-  const voucherCode = ruijieMint ? ruijieMint.code : String(code).trim().toLowerCase();
+  const voucherCode = ruijieMint
+    ? ruijieMint.code
+    : (code ? String(code).trim().toLowerCase() : generateNumericPin());
 
   const security = prepareVoucherSecurity({
     code: voucherCode,
@@ -674,7 +699,8 @@ async function loadScopedVoucher(
   let sql = `SELECT id, code, package_tier, expires_at, is_disabled, deleted_at, used_count, max_uses,
                     price_amount, duration_min, data_limit_gb, is_uncapped,
                     bandwidth_mbps_up, bandwidth_mbps_down, max_devices, activated_at, voided_at,
-                    serial_no, signature, shelf_expires_at, batch_id, batch_index, batch_count, batch_digest
+                    serial_no, signature, shelf_expires_at, batch_id, batch_index, batch_count, batch_digest,
+                    holder_name, holder_phone
              FROM vouchers v WHERE v.id = $1 AND v.deleted_at IS NULL`;
   if (role === 'Staff') {
     params.push(adminUserId);
@@ -787,6 +813,16 @@ adminRouter.patch('/vouchers/:id', async (req: Request, res: Response) => {
     voucher.id,
     `Holder for ${voucher.code}: name="${holderName ?? ''}" phone="${holderPhone ?? ''}"`
   );
+
+  // Best-effort: keep Ruijie Cloud holder metadata in sync with admin edits.
+  try {
+    const remote = await findRuijieVoucherByCode(voucher.code);
+    if (remote) {
+      await syncRuijieVoucher(remote, toRuijieHolderFields({ holderName, holderPhone }));
+    }
+  } catch (err) {
+    console.warn(`[admin] holder sync to Ruijie failed for ${voucher.code}: ${err instanceof Error ? err.message : String(err)}`);
+  }
   res.json(rows[0]);
 });
 
@@ -3317,7 +3353,7 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
 
   const saleMethod = paymentMethod && paymentMethod.trim() ? paymentMethod.trim() : 'Cash';
   const saleReference = paymentReference && paymentReference.trim() ? paymentReference.trim() : null;
-  const holderNameValue = holderName && holderName.trim() ? holderName.trim().slice(0, 120) : null;
+  const holderNameValue = normalizeHolderName(holderName) ? normalizeHolderName(holderName)!.slice(0, 120) : null;
   const holderPhoneValue = holderPhone && holderPhone.trim() ? holderPhone.trim().slice(0, 32) : null;
 
   // Mobile-money rails are payment-first (see POST /vouchers): the batch is
@@ -3368,20 +3404,20 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
   if (pkgs.length === 0) { res.status(422).json({ error: 'Package not found' }); return; }
   const pkg = pkgs[0];
 
-  const slug = packageTier.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-
   // Ruijie Cloud: mint all codes up front (one API call each, quantity=1) so the
   // HTTP work never happens inside the DB transaction.
   let ruijieMints: StaffRuijieMint[] = [];
   if (isRuijieCloudConfigured()) {
     for (let i = 0; i < count; i++) {
-      const m = await staffRuijieMint(packageTier, `Bulk by ${req.adminUser!.fullName}`);
+      const m = await staffRuijieMint(packageTier, `Bulk by ${req.adminUser!.fullName}`, {
+        holderName: holderNameValue,
+        holderPhone: holderPhoneValue,
+      });
       if (!m) break;
       ruijieMints.push(m);
     }
   }
   const created: any[] = [];
-  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
   const ceoBatchId = crypto.randomUUID();
   const ceoSaleIds: string[] = [];
   const shelfDays = await loadShelfDays();
@@ -3390,10 +3426,7 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
   try {
     await client.query('BEGIN');
     for (let i = 0; i < count; i++) {
-      const bytes = crypto.randomBytes(4);
-      let rand = '';
-      for (let j = 0; j < 4; j++) rand += chars[bytes[j] % chars.length];
-      const code = ruijieMints.length > i ? ruijieMints[i].code : `${slug}-${rand}`.toLowerCase();
+      const code = ruijieMints.length > i ? ruijieMints[i].code : generateNumericPin();
 
       const security = prepareVoucherSecurity({
         code,
@@ -3402,10 +3435,12 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
         explicitExpiresAt: explicitExpiry.expiresAt,
       });
 
+      const ruijieMint = ruijieMints.length > i ? ruijieMints[i] : null;
       const { rows } = await client.query(
-        `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, holder_name, holder_phone, serial_no, signature, shelf_expires_at, batch_id, batch_index, batch_count, is_disabled)
-         VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING *`,
+        `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, holder_name, holder_phone, ruijie_sync_status, ruijie_voucher_id, serial_no, signature, shelf_expires_at, batch_id, batch_index, batch_count, is_disabled)
+         VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) RETURNING *`,
         [code, pkg.duration_min, security.expires_at, pkg.data_limit_gb, pkg.is_uncapped, pkg.bandwidth_mbps_up, pkg.bandwidth_mbps_down, req.adminUser!.id, priceAmount || null, packageTier, pkg.max_devices, holderNameValue, holderPhoneValue,
+         ruijieMint ? 'synced' : null, ruijieMint ? ruijieMint.code : null,
          security.serial_no, security.signature, security.shelf_expires_at, ceoBatchId, i, count, !!rail]
       );
 
@@ -3545,9 +3580,9 @@ async function requireClockedIn(adminId: string): Promise<boolean> {
 
 // Staff submits an approval request
 adminRouter.post('/vouchers/request-approval', async (req: Request, res: Response) => {
-  const { requestType, packageTier, priceAmount, count, code, maxUses, paymentMethod, paymentReference } = req.body as {
+  const { requestType, packageTier, priceAmount, count, code, maxUses, paymentMethod, paymentReference, holderName, holderPhone } = req.body as {
     requestType: string; packageTier: string; priceAmount?: number; count?: number; code?: string; maxUses?: number;
-    paymentMethod?: string; paymentReference?: string;
+    paymentMethod?: string; paymentReference?: string; holderName?: string; holderPhone?: string;
   };
 
   if (!requestType || !packageTier) {
@@ -3567,11 +3602,19 @@ adminRouter.post('/vouchers/request-approval', async (req: Request, res: Respons
     res.status(403).json({ error: 'Only Staff need approval. Create vouchers directly.' }); return;
   }
 
+  const holderNameValue = normalizeHolderName(holderName) ? normalizeHolderName(holderName)!.slice(0, 120) : null;
+  const holderPhoneValue = holderPhone && holderPhone.trim() ? holderPhone.trim().slice(0, 32) : null;
   const { rows } = await pool.query(
     `INSERT INTO voucher_approvals (requested_by, requested_by_name, request_type, package_tier, voucher_count, price_amount, max_uses, voucher_data)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
     [req.adminUser!.id, req.adminUser!.fullName, requestType, packageTier, count || 1, priceAmount || null, maxUses || 1,
-     JSON.stringify({ code: code || null, paymentMethod: (paymentMethod && paymentMethod.trim()) ? paymentMethod.trim() : 'Cash', paymentReference: (paymentReference && paymentReference.trim()) ? paymentReference.trim() : null })]
+     JSON.stringify({
+       code: code || null,
+       paymentMethod: (paymentMethod && paymentMethod.trim()) ? paymentMethod.trim() : 'Cash',
+       paymentReference: (paymentReference && paymentReference.trim()) ? paymentReference.trim() : null,
+       holderName: holderNameValue,
+       holderPhone: holderPhoneValue,
+     })]
   );
 
   await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'voucher_approval_request', 'voucher_approval', rows[0].id,
@@ -3614,19 +3657,24 @@ adminRouter.post('/vouchers/approvals/:id/approve', requirePermission(PERMISSION
   if (pkgRes.rows.length === 0) { res.status(422).json({ error: 'Package not found' }); return; }
   const pkg = pkgRes.rows[0];
 
-  const slug = approval.package_tier.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
   const created: any[] = [];
   const count = approval.voucher_count || 1;
-  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
   const ceoSaleIds: string[] = [];
   const batchId = crypto.randomUUID();
   const shelfDays = await loadShelfDays();
 
   // Ruijie Cloud: mint all codes up front so HTTP work happens before BEGIN.
   let ruijieMints: StaffRuijieMint[] = [];
+  const approvalHolderName = normalizeHolderName(approval.voucher_data?.holderName) ? normalizeHolderName(approval.voucher_data?.holderName)!.slice(0, 120) : null;
+  const approvalHolderPhone = approval.voucher_data?.holderPhone && String(approval.voucher_data.holderPhone).trim()
+    ? String(approval.voucher_data.holderPhone).trim().slice(0, 32)
+    : null;
   if (isRuijieCloudConfigured()) {
     for (let i = 0; i < count; i++) {
-      const m = await staffRuijieMint(approval.package_tier, `Approval by ${req.adminUser!.fullName}`);
+      const m = await staffRuijieMint(approval.package_tier, `Approval by ${req.adminUser!.fullName}`, {
+        holderName: approvalHolderName,
+        holderPhone: approvalHolderPhone,
+      });
       if (!m) break;
       ruijieMints.push(m);
     }
@@ -3637,14 +3685,11 @@ adminRouter.post('/vouchers/approvals/:id/approve', requirePermission(PERMISSION
     await client.query('BEGIN');
 
     for (let i = 0; i < count; i++) {
-      const bytes = crypto.randomBytes(4);
-      let rand = '';
-      for (let j = 0; j < 4; j++) rand += chars[bytes[j] % chars.length];
       const voucherCode = ruijieMints.length > i
         ? ruijieMints[i].code
         : (approval.request_type === 'single' && approval.voucher_data?.code
           ? String(approval.voucher_data.code || '').trim().toLowerCase()
-          : `${slug}-${rand}`);
+          : generateNumericPin());
 
       const security = prepareVoucherSecurity({
         code: voucherCode,
@@ -3652,11 +3697,14 @@ adminRouter.post('/vouchers/approvals/:id/approve', requirePermission(PERMISSION
         shelfDays,
       });
 
+      const ruijieMint = ruijieMints.length > i ? ruijieMints[i] : null;
       const { rows: vrows } = await client.query(
-        `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, serial_no, signature, shelf_expires_at, batch_id, batch_index, batch_count)
-         VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *`,
+        `INSERT INTO vouchers (code, duration_min, max_uses, expires_at, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, sold_by, price_amount, package_tier, max_devices, holder_name, holder_phone, ruijie_sync_status, ruijie_voucher_id, serial_no, signature, shelf_expires_at, batch_id, batch_index, batch_count)
+         VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING *`,
          [voucherCode, pkg.duration_min, approval.max_uses || 1, pkg.data_limit_gb, pkg.is_uncapped, pkg.bandwidth_mbps_up, pkg.bandwidth_mbps_down,
           approval.requested_by, approval.price_amount || null, approval.package_tier, pkg.max_devices,
+          approvalHolderName, approvalHolderPhone,
+          ruijieMint ? 'synced' : null, ruijieMint ? ruijieMint.code : null,
           security.serial_no, security.signature, security.shelf_expires_at, batchId, i, count]
       );
 
@@ -3703,7 +3751,10 @@ adminRouter.post('/vouchers/approvals/:id/approve', requirePermission(PERMISSION
     await client.query(
       `UPDATE voucher_approvals SET status = 'approved', approved_by = $1, approved_by_name = $2, approved_at = NOW(), updated_at = NOW(), voucher_data = $3::jsonb
        WHERE id = $4`,
-      [req.adminUser!.id, req.adminUser!.fullName, JSON.stringify({ codes: created.map((v: any) => v.code) }), id]
+      [req.adminUser!.id, req.adminUser!.fullName, JSON.stringify({
+        ...(approval.voucher_data && typeof approval.voucher_data === 'object' ? approval.voucher_data : {}),
+        codes: created.map((v: any) => v.code),
+      }), id]
     );
 
     await client.query('COMMIT');

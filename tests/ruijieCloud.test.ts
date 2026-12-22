@@ -167,7 +167,26 @@ describe('createRuijieVoucher', () => {
     const voucher = await createRuijieVoucher({ profile, userGroupId, comment: 'Payment abc' });
     expect(voucher.codeNo).toBe('ABC123');
     const body = mocks.post.mock.calls[1][1];
-    expect(body).toMatchObject({ quantity: 1, profile, userGroupId, comment: 'Payment abc' });
+    expect(body).toMatchObject({ quantity: 1, profile, userGroupId, comment: 'Payment abc', createCodeType: '3', codeSize: 6 });
+  });
+
+  it('sends holder fields when creating a voucher', async () => {
+    mocks.post.mockResolvedValueOnce({ status: 200, data: { code: 0, accessToken: 'tok' } });
+    mocks.post.mockResolvedValueOnce({
+      status: 200,
+      data: { code: 0, voucherData: { code: 0, list: [{ codeNo: '445053', firstName: 'Jane', lastName: 'Doe', phone: '0770000000' }] } },
+    });
+    const out = await createRuijieVoucher({
+      profile,
+      userGroupId,
+      comment: 'holder test',
+      firstName: 'Jane',
+      lastName: 'Doe',
+      phone: '0770 000 000',
+    });
+    expect(out).toMatchObject({ codeNo: '445053', firstName: 'Jane', lastName: 'Doe', phone: '0770000000' });
+    const body = mocks.post.mock.calls[1][1] as any;
+    expect(body).toMatchObject({ createCodeType: '3', codeSize: 6, firstName: 'Jane', lastName: 'Doe', phone: '0770000000' });
   });
 
   it('truncates comment to 50 chars', async () => {
