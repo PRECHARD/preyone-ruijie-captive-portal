@@ -6,3 +6,11 @@ admin/dist/** -text
 # Lockfiles must stay exactly as the package manager wrote them.
 package-lock.json -text
 admin/package-lock.json -text
+
+# Frozen text locks are hashed from repository bytes. Pin them to LF on every
+# OS so the Windows working tree and Linux CI produce the same SHA-256.
+public/data.html text eol=lf
+public/success.html text eol=lf
+src/routes/usage.ts text eol=lf
+tests/dataPortal.test.ts text eol=lf
+tests/usageRoute.test.ts text eol=lf
