@@ -333,6 +333,21 @@
     }
     .conn-pill--idle .usage-badge { color: #67e8f9; }
 
+    /* Compact bar: the pill shrinks to the icon + a short label so the
+       sticky header stays slim while scrolling. Full text returns on top. */
+    .conn-pill__short {
+      display: none;
+      font-size: 0.58rem;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      color: inherit;
+    }
+    .data-top.is-scrolled .conn-pill .usage-badge { display: none; }
+    .data-top.is-scrolled .conn-pill__short { display: inline; }
+    .conn-pill--online .conn-pill__short { color: #6ef2a1; }
+    .conn-pill--offline .conn-pill__short { color: #f87171; }
+    .conn-pill--idle .conn-pill__short { color: #67e8f9; }
+
     /* ── Layout ──────────────────────────────────────────────────────── */
     .app-main {
       width: 100%;
@@ -1202,6 +1217,7 @@
                 </svg>
               </span>
               <span class="usage-badge" id="netBadge">CONNECTING…</span>
+              <span class="conn-pill__short" id="netBadgeShort"></span>
             </span>
           </div>
         </div>
@@ -1799,6 +1815,15 @@
         var b = $('netBadge');
         b.textContent = text;
         b.className = 'usage-badge' + (cls ? ' ' + cls : '');
+        // Compact-bar label: one or two words, same state as the full text.
+        var shortEl = $('netBadgeShort');
+        if (shortEl) {
+          var t = String(text || '');
+          shortEl.textContent = t.indexOf('ONLINE') !== -1 ? 'ON'
+            : t.indexOf('VOUCHER ENDED') !== -1 ? 'ENDED'
+            : t.indexOf('OFFLINE') !== -1 ? 'OFF'
+            : 'SYNC';
+        }
         // The pill around the Wi-Fi mark mirrors the same state, so the
         // connection indicator reads as one control in the sticky bar.
         var pill = $('connPill');

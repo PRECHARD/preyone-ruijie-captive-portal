@@ -133,5 +133,9 @@ describe('/data PWA revamp — holder phone, renewal display and responsiveness'
     expect(html).toMatch(/id="connPill"[\s\S]*?id="wifiState"[\s\S]*?id="netBadge"/);
     // ...and the duplicated ONLINE chip is gone from the hero.
     expect(html).not.toContain('id="chipOnline"');
+    // Compact bar collapses to icon + short label.
+    expect(html).toContain('id="netBadgeShort"');
+    expect(html).toContain('.data-top.is-scrolled .conn-pill .usage-badge { display: none; }');
+    expect(html).toContain(".conn-pill__short { display: inline; }");
   });
 });

@@ -5,7 +5,7 @@
   "unlock": "Explicit user approval required. Update this manifest with the new SHA-256 hashes when unlocking.",
   "hashNote": "Hashes are SHA-256 of the repository (LF) bytes. The locked files themselves are unchanged; .gitattributes pins them to LF so Windows checkouts and Linux CI agree.",
   "files": {
-    "public/data.html": "1088e3fa06242beed35bb6ae45488fffe9f48227ff4bf55b88ad9f7536076217",
+    "public/data.html": "746b294070e5b40ddad4a3b10cc2e6168c3d51655ec153867881c74ff7e7cdd0",
     "public/success.html": "32cd6cbe988723d6cbec7eb3939cba29a71fd72a64bd90f3d174bc59b3b5270a",
     "src/routes/usage.ts": "54335e601cd16dd596d85fd388a87243c85b89f52c92a0da536e412abe88b698",
     "tests/dataPortal.test.ts": "a4bf23cd152d58e8adedc9ad08aad16c56ae56004ab8b2a46031cd5a14a4447b",
