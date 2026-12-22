@@ -99,6 +99,25 @@
   const PENDING_PAYMENT_STORAGE_KEY = 'preyone:pending-payment:v1';
   const PENDING_PAYMENT_TTL_MS = 2 * 60 * 60 * 1000; // matches the status-token life
   const PAYMENT_POLL_WINDOW_MS = 15 * 60 * 1000;
+  // Last name the customer entered, so repeat buyers never retype it.
+  const LAST_NAME_STORAGE_KEY = 'preyone:last-name:v1';
+
+  function loadLastName() {
+    try {
+      var saved = localStorage.getItem(LAST_NAME_STORAGE_KEY) || '';
+      if (saved) return saved;
+      var account = JSON.parse(localStorage.getItem('portal_user') || 'null');
+      return account && typeof account.fullName === 'string' ? account.fullName : '';
+    } catch (_err) {
+      return '';
+    }
+  }
+
+  function saveLastName(name) {
+    var value = String(name || '').trim();
+    if (!value || /^guest user$/i.test(value)) return;
+    try { localStorage.setItem(LAST_NAME_STORAGE_KEY, value); } catch (_err) { /* private mode */ }
+  }
 
   function clearStoredPendingPayment() {
     try { localStorage.removeItem(PENDING_PAYMENT_STORAGE_KEY); } catch (_err) { /* private mode */ }
@@ -208,12 +227,12 @@
               </span>
             </label>
           </fieldset>
-          ${needsTierCapture ? `
           <div class="field" id="field-fullName">
             <label for="pesepay-fullName">Full Name / Company Name</label>
             <input type="text" id="pesepay-fullName" placeholder="Full Name or Company Name" autocomplete="name" required />
             <div class="field-error" id="pesepay-fullName-error"></div>
           </div>
+          ${needsTierCapture ? `
           <div class="field" id="field-contactPhone">
             <label for="pesepay-contactPhone">Primary Contact Number</label>
             <div class="phone-field">
@@ -279,6 +298,9 @@
 
     const form = modal.querySelector('#pesepay-form');
     const phoneEl = form.querySelector('#pesepay-phone');
+    const nameEl = form.querySelector('#pesepay-fullName');
+    // Prefill the name (account or last purchase) so a repeat buyer taps Pay.
+    if (nameEl) nameEl.value = loadLastName();
     const phoneErrorEl = form.querySelector('#pesepay-phone-error');
     const railLabelEl = form.querySelector('#rail-account-label');
     const railInstructionEl = form.querySelector('#rail-instruction-text');
@@ -555,6 +577,10 @@
       if (data.paymentId || data.transaction_id) qs.set('paymentId', data.paymentId || data.transaction_id);
       // Signed verify link: the voucher card renders it as a QR.
       if (data.verifyUrl) qs.set('verify', data.verifyUrl);
+      // Persisted serial + redeem-by deadline: the card must print the real
+      // serial from the record, never a client-invented one.
+      if (data.serialNo) qs.set('serial', data.serialNo);
+      if (data.shelfExpiresAt) qs.set('redeemBy', String(data.shelfExpiresAt));
       return qs;
     }
 
@@ -598,6 +624,8 @@
       var pkg = selectedPackage || (pendingSnapshot && pendingSnapshot.packageData) || {};
       var packageName = data.packageName || data.tier || pkg['data-tier'] || 'Prepaid';
       var ref = data.reference || data.referenceNumber || null;
+      var holderName = data.holderName || '';
+      var serialNo = data.serialNo || '';
       var qrSrc = data.verifyUrl ? voucherQrSrc(data.verifyUrl) : '';
       successWrapEl.innerHTML = [
         '<div class="pay-success">',
@@ -620,6 +648,8 @@
           : '',
         '<div class="pay-success-meta">',
         '<p><span>Package</span><strong>' + escapeHtml(packageName) + '</strong></p>',
+        holderName ? '<p><span>Holder</span><strong>' + escapeHtml(holderName) + '</strong></p>' : '',
+        serialNo ? '<p><span>Serial</span><strong>' + escapeHtml(serialNo) + '</strong></p>' : '',
         ref ? '<p><span>Reference</span><strong>' + escapeHtml(ref) + '</strong></p>' : '',
         '</div>',
         '<p class="pay-success-hint">Tap Connect now to activate this code on this device.</p>',
@@ -1032,19 +1062,23 @@
       phoneErrorEl.textContent = '';
 
 
-      // Tier capture for $4.99+
-      var price = parseFloat(packageData['data-amount']);
-      if (price >= 4.99) {
-        var nameInput = document.getElementById('pesepay-fullName');
-        var contactInput = document.getElementById('pesepay-contactPhone');
-        if (nameInput && !nameInput.value.trim()) {
-          phoneErrorEl.textContent = 'Full name is required.';
-          return;
-        }
-        if (contactInput && !contactInput.value.trim()) {
-          phoneErrorEl.textContent = 'Contact number is required.';
-          return;
-        }
+      // Name capture for every purchase (server enforces it too): an online
+      // voucher must be traceable to a person for accounting and forensics.
+      var nameInput = document.getElementById('pesepay-fullName');
+      var nameErrorEl = document.getElementById('pesepay-fullName-error');
+      var enteredName = nameInput ? nameInput.value.trim() : '';
+      if (enteredName.length < 2) {
+        if (nameErrorEl) nameErrorEl.textContent = 'Full name is required.';
+        if (nameInput) nameInput.focus();
+        return;
+      }
+      saveLastName(enteredName);
+
+      // Primary contact number is only collected for the tier-capture form.
+      var contactInput = document.getElementById('pesepay-contactPhone');
+      if (contactInput && !contactInput.value.trim()) {
+        phoneErrorEl.textContent = 'Contact number is required.';
+        return;
       }
 
       if (requiresIdentifier && !phone) {
@@ -1190,7 +1224,7 @@
   async function initiatePackagePayment(packageData, phone) {
     const fullNameInput = document.getElementById('pesepay-fullName');
     const contactPhoneInput = document.getElementById('pesepay-contactPhone');
-    const fullName = (fullNameInput ? fullNameInput.value.trim() : '') || 'Guest User';
+    const fullName = (fullNameInput ? fullNameInput.value.trim() : '');
     const contactPhone = contactPhoneInput ? zwPhoneWithCountryCode(contactPhoneInput.value) : '';
     const macAddress = ruijieParams.get('mac') || ruijieParams.get('clientMac') || ruijieParams.get('client_mac');
 

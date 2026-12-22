@@ -3,11 +3,6 @@
 
   var voucherCode = null;
 
-  function voucherSerial(code) {
-    var d = new Date();
-    return (code || 'PREYONE').slice(0, 3).toUpperCase() + d.getFullYear() + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2) + '-' + String(Math.floor(Math.random() * 9000) + 1000);
-  }
-
   function fmtDurShort(min) {
     if (!min) return '—';
     if (min < 60) return min + 'min';
@@ -15,6 +10,13 @@
     var m = min % 60;
     if (m === 0) return h + 'h';
     return h + 'h ' + m + 'min';
+  }
+
+  function fmtRedeemBy(value) {
+    if (!value) return '';
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-ZW', { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
   function calcValidUntil(data) {
@@ -75,7 +77,10 @@
     var validUntil = calcValidUntil(data);
     var dataVal = data.is_uncapped ? 'UNLIMITED DATA' : (data.data_limit_gb != null ? data.data_limit_gb + ' GB' : 'UNLIMITED');
     var bwVal = data.bandwidth_mbps_up ? data.bandwidth_mbps_up + ' Mbps' : '—';
-    var serial = voucherSerial(code);
+    // Persistent serial from the record only. A client-invented serial would
+    // contradict every other copy of this voucher (forensics/accounting).
+    var serial = data.serial_no ? String(data.serial_no) : '';
+    var redeemBy = fmtRedeemBy(data.shelf_expires_at);
     var holderName = String(data.holder_name || data.customer_name || '').trim() || '—';
 
     var W = 800, H = 450;
@@ -210,6 +215,12 @@
     while (ctx.measureText(vu).width > 140 && vu.length > 3) { vu = vu.slice(0, -1); }
     if (vu !== validUntil) vu += '..';
     ctx.fillText(vu, 380, fy + 18);
+    if (redeemBy) {
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '600 8px Montserrat, sans-serif';
+      ctx.fillText('Redeem By', 380, fy + 34);
+      ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '600 11px Montserrat, sans-serif';
+      ctx.fillText(redeemBy, 380, fy + 46);
+    }
     ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '600 8px Montserrat, sans-serif';
     ctx.fillText('PACKAGE', 560, fy);
     var pkgG = ctx.createLinearGradient(560, 0, 720, 0);
@@ -253,7 +264,7 @@
     ctx.fillStyle = '#64748b';
     ctx.font = '600 10px Montserrat, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText('SN: ' + serial, W - 14, H - 10);
+    if (serial) ctx.fillText('SN: ' + serial, W - 14, H - 10);
 
     // Verification QR (signed link) - bottom-left, same placement, labels and
     // colours as the admin/POS card and the server PNG renderer, so every

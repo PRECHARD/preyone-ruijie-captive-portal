@@ -7,7 +7,7 @@
     "src/services/voucherSecurity.ts": "fc959fe3f62ea6ec16ca7a9e221dd964521a79ee57f65dc634d8a47f5c63b69f",
     "src/services/deviceBinding.ts": "4256530d2b0516b1e7a769558b0cc0896a3a54819fd6b9d83c6ed6b183a39ebf",
     "src/routes/publicVerify.ts": "7604c1ab597ec5af480b8b6e98c88c8fafe9facf840520e316b2690bdc63bc25",
-    "src/services/voucherPngRenderer.ts": "bc441600923e36150554c74532b469e214042174639b200115d657d169cb55ec",
+    "src/services/voucherPngRenderer.ts": "21c00d299a32d1a45b7acc0aea86447dffeb42d826a92d9e613db1dd19f5de94",
     "admin/src/utils/voucherCard.ts": "6e8491ef10432293be867bcb519b8fb3c3fcdccef2959af52fd63358c93088f4",
     "tests/voucherSecurity.test.ts": "3dc4e3ffab4257327f9eeb000639e4e550e41695e1ed45bfe37780500e0d1dfd",
     "admin/src/test/voucherCardSecurity.test.ts": "ab2f71c0df4c110d23bd8bcebaba419f374f38dd03ed2ff1ac1354d6cf1c1e3e"

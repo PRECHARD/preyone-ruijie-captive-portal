@@ -185,8 +185,30 @@ function parsePesepayStatus(raw: unknown): { state: 'completed' | 'failed' | 're
   return { state: 'pending', label: str };
 }
 
-async function getOrCreateUserByPhone(phone: string, fullName?: string): Promise<{ id: string }> {
-  const existing = await pool.query('SELECT id FROM users WHERE phone = $1 LIMIT 1', [phone]);
+/**
+ * Names that carry no forensic value: absent, the generic guest label, or just
+ * the phone number again. An online voucher must never be recorded with one.
+ */
+function isPlaceholderName(name: unknown, phone?: string): boolean {
+  const value = String(name ?? '').trim();
+  if (value.length < 2) return true;
+  if (/^guest user$/i.test(value)) return true;
+  // A real name always contains a letter; digit-only strings are phone numbers.
+  if (!/[a-z]/i.test(value)) return true;
+  if (phone) {
+    const digits = (v: string) => v.replace(/\D/g, '');
+    const d = digits(value);
+    const p = digits(phone);
+    if (d && p) {
+      const tail = (n: string) => n.slice(-9); // national number, trunk zero ignored
+      if (d === p || tail(d) === tail(p)) return true;
+    }
+  }
+  return false;
+}
+
+async function getOrCreateUserByPhone(phone: string, fullName?: string): Promise<{ id: string; full_name?: string | null }> {
+  const existing = await pool.query('SELECT id, full_name FROM users WHERE phone = $1 LIMIT 1', [phone]);
   if (existing.rows.length > 0) {
     // Repeat buyers reuse the row from their first checkout, which may still be
     // the placeholder "Guest User" (or the phone itself). Refresh it with the
@@ -206,7 +228,7 @@ async function getOrCreateUserByPhone(phone: string, fullName?: string): Promise
 
   const name = (fullName && fullName.trim()) || phone;
   const created = await pool.query(
-    'INSERT INTO users (full_name, phone, accepted_tos) VALUES ($1, $2, TRUE) RETURNING id',
+    'INSERT INTO users (full_name, phone, accepted_tos) VALUES ($1, $2, TRUE) RETURNING id, full_name',
     [name, phone]
   );
   return created.rows[0];
@@ -741,6 +763,21 @@ paymentsRouter.post('/initiate', async (req: Request, res: Response) => {
   }
 
   const user = await getOrCreateUserByPhone(normalizedPhone, fullName);
+  // Every online voucher must carry a real holder name for accounting and
+  // forensic traceability. Prefer what the customer typed; fall back to the
+  // name on their account; refuse to charge without one (a placeholder name
+  // can never be recovered after the sale).
+  let holderName = String(fullName ?? '').trim();
+  if (isPlaceholderName(holderName, normalizedPhone)) {
+    const accountName = String(user.full_name ?? '').trim();
+    if (!isPlaceholderName(accountName, normalizedPhone)) holderName = accountName;
+  }
+  if (isPlaceholderName(holderName, normalizedPhone)) {
+    const reason = 'Please enter your full name to continue.';
+    await recordRejectedAttempt({ ...attemptBase, stage: 'validation', reason });
+    res.status(422).json({ error: reason });
+    return;
+  }
   // Sub-dollar tiers (0.99 PreLite) are billed as a flat 1.00: EcoCash settles in
   // whole dollars. The payments row stores the SAME value sent to Pesepay so the
   // webhook's amount-match check compares against the actual charge.
@@ -772,7 +809,7 @@ paymentsRouter.post('/initiate', async (req: Request, res: Response) => {
       merchantReference,
       macAddress,
       webhookToken,
-      (fullName || '').trim() || null,
+      holderName,
     ]
   );
   const paymentId = paymentInsert.rows[0].id;
@@ -1154,7 +1191,7 @@ async function sendPaymentStatus(req: Request, res: Response, paymentIdParam: st
               p.error_message, p.created_at, p.customer_name, p.currency, p.payment_method,
               p.phone_number, pk.tier_name, pk.duration_min, pk.data_limit_gb, pk.is_uncapped,
               pk.bandwidth_mbps_up, pk.bandwidth_mbps_down,
-              v.serial_no, v.signature,
+              v.serial_no, v.signature, v.shelf_expires_at,
               s.sold_by_name
        FROM payments p
        JOIN packages pk ON pk.id = p.package_id
@@ -1301,6 +1338,10 @@ async function sendPaymentStatus(req: Request, res: Response, paymentIdParam: st
               signature: String(pay.signature),
             })
           : null,
+      // Persisted serial (never re-derived on the client) and the redeem-by
+      // deadline, printed on the downloadable voucher card.
+      serialNo: pay.serial_no ?? null,
+      shelfExpiresAt: pay.shelf_expires_at ?? null,
     });
   } catch (err) {
     res.status(500).json({ error: 'Status lookup failed' });

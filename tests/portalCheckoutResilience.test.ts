@@ -210,6 +210,46 @@ describe('portal checkout rails (POST /api/payments/initiate)', () => {
     );
     expect(insert[1][5]).toBe('EcoCash (Pesepay)');
   });
+
+  it('rejects a checkout with no real name when the account has none either', async () => {
+    (pool.query as any)
+      .mockResolvedValueOnce({ rows: [PKG] })
+      .mockResolvedValueOnce({ rows: [{ id: 'u-1', full_name: '0771327202' }] });
+
+    const res = await request(createApp())
+      .post('/api/payments/initiate')
+      .send({ tier: 'PreMAX', phone: '0771327202', currency: 'USD' });
+
+    expect(res.status).toBe(422);
+    expect(res.body.error).toMatch(/full name/i);
+    // No charge attempt: the payments row is never created.
+    expect(
+      (pool.query as any).mock.calls.some((c: any[]) => String(c[0]).includes('INSERT INTO payments'))
+    ).toBe(false);
+  });
+
+  it('records the account name when the customer does not type one', async () => {
+    (pool.query as any)
+      .mockResolvedValueOnce({ rows: [PKG] })
+      .mockResolvedValueOnce({ rows: [{ id: 'u-2', full_name: 'Tendai Moyo' }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'pay-name' }] })
+      .mockResolvedValueOnce(undefined);
+    (initiateEcoCashPayment as any).mockResolvedValue({
+      success: true,
+      pollUrl: 'https://pay.pesepay.com/poll',
+    });
+
+    const res = await request(createApp())
+      .post('/api/payments/initiate')
+      .send({ tier: 'PreMAX', phone: '0771327202', currency: 'USD' });
+
+    expect(res.status).toBe(200);
+    const insert = (pool.query as any).mock.calls.find((c: any[]) =>
+      String(c[0]).includes('INSERT INTO payments')
+    );
+    // customer_name is the 10th bound value.
+    expect(insert[1][9]).toBe('Tendai Moyo');
+  });
 });
 
 describe('payment status snapshot for resumable checkout', () => {
@@ -242,6 +282,7 @@ describe('payment status snapshot for resumable checkout', () => {
           bandwidth_mbps_down: 10,
           serial_no: 'PRY-20261220-0001',
           signature: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
+          shelf_expires_at: '2027-03-20T00:00:00.000Z',
         },
       ],
     });
@@ -258,6 +299,9 @@ describe('payment status snapshot for resumable checkout', () => {
     expect(res.body.paymentMethod).toBe('InnBucks (Pesepay)');
     // The signed verify link the voucher card renders as a QR.
     expect(res.body.verifyUrl).toContain('/verify/voucher/ct-abcd2345?sig=abcdef0123456789abcdef0123456789');
+    // Recorded serial + redeem-by deadline, printed on the downloadable card.
+    expect(res.body.serialNo).toBe('PRY-20261220-0001');
+    expect(res.body.shelfExpiresAt).toBe('2027-03-20T00:00:00.000Z');
   });
 
   it('omits verifyUrl until the voucher signature exists', async () => {
@@ -361,7 +405,7 @@ describe('portal checkout resilience (static contract)', () => {
   });
 
   it('ships bumped portal asset versions for the checkout changes', () => {
-    expect(indexHtml).toContain('/js/portal.js?v=37');
+    expect(indexHtml).toContain('/js/portal.js?v=38');
     expect(indexHtml).toContain('/css/portal.css?v=55');
   });
 
@@ -388,5 +432,31 @@ describe('portal checkout resilience (static contract)', () => {
     // The checkout passes it along when it hands off to the card.
     expect(portalJs).toContain("qs.set('verify', data.verifyUrl)");
     expect(portalJs).toContain('voucherQrSrc');
+  });
+
+  it('prints only the recorded serial and forwards holder/serial/redeem-by to the card', () => {
+    const voucherCardJs = fs.readFileSync(path.join(root, 'public/js/voucher-card.js'), 'utf8');
+    const successHtml = fs.readFileSync(path.join(root, 'public/success.html'), 'utf8');
+    // A client-invented serial would contradict the record: never fabricate one.
+    expect(voucherCardJs).not.toContain('Math.random');
+    expect(voucherCardJs).toContain('data.serial_no');
+    expect(voucherCardJs).toContain('shelf_expires_at');
+    expect(voucherCardJs).toContain('Redeem By');
+    expect(portalJs).toContain("qs.set('serial', data.serialNo)");
+    expect(portalJs).toContain("qs.set('redeemBy'");
+    expect(successHtml).toContain("params.get('serial')");
+    expect(successHtml).toContain('serial_no: serialNo');
+  });
+
+  it('Connect Now prefers the fast redeem route with a signup fallback', () => {
+    const successHtml = fs.readFileSync(path.join(root, 'public/success.html'), 'utf8');
+    expect(successHtml).toContain("fetch('/api/portal/redeem?'");
+    expect(successHtml).toContain("fetch('/api/auth/signup?'");
+  });
+
+  it('mirrors the holder name onto the server PNG renderer', () => {
+    const png = fs.readFileSync(path.join(root, 'src/services/voucherPngRenderer.ts'), 'utf8');
+    expect(png).toContain('holderName');
+    expect(png).toContain('HOLDER');
   });
 });

@@ -22,6 +22,8 @@ interface VoucherData {
   serialNo?: string | null;
   /** Signed public verify link; rendered as a QR when present. */
   verifyUrl?: string | null;
+  /** Buyer/holder name recorded against the voucher, printed when known. */
+  holderName?: string | null;
 }
 
 function voucherSerial(code: string, serialNo?: string | null) {
@@ -110,6 +112,19 @@ export async function drawVoucherPng(data: VoucherData): Promise<Buffer> {
   ctx.fillStyle = nGrad;
   roundRect(ctx, 115, 132, 200, 3, 2);
   ctx.fill();
+
+  // Holder (customer) name - parity with the admin/POS card. Additive: when
+  // absent, the card is byte-identical to before.
+  const holderName = String(data.holderName || '').trim();
+  if (holderName) {
+    ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.font = '600 8px ' + font; ctx.textAlign = 'left';
+    ctx.fillText('HOLDER', 115, 152);
+    ctx.fillStyle = '#ffffff'; ctx.font = '700 14px ' + font;
+    let hn = holderName;
+    while (ctx.measureText(hn).width > 232 && hn.length > 2) { hn = hn.slice(0, -1); }
+    if (hn !== holderName) hn += '..';
+    ctx.fillText(hn, 115, 170);
+  }
 
   // Voucher code box
   const cpX = 370, cpY = 28, cpW = 400, codeBoxH = 84;

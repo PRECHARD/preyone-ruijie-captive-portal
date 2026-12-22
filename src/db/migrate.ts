@@ -1799,6 +1799,20 @@ const SQL = `
   ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS client_mac       TEXT;
   ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS client_ip        INET;
 
+  -- Backfill holder identity for online vouchers issued before name capture
+  -- was enforced: recover it from the payment that issued the voucher, then
+  -- the paying account. Idempotent (only empty holder fields are touched) and
+  -- it never overwrites a name a human already recorded.
+  UPDATE vouchers v
+     SET holder_name  = COALESCE(v.holder_name, NULLIF(BTRIM(p.customer_name), ''), NULLIF(BTRIM(u.full_name), '')),
+         holder_phone = COALESCE(v.holder_phone, NULLIF(BTRIM(p.phone_number), ''))
+    FROM payments p
+    LEFT JOIN users u ON u.id = p.user_id
+   WHERE v.code = p.voucher_code
+     AND (v.holder_name IS NULL OR v.holder_name = ''
+          OR v.holder_phone IS NULL OR v.holder_phone = '')
+     AND COALESCE(NULLIF(BTRIM(p.customer_name), ''), NULLIF(BTRIM(u.full_name), '')) IS NOT NULL;
+
   INSERT INTO settings (key, value) VALUES ('voucher_shelf_life_days', '90') ON CONFLICT (key) DO NOTHING;
 
   -- Legacy shelf backfill. Unused codes minted long ago under the old

@@ -345,6 +345,9 @@
       // Signed public verification link from /api/payments/status. The voucher
       // card paints it as a QR; absent it, the card simply has no QR.
       var verifyUrl = params.get('verify') || '';
+      // Persisted serial + redeem-by deadline from the record (never derived).
+      var serialNo = params.get('serial') || '';
+      var redeemBy = params.get('redeemBy') || '';
       var gatewayKeys = [
         'mac', 'client_mac', 'clientMac', 'ip', 'client_ip', 'wlanuserip', 'res', 'userurl',
         'url', 'origUrl', 'login_url', 'loginUrl', 'nas_ip', 'nasip', 'nas_mac', 'ssid', 'gw_id', 'gw_sn',
@@ -377,6 +380,8 @@
         bandwidth_mbps_up: bandwidthUp,
         bandwidth_mbps_down: bandwidthDown,
         verify_url: verifyUrl,
+        serial_no: serialNo,
+        shelf_expires_at: redeemBy || null,
       };
 
       var connectBtn = document.getElementById('connectNowBtn');
@@ -607,11 +612,30 @@
         if (clientPhone) body.phone = clientPhone;
 
         try {
-          var response = await fetch('/api/auth/signup?' + gatewayQuery.toString(), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          });
+          // Fast local redemption first: /api/portal/redeem has no account
+          // requirements and no shared-IP limiter (a hotspot queue used to lock
+          // itself out of /api/auth/signup). Deployments without the route fall
+          // back to the signup endpoint, which stays untouched.
+          var response = null;
+          try {
+            response = await fetch('/api/portal/redeem?' + gatewayQuery.toString(), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            });
+            if (response.status === 404 || response.status === 405 || [501, 502, 503, 504].indexOf(response.status) !== -1) {
+              response = null;
+            }
+          } catch (_err) {
+            response = null;
+          }
+          if (!response) {
+            response = await fetch('/api/auth/signup?' + gatewayQuery.toString(), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            });
+          }
           var json = await response.json().catch(function () { return {}; });
           if (!response.ok) {
             var message = json.error || (json.errors && json.errors[0] && json.errors[0].msg);

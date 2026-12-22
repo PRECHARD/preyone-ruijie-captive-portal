@@ -266,6 +266,14 @@ describe('portal payment -> Ruijie voucher issuance -> redemption (e2e)', () => 
     const sale = await pool.query(`SELECT COUNT(*)::int AS c FROM sales WHERE voucher_code = $1`, [POOLED_CODE]);
     expect(sale.rows[0]?.c).toBe(1);
 
+    // Every online voucher records the buyer's name for accounting/forensics,
+    // and the status snapshot exposes the recorded serial (never a derived one).
+    const holder = await pool.query(`SELECT holder_name, holder_phone, serial_no FROM vouchers WHERE code = $1`, [POOLED_CODE]);
+    expect(holder.rows[0]?.holder_name).toBe('E2E Customer');
+    expect(holder.rows[0]?.holder_phone).toBe(PHONE);
+    expect(status.body.serialNo).toBe(holder.rows[0]?.serial_no);
+    expect(status.body.shelfExpiresAt).toBeTruthy();
+
     // Replayed webhook must not mint/book a second time.
     const replay = await request(createApp()).post('/api/payments/webhook').send({ payload: 'e2e' });
     expect(replay.status).toBe(200);
