@@ -21,6 +21,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import QRCode from 'qrcode';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicDir = path.join(root, 'public');
@@ -147,6 +148,9 @@ const server = http.createServer(async (req, res) => {
       bandwidthMbpsDown: 10,
       reference: 'PSP-DEMO-1',
       supportRequired: false,
+      // Signed verify URL (as the real /status returns once the voucher has a
+      // signature) so the inline voucher card can paint its QR locally.
+      verifyUrl: `https://wifi.preyone.com/verify/voucher/demo7x2k9?sig=${'abcdef0123456789abcdef0123456789'}`,
     };
     if (record.polls >= 5) {
       console.log(`[demo] status ${record.id} poll #${record.polls} -> completed`);
@@ -161,6 +165,35 @@ const server = http.createServer(async (req, res) => {
     }
     console.log(`[demo] status ${record.id} poll #${record.polls} -> pending`);
     sendJson(res, 200, { ...base, status: 'pending', voucherCode: null, completedAt: null });
+    return;
+  }
+
+  if (pathname === '/api/portal/voucher-qr' && req.method === 'GET') {
+    const code = String(url.searchParams.get('code') || '').toLowerCase();
+    const sig = String(url.searchParams.get('sig') || '');
+    if (!code || !sig) {
+      sendJson(res, 400, { error: 'A voucher code and signature are required.' });
+      return;
+    }
+    const verifyUrl = `https://wifi.preyone.com/verify/voucher/${encodeURIComponent(code)}?sig=${encodeURIComponent(sig.slice(0, 32))}`;
+    const qr = QRCode.create(verifyUrl, { errorCorrectionLevel: 'M' });
+    const { size, data } = qr.modules;
+    if (url.searchParams.get('format') === 'json') {
+      const rows = [];
+      for (let row = 0; row < size; row++) {
+        let line = '';
+        for (let col = 0; col < size; col++) line += data[row * size + col] ? '1' : '0';
+        rows.push(line);
+      }
+      sendJson(res, 200, { size, rows });
+      return;
+    }
+    const png = await QRCode.toBuffer(verifyUrl, {
+      type: 'png', errorCorrectionLevel: 'M', margin: 2, width: 240,
+      color: { dark: '#0a0f1d', light: '#ffffff' },
+    });
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+    res.end(png);
     return;
   }
 

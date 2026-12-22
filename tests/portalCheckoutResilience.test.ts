@@ -62,6 +62,7 @@ vi.mock('../src/middleware/adminAuth', () => ({
 
 import { pool } from '../src/db/pool';
 import { paymentsRouter } from '../src/routes/payments';
+import { portalRouter } from '../src/routes/portal';
 import {
   initiateEcoCashPayment,
   initiatePesepayPayment,
@@ -71,6 +72,7 @@ function createApp() {
   const app = express();
   app.use(express.json());
   app.use('/api/payments', paymentsRouter);
+  app.use('/api/portal', portalRouter);
   return app;
 }
 
@@ -238,6 +240,8 @@ describe('payment status snapshot for resumable checkout', () => {
           is_uncapped: false,
           bandwidth_mbps_up: 10,
           bandwidth_mbps_down: 10,
+          serial_no: 'PRY-20261220-0001',
+          signature: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
         },
       ],
     });
@@ -252,6 +256,69 @@ describe('payment status snapshot for resumable checkout', () => {
     expect(res.body.isUncapped).toBe(false);
     expect(res.body.currency).toBe('USD');
     expect(res.body.paymentMethod).toBe('InnBucks (Pesepay)');
+    // The signed verify link the voucher card renders as a QR.
+    expect(res.body.verifyUrl).toContain('/verify/voucher/ct-abcd2345?sig=abcdef0123456789abcdef0123456789');
+  });
+
+  it('omits verifyUrl until the voucher signature exists', async () => {
+    const token = jwt.sign({ paymentId: 'pay-2', type: 'status' }, process.env.JWT_SECRET as string, {
+      algorithm: 'HS256',
+    });
+    (pool.query as any).mockResolvedValue({
+      rows: [
+        {
+          id: 'pay-2',
+          status: 'pending',
+          pesepay_reference: null,
+          amount: 5,
+          completed_at: null,
+          voucher_code: null,
+          tier_name: 'PreLite',
+          error_message: null,
+          serial_no: null,
+          signature: null,
+        },
+      ],
+    });
+
+    const res = await request(createApp()).get(
+      `/api/payments/status/pay-2?token=${encodeURIComponent(token)}`
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.verifyUrl).toBeNull();
+  });
+});
+
+describe('voucher QR endpoint (/api/portal/voucher-qr)', () => {
+  const SIG = 'abcdef0123456789abcdef0123456789';
+
+  it('rejects requests without a valid code + signature', async () => {
+    const missing = await request(createApp()).get('/api/portal/voucher-qr');
+    expect(missing.status).toBe(400);
+    const badSig = await request(createApp()).get('/api/portal/voucher-qr?code=ct-abcd2345&sig=not-hex');
+    expect(badSig.status).toBe(400);
+  });
+
+  it('serves a PNG of the signed verify URL', async () => {
+    const res = await request(createApp()).get(
+      `/api/portal/voucher-qr?code=ct-abcd2345&sig=${SIG}`
+    );
+    expect(res.status).toBe(200);
+    expect(String(res.headers['content-type'])).toContain('image/png');
+    expect(res.headers['cache-control']).toContain('max-age');
+    expect((res.body as Buffer).length).toBeGreaterThan(100);
+  });
+
+  it('serves the module grid the voucher canvas draws module-by-module', async () => {
+    const res = await request(createApp()).get(
+      `/api/portal/voucher-qr?format=json&code=ct-abcd2345&sig=${SIG}`
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.size).toBeGreaterThan(0);
+    expect(res.body.rows).toHaveLength(res.body.size);
+    expect(
+      (res.body.rows as string[]).every((r) => r.length === res.body.size && /^[01]+$/.test(r))
+    ).toBe(true);
   });
 });
 
@@ -294,8 +361,8 @@ describe('portal checkout resilience (static contract)', () => {
   });
 
   it('ships bumped portal asset versions for the checkout changes', () => {
-    expect(indexHtml).toContain('/js/portal.js?v=36');
-    expect(indexHtml).toContain('/css/portal.css?v=54');
+    expect(indexHtml).toContain('/js/portal.js?v=37');
+    expect(indexHtml).toContain('/css/portal.css?v=55');
   });
 
   it('renders a fixed +263 prefix chip with a designed placeholder on phone fields', () => {
@@ -306,5 +373,20 @@ describe('portal checkout resilience (static contract)', () => {
     expect(modalCss).toContain('.phone-field__prefix');
     expect(modalCss).toContain('.phone-field input[type="tel"]::placeholder');
     expect(portalCss).toContain('.phone-field__prefix');
+  });
+
+  it('carries the verification QR onto every voucher surface (downloadable card included)', () => {
+    const voucherCardJs = fs.readFileSync(path.join(root, 'public/js/voucher-card.js'), 'utf8');
+    const successHtml = fs.readFileSync(path.join(root, 'public/success.html'), 'utf8');
+    // The downloadable voucher card paints the same signed-link QR as admin/POS.
+    expect(voucherCardJs).toContain('drawVerifyQr');
+    expect(voucherCardJs).toContain('SCAN TO VERIFY');
+    expect(voucherCardJs).toContain('/api/portal/voucher-qr?format=json');
+    // The success page forwards the signed verify URL into the card data.
+    expect(successHtml).toContain("params.get('verify')");
+    expect(successHtml).toContain('verify_url: verifyUrl');
+    // The checkout passes it along when it hands off to the card.
+    expect(portalJs).toContain("qs.set('verify', data.verifyUrl)");
+    expect(portalJs).toContain('voucherQrSrc');
   });
 });

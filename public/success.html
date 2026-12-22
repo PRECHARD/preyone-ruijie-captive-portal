@@ -322,7 +322,7 @@
     </svg>
   </a>
 
-  <script src="/js/voucher-card.js"></script>
+  <script src="/js/voucher-card.js?v=2"></script>
   <script>
     (function () {
       'use strict';
@@ -342,6 +342,9 @@
       var clientPhone = params.get('phone') || '';
       var soldByName = params.get('soldby') || 'Prechard Muvirimi';
       var paymentId = params.get('paymentId') || '';
+      // Signed public verification link from /api/payments/status. The voucher
+      // card paints it as a QR; absent it, the card simply has no QR.
+      var verifyUrl = params.get('verify') || '';
       var gatewayKeys = [
         'mac', 'client_mac', 'clientMac', 'ip', 'client_ip', 'wlanuserip', 'res', 'userurl',
         'url', 'origUrl', 'login_url', 'loginUrl', 'nas_ip', 'nasip', 'nas_mac', 'ssid', 'gw_id', 'gw_sn',
@@ -373,6 +376,7 @@
         is_uncapped: isUncapped,
         bandwidth_mbps_up: bandwidthUp,
         bandwidth_mbps_down: bandwidthDown,
+        verify_url: verifyUrl,
       };
 
       var connectBtn = document.getElementById('connectNowBtn');

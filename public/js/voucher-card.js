@@ -23,6 +23,49 @@
     return d.toLocaleDateString('en-ZW', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
+  // The signed verify URL is the only thing the QR may encode. Pull the voucher
+  // code + signature prefix back out of it so the server-side QR endpoint can
+  // rebuild the SAME URL (it never accepts an arbitrary URL).
+  function verifyQrRequest(verifyUrl) {
+    try {
+      var u = new URL(verifyUrl, location.href);
+      var parts = u.pathname.split('/').filter(Boolean);
+      var code = decodeURIComponent(parts[parts.length - 1] || '');
+      var sig = u.searchParams.get('sig') || '';
+      if (!code || !sig) return null;
+      return '/api/portal/voucher-qr?format=json&code=' + encodeURIComponent(code) + '&sig=' + encodeURIComponent(sig);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // Draw the QR module-by-module (same approach and geometry as the admin/POS
+  // voucher card and the server PNG renderer): an intermediate image downscale
+  // blurs modules at card size and phone cameras stop locking on. 2-module
+  // quiet zone included. Best-effort: no QR must never break the card.
+  async function drawVerifyQr(ctx, verifyUrl, x, y, box) {
+    var reqUrl = verifyQrRequest(verifyUrl);
+    if (!reqUrl) return;
+    var res = await fetch(reqUrl);
+    if (!res.ok) return;
+    var grid = await res.json();
+    if (!grid || !grid.size || !Array.isArray(grid.rows)) return;
+    var size = grid.size;
+    var quiet = 2;
+    var cell = box / (size + quiet * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.roundRect(x, y, box, box, 8); ctx.fill();
+    ctx.fillStyle = '#0a0f1d';
+    for (var row = 0; row < size; row++) {
+      var line = grid.rows[row] || '';
+      for (var col = 0; col < size; col++) {
+        if (line.charAt(col) === '1') {
+          ctx.fillRect(x + (col + quiet) * cell, y + (row + quiet) * cell, cell + 0.6, cell + 0.6);
+        }
+      }
+    }
+  }
+
   window.drawVoucherCanvas = async function (c, data, soldByName) {
     var code = (data.code || 'PREYONE-XXXX').toLowerCase();
     voucherCode = code;
@@ -211,6 +254,19 @@
     ctx.font = '600 10px Montserrat, sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText('SN: ' + serial, W - 14, H - 10);
+
+    // Verification QR (signed link) - bottom-left, same placement, labels and
+    // colours as the admin/POS card and the server PNG renderer, so every
+    // voucher surface carries the identical scannable proof.
+    if (data.verify_url) {
+      try {
+        await drawVerifyQr(ctx, data.verify_url, 30, 322, 76);
+        ctx.fillStyle = '#71ff2f'; ctx.font = '600 8px Montserrat, sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText('SCAN TO VERIFY', 118, 352);
+        ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '600 7px Montserrat, sans-serif';
+        ctx.fillText('wifi.preyone.com/verify', 118, 366);
+      } catch (e) { /* keep the card valid without a QR */ }
+    }
   };
 
   window.downloadVoucherPNG = async function (data) {

@@ -135,6 +135,21 @@
     return '+263' + digits;
   }
 
+  // Signed verify URL -> same-origin QR image. The QR endpoint only accepts
+  // the voucher code + signature prefix and rebuilds the URL itself.
+  function voucherQrSrc(verifyUrl) {
+    try {
+      var u = new URL(verifyUrl, location.href);
+      var parts = u.pathname.split('/').filter(Boolean);
+      var code = decodeURIComponent(parts[parts.length - 1] || '');
+      var sig = u.searchParams.get('sig') || '';
+      if (!code || !sig) return '';
+      return '/api/portal/voucher-qr?code=' + encodeURIComponent(code) + '&sig=' + encodeURIComponent(sig);
+    } catch (_err) {
+      return '';
+    }
+  }
+
   let selectedPackage = null;
   let paymentPollTimer = null;
   // Set once /status reports supportRequired, so the give-up message stops
@@ -538,6 +553,8 @@
       if (data.soldByName) qs.set('soldby', data.soldByName);
       if (data.clientPhone) qs.set('phone', data.clientPhone);
       if (data.paymentId || data.transaction_id) qs.set('paymentId', data.paymentId || data.transaction_id);
+      // Signed verify link: the voucher card renders it as a QR.
+      if (data.verifyUrl) qs.set('verify', data.verifyUrl);
       return qs;
     }
 
@@ -581,6 +598,7 @@
       var pkg = selectedPackage || (pendingSnapshot && pendingSnapshot.packageData) || {};
       var packageName = data.packageName || data.tier || pkg['data-tier'] || 'Prepaid';
       var ref = data.reference || data.referenceNumber || null;
+      var qrSrc = data.verifyUrl ? voucherQrSrc(data.verifyUrl) : '';
       successWrapEl.innerHTML = [
         '<div class="pay-success">',
         '<div class="pay-success-icon" aria-hidden="true">\u2713</div>',
@@ -594,6 +612,12 @@
         '</div>',
         '<span class="pay-success-feedback" id="pay-success-feedback" role="status"></span>',
         '</div>',
+        qrSrc
+          ? '<div class="pay-success-qrbox">' +
+              '<img class="pay-success-qr" src="' + escapeHtml(qrSrc) + '" alt="Voucher verification QR code" width="104" height="104" />' +
+              '<span class="pay-success-qrlabel">Scan to verify this voucher</span>' +
+            '</div>'
+          : '',
         '<div class="pay-success-meta">',
         '<p><span>Package</span><strong>' + escapeHtml(packageName) + '</strong></p>',
         ref ? '<p><span>Reference</span><strong>' + escapeHtml(ref) + '</strong></p>' : '',

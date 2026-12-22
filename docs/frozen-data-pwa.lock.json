@@ -6,7 +6,7 @@
   "hashNote": "Hashes are SHA-256 of the repository (LF) bytes. The locked files themselves are unchanged; .gitattributes pins them to LF so Windows checkouts and Linux CI agree.",
   "files": {
     "public/data.html": "12306f024fd93dae66cde503233009345c9537a85ef823765c5f56478e73fbd9",
-    "public/success.html": "3ac7f7d61bc4dbc0afb36171077e60fec9dc9da9b5abbfdbbd0437a98afa5758",
+    "public/success.html": "6734902f2e9760ffb0ed8138cb52e07250c1558421b5251af75124610ffec292",
     "src/routes/usage.ts": "9f7d4709977a218d38b70894d0242b9905817a131ba2af2a19e5f16b1fd32c88",
     "tests/dataPortal.test.ts": "a4bf23cd152d58e8adedc9ad08aad16c56ae56004ab8b2a46031cd5a14a4447b",
     "tests/usageRoute.test.ts": "56e3b525adf9a43dc9473d5619e04cf7ad2e5e1b95f47520caff13f1d773f49b"

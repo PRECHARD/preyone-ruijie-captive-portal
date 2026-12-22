@@ -972,6 +972,31 @@ body.modal-open {
   max-width: none;
 }
 
+/* Verification QR on the inline success card (matches the printed voucher). */
+.pay-success-qrbox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 1rem;
+}
+.pay-success-qr {
+  display: block;
+  width: 104px;
+  height: 104px;
+  border-radius: 10px;
+  background: #fff;
+  padding: 6px;
+  box-shadow: 0 0 18px rgba(0, 212, 255, 0.16);
+  image-rendering: pixelated;
+}
+.pay-success-qrlabel {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.5);
+}
+
 /* "Didn't get the prompt?" recovery — shown after a short wait, or when the
    poll window runs out without a terminal answer. Deliberately calm cyan,
    not an error: on weak mobile signal this is guidance, not failure. */

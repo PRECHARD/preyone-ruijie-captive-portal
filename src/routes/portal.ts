@@ -1,9 +1,11 @@
 import { Router, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import crypto from 'crypto';
+import QRCode from 'qrcode';
 import { pool } from '../db/pool';
 import { buildRuijieSuccessUrl, WISPrSessionConfig } from '../utils/redirect';
 import { transformToWISPrProfile } from '../utils/wisprTransformer';
+import { buildVoucherVerifyUrl } from '../services/voucherSecurity';
 import {
   buildVoucherActivation,
   classifyLocalVoucher,
@@ -356,4 +358,71 @@ portalRouter.post('/redeem', redeemLimiter, async (req: Request, res: Response) 
 portalRouter.get('/redeem/health', (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ ok: true, localRedemption: true, upstream: 'none' });
+});
+
+/**
+ * GET /api/portal/voucher-qr?code=<voucher>&sig=<signature-prefix>[&format=json]
+ *
+ * Paints the verification QR for a voucher card from the SAME signed public
+ * verify URL the admin/POS card and the server-side PNG renderer encode
+ * (buildVoucherVerifyUrl). The clients on the public portal have no bundled QR
+ * encoder, so this endpoint is the single source of the module grid:
+ *
+ *   - default      PNG (used by the inline checkout card's <img>)
+ *   - format=json  { size, rows: ["1011...", ...] } so the downloadable voucher
+ *                  canvas can draw module-by-module exactly like the admin card
+ *                  (an intermediate image downscale blurs modules and phone
+ *                  cameras stop locking on).
+ *
+ * Only a voucher code and a signature prefix are accepted; the URL itself is
+ * rebuilt server-side, so this can never become an open QR-of-any-URL service.
+ * The QR is decorative: a failure never affects redemption or the voucher.
+ */
+const voucherQrLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: intFromEnv(process.env.PORTAL_QR_LIMIT_PER_MIN, 120, 20),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many QR requests. Please try again shortly.' },
+});
+
+portalRouter.get('/voucher-qr', voucherQrLimiter, async (req: Request, res: Response) => {
+  const code = String(req.query.code || '').trim().toLowerCase();
+  const sig = String(req.query.sig || '').trim();
+  if (!/^[a-z0-9-]{3,64}$/.test(code) || !/^[a-f0-9]{16,64}$/i.test(sig)) {
+    res.status(400).json({ error: 'A voucher code and signature are required.' });
+    return;
+  }
+
+  const verifyUrl = buildVoucherVerifyUrl({ code, serialNo: '', signature: sig });
+  try {
+    const qr = QRCode.create(verifyUrl, { errorCorrectionLevel: 'M' });
+    const { size, data } = qr.modules;
+
+    if (String(req.query.format || '') === 'json') {
+      const rows: string[] = [];
+      for (let row = 0; row < size; row++) {
+        let line = '';
+        for (let col = 0; col < size; col++) line += data[row * size + col] ? '1' : '0';
+        rows.push(line);
+      }
+      res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+      res.json({ size, rows });
+      return;
+    }
+
+    const png = await QRCode.toBuffer(verifyUrl, {
+      type: 'png',
+      errorCorrectionLevel: 'M',
+      margin: 2,
+      width: 240,
+      color: { dark: '#0a0f1d', light: '#ffffff' },
+    });
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+    res.send(png);
+  } catch (err) {
+    console.error('[portal/voucher-qr] render failed', err);
+    res.status(500).json({ error: 'Could not render the QR code.' });
+  }
 });

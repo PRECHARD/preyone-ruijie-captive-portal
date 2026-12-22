@@ -38,7 +38,7 @@ import { dispatchStarlinkPaymentReceipt } from '../services/starlinkPaymentNotic
 import { queueBulkSaleNoticeInTransaction, queueSaleNoticeInTransaction } from '../services/ceoNoticeService';
 import { findRuijieVoucherByCode, syncRuijieVoucher } from '../services/ruijieVoucherAdmin';
 import { toRuijieHolderFields } from '../services/voucherHolder';
-import { computeBatchDigest, loadShelfDays, prepareVoucherSecurity } from '../services/voucherSecurity';
+import { computeBatchDigest, loadShelfDays, prepareVoucherSecurity, buildVoucherVerifyUrl } from '../services/voucherSecurity';
 import { reconcileStarlinkIntentsOnce } from '../services/starlinkPaymentReconcile';
 import { buildSubscriptionInvoicePdf } from '../services/subscriptionInvoicePdf';
 import { TIER_CATALOG } from '../plans/entitlements';
@@ -1154,9 +1154,11 @@ async function sendPaymentStatus(req: Request, res: Response, paymentIdParam: st
               p.error_message, p.created_at, p.customer_name, p.currency, p.payment_method,
               p.phone_number, pk.tier_name, pk.duration_min, pk.data_limit_gb, pk.is_uncapped,
               pk.bandwidth_mbps_up, pk.bandwidth_mbps_down,
+              v.serial_no, v.signature,
               s.sold_by_name
        FROM payments p
        JOIN packages pk ON pk.id = p.package_id
+       LEFT JOIN vouchers v ON v.code = p.voucher_code
        LEFT JOIN LATERAL (
          SELECT sold_by_name FROM sales
           WHERE voucher_code = p.voucher_code
@@ -1289,6 +1291,16 @@ async function sendPaymentStatus(req: Request, res: Response, paymentIdParam: st
       // seller are both explicit, not inferred from the linked user row.
       holderName: pay.customer_name ?? null,
       soldByName: pay.sold_by_name ?? null,
+      // Signed public verification link, rendered as the QR on the voucher
+      // card. Null until the voucher (with its signature) exists.
+      verifyUrl:
+        pay.voucher_code && pay.signature
+          ? buildVoucherVerifyUrl({
+              code: String(pay.voucher_code),
+              serialNo: String(pay.serial_no ?? ''),
+              signature: String(pay.signature),
+            })
+          : null,
     });
   } catch (err) {
     res.status(500).json({ error: 'Status lookup failed' });
