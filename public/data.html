@@ -296,6 +296,43 @@
       color: #6ef2a1;
     }
 
+    /* ── Connection pill ────────────────────────────────────────────────
+       One home for connectivity: the Wi-Fi mark and the state text live
+       together in the sticky bar (always visible while scrolling), instead
+       of repeating an ONLINE chip down in the hero. State drives the ring. */
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 12px 3px 5px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      transition: border-color 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
+    }
+    .conn-pill .usage-badge {
+      padding: 0;
+      border: 0;
+      background: none;
+      font-size: 0.58rem;
+    }
+    .conn-pill--online {
+      border-color: rgba(37, 211, 102, 0.5);
+      background: linear-gradient(100deg, rgba(37, 211, 102, 0.1), rgba(168, 85, 247, 0.08));
+      box-shadow: 0 0 18px rgba(37, 211, 102, 0.16);
+    }
+    .conn-pill--online .usage-badge { color: #6ef2a1; }
+    .conn-pill--offline {
+      border-color: rgba(239, 68, 68, 0.5);
+      background: rgba(239, 68, 68, 0.07);
+    }
+    .conn-pill--offline .usage-badge { color: #f87171; }
+    .conn-pill--idle {
+      border-color: rgba(0, 212, 255, 0.35);
+      background: rgba(0, 212, 255, 0.06);
+    }
+    .conn-pill--idle .usage-badge { color: #67e8f9; }
+
     /* ── Layout ──────────────────────────────────────────────────────── */
     .app-main {
       width: 100%;
@@ -1155,15 +1192,17 @@
       <div class="data-nav" id="dataNav">
         <div class="data-nav-inner">
           <div class="data-nav-actions">
-            <span class="wifi-success" id="wifiState" hidden aria-hidden="true">
-              <svg class="wifi-icon--success" viewBox="0 0 24 24" fill="none" stroke="url(#wifi-grad)" stroke-width="3">
-                <path d="M5 12.55a11 11 0 0 1 14.08 0" />
-                <path d="M1.42 9a16 16 0 0 1 21.16 0" />
-                <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
-                <circle cx="12" cy="20" r="1" fill="currentColor" stroke="none" />
-              </svg>
+            <span class="conn-pill conn-pill--idle" id="connPill" role="status" aria-live="polite">
+              <span class="wifi-success" id="wifiState" hidden aria-hidden="true">
+                <svg class="wifi-icon--success" viewBox="0 0 24 24" fill="none" stroke="url(#wifi-grad)" stroke-width="3">
+                  <path d="M5 12.55a11 11 0 0 1 14.08 0" />
+                  <path d="M1.42 9a16 16 0 0 1 21.16 0" />
+                  <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+                  <circle cx="12" cy="20" r="1" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+              <span class="usage-badge" id="netBadge">CONNECTING…</span>
             </span>
-            <span class="usage-badge" id="netBadge">CONNECTING…</span>
           </div>
         </div>
       </div>
@@ -1265,7 +1304,6 @@
                 id="metaVoucherTail"></span><span class="chip-change">CHANGE</span></button>
             <span class="chip chip--plan" id="planChip" hidden>UNLIMITED</span>
             <span class="chip chip--renewed" id="chipRenewed" hidden>RENEWED</span>
-            <span class="chip" id="chipOnline" hidden>● ONLINE</span>
             <button type="button" class="chip-btn" id="switchPinChip" hidden>ENTER ANOTHER PIN</button>
           </div>
           <p class="hero-updated" aria-live="polite"><span id="lastUpdated">Waiting for first update…</span></p>
@@ -1761,6 +1799,13 @@
         var b = $('netBadge');
         b.textContent = text;
         b.className = 'usage-badge' + (cls ? ' ' + cls : '');
+        // The pill around the Wi-Fi mark mirrors the same state, so the
+        // connection indicator reads as one control in the sticky bar.
+        var pill = $('connPill');
+        if (pill) {
+          var state = cls ? String(cls).replace('usage-badge--', '') : 'idle';
+          pill.className = 'conn-pill conn-pill--' + state;
+        }
       }
 
       // The old header's Wi-Fi success mark. Visible only while connected, so
@@ -2363,8 +2408,6 @@
           $('metaTier').textContent = isUncapped ? 'UNLIMITED PLAN' : 'CAPPED PLAN';
         }
         $('planChip').hidden = !isUncapped;
-        $('chipOnline').hidden = j.onlineNow !== true;
-        $('chipOnline').className = 'chip chip--online';
 
         $('heroTitle').textContent = j.packageTier ? String(j.packageTier) : 'Your data';
         $('heroSub').textContent = isUncapped
@@ -2505,7 +2548,6 @@
         $('detailCap').textContent = '—';
         $('planChip').hidden = true;
         $('chipRenewed').hidden = true;
-        $('chipOnline').hidden = true;
         setWifi(false);
         $('gaugeFigure').removeAttribute('hidden');
         $('gaugeInfinity').setAttribute('hidden', '');

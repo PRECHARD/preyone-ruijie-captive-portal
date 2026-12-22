@@ -123,4 +123,15 @@ describe('/data PWA revamp — holder phone, renewal display and responsiveness'
     expect(html).toContain('if (document.hidden) { stopPolling(); return; }');
     expect(html).toContain('startPolling();');
   });
+
+  it('keeps connectivity in one state-driven pill in the sticky bar', () => {
+    expect(html).toContain('id="connPill"');
+    expect(html).toContain('.conn-pill--online');
+    expect(html).toContain('.conn-pill--offline');
+    expect(html).toContain("pill.className = 'conn-pill conn-pill--' + state");
+    // the wifi mark and the state text live in the same pill...
+    expect(html).toMatch(/id="connPill"[\s\S]*?id="wifiState"[\s\S]*?id="netBadge"/);
+    // ...and the duplicated ONLINE chip is gone from the hero.
+    expect(html).not.toContain('id="chipOnline"');
+  });
 });
