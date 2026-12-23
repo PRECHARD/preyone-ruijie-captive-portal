@@ -45,8 +45,11 @@ describe('support mail', () => {
     expect(mail.text).not.toContain('+263');
     expect(mail.html).not.toContain('support@preyone.com');
     expect(mail.html).not.toContain('tel:');
-    expect(mail.html).not.toContain('wa.me/');
-    // Minimal footer: no per-app links in a support message.
+    // Minimal footer: WhatsApp button + the two product sites, no full app row.
+    expect(mail.html).toContain('wa.me/263771327202');
+    expect(mail.html).toContain('pos.preyone.com');
+    expect(mail.html).toContain('homeautomate.preyone.com');
+    expect(mail.html).not.toContain('Terms of Service');
     expect(mail.html).not.toContain('Admin Console</a>');
     expect(mail.html).not.toContain('Invoice &amp; POS');
     expect(mail.html).not.toContain('WiFi Portal');
@@ -75,6 +78,28 @@ describe('support mail', () => {
     expect(mail.html).toContain('Try again &lt;now&gt;.');
     expect(mail.html).not.toContain('<now>');
     expect(mail.text).toContain('Try again <now>.');
+  });
+
+  it('keeps rich formatting but strips executable HTML from the composer', async () => {
+    const ok = await sendSupportReply({
+      to: 'client@example.com',
+      subject: 'Rich reply',
+      body: '',
+      bodyHtml:
+        '<p><b>Bold</b> and <span style="color:#ff007f">pink</span></p>' +
+        '<script>alert(1)</script><img src=x onerror="alert(2)">' +
+        '<a href="javascript:alert(3)">bad link</a>',
+    });
+    expect(ok).toBe(true);
+    const mail = sendMailMock.mock.calls[0][0] as { html: string; text: string };
+    expect(mail.html).toContain('<b>Bold</b>');
+    expect(mail.html).toContain('color:#ff007f');
+    // The shell's own JSON-LD script stays; the injected one must not.
+    expect(mail.html).not.toContain('alert(1)');
+    expect(mail.html).not.toContain('onerror');
+    expect(mail.html).not.toContain('javascript:');
+    // The text alternative is derived from the rich body.
+    expect(mail.text).toContain('Bold and pink');
   });
 
   it('rejects an empty recipient or body', async () => {

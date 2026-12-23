@@ -64,7 +64,9 @@ describe('Support inbox', () => {
     fireEvent.click(screen.getByRole('button', { name: /Tendai Moyo/ }));
     await waitFor(() => expect(screen.getByText('My voucher stopped working this morning.')).toBeTruthy());
 
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'We fixed your voucher.' } });
+    const editor = screen.getByLabelText('Message');
+    editor.innerHTML = 'We fixed your voucher.';
+    fireEvent.input(editor);
     fireEvent.click(screen.getByRole('button', { name: 'Send Reply' }));
 
     await waitFor(() => expect(apiState.post).toHaveBeenCalledWith('/support/send', expect.objectContaining({
@@ -98,7 +100,9 @@ describe('Support inbox', () => {
     fireEvent.click(screen.getByRole('button', { name: /Tendai Moyo/ }));
     await waitFor(() => expect(screen.getByText('My voucher stopped working this morning.')).toBeTruthy());
 
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Half-written reply' } });
+    const editor = screen.getByLabelText('Message');
+    editor.innerHTML = 'Half-written reply';
+    fireEvent.input(editor);
     fireEvent.click(screen.getByRole('button', { name: /Save Draft/ }));
 
     await waitFor(() => expect(apiState.post).toHaveBeenCalledWith('/support/drafts', expect.objectContaining({

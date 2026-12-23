@@ -569,9 +569,9 @@ export function buildAdminEmail(opts: {
             <tr><td align="center" style="padding:10px 30px 4px;font-family:${ADMIN_MAIL_SANS};font-size:12px;line-height:1.8;color:${ADMIN_MAIL.dim}">
               ${
                 opts.footer === 'minimal'
-                  ? `<a href="https://www.preyone.com" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Preyone Enterprises</a>
-              <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
-              <a href="${wifiUrl}/terms.html" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Terms of Service</a>`
+                  ? `<a href="https://pos.preyone.com" style="display:inline-block;margin:3px 5px;padding:4px 11px;border-radius:999px;border:1px solid ${ADMIN_MAIL.line};color:${ADMIN_MAIL.fuchsia};text-decoration:none">Preyone POS</a>
+              <a href="https://homeautomate.preyone.com" style="display:inline-block;margin:3px 5px;padding:4px 11px;border-radius:999px;border:1px solid ${ADMIN_MAIL.line};color:${ADMIN_MAIL.fuchsia};text-decoration:none">Preyone Home Automation</a>
+              <a href="https://www.preyone.com" style="display:inline-block;margin:3px 5px;padding:4px 11px;border-radius:999px;border:1px solid ${ADMIN_MAIL.line};color:${ADMIN_MAIL.fuchsia};text-decoration:none">Preyone</a>`
                   : `<a href="${adminUrl}/" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Admin Console</a>
               <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
               <a href="${invoiceUrl}/" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Invoice &amp; POS</a>
@@ -596,9 +596,13 @@ export function buildAdminEmail(opts: {
             </td></tr>`
             }
             ${
-              opts.otpSafe || opts.footer === 'minimal'
+              opts.otpSafe
                 ? ''
-                : `<tr><td align="center" style="padding:10px 30px 0">
+                : opts.footer === 'minimal'
+                  ? `<tr><td align="center" style="padding:10px 30px 0">
+              <a href="https://wa.me/263771327202" style="display:inline-block;background:#25d366;background-image:linear-gradient(135deg,#25d366,#128c7e);color:#ffffff;padding:8px 22px;border-radius:999px;text-decoration:none;font-family:${ADMIN_MAIL_SANS};font-size:11px;font-weight:700;letter-spacing:0.05em;border:1px solid rgba(37,211,102,0.55)">WhatsApp</a>
+            </td></tr>`
+                  : `<tr><td align="center" style="padding:10px 30px 0">
               <a href="https://wa.me/263771327202" style="display:inline-block;background:${ADMIN_MAIL.magenta};background-image:linear-gradient(135deg,${ADMIN_MAIL.magenta},${ADMIN_MAIL.violet});color:#ffffff;padding:10px 24px;border-radius:8px;text-decoration:none;font-family:${ADMIN_MAIL_SANS};font-size:12px;font-weight:700;letter-spacing:0.02em;border:1px solid ${ADMIN_MAIL.fuchsia}">Chat on WhatsApp</a>
             </td></tr>`
             }

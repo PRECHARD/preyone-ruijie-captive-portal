@@ -139,7 +139,9 @@ export default function Support() {
 
   const [to, setTo] = useState('');
   const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
+  const [bodyText, setBodyText] = useState('');
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const savedRangeRef = useRef<Range | null>(null);
   const [inReplyTo, setInReplyTo] = useState('');
   const [clientName, setClientName] = useState('');
   const [sending, setSending] = useState(false);
@@ -288,7 +290,7 @@ export default function Support() {
       setInReplyTo(m.messageId || '');
       setClientName(m.fromName || '');
     }
-    setBody('');
+    setEditorHtml('');
     try {
       const d = await api.get<SupportMessageDetail>(
         `/support/messages/${m.uid}?mailbox=${encodeURIComponent(activeMailbox)}`
@@ -297,7 +299,7 @@ export default function Support() {
       if (isDrafts) {
         setTo(d.toAddress || '');
         setSubject(d.subject);
-        setBody(d.text || '');
+        setEditorHtml(textToHtml(d.text || ''));
       }
     } catch (e: any) {
       setStatus({ type: 'err', msg: e?.message || 'Could not open this message.' });
@@ -315,9 +317,9 @@ export default function Support() {
     setClientName(contact?.name || '');
     setSubject('');
     setInReplyTo('');
-    setBody('');
+    setEditorHtml('');
     setPanel('mail');
-    document.getElementById('support-body')?.focus();
+    editorRef.current?.focus();
   };
 
   const move = async (toMailbox: string) => {
@@ -338,13 +340,63 @@ export default function Support() {
   const junkMailbox = mailboxes.find((m) => roleKey(m).match(/junk|spam/))?.path || 'Junk';
   const inboxMailbox = mailboxes.find((m) => roleKey(m).includes('inbox'))?.path || 'INBOX';
 
-  const finalBody = () => {
+  // ── Rich composer (a small document editor, no external editor library) ──
+  const escapeText = (value: string) => value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+  const textToHtml = (text: string) => text
+    .replace(/\r\n/g, '\n')
+    .split(/\n{2,}/)
+    .map((para) => `<p>${para.split('\n').map(escapeText).join('<br>')}</p>`)
+    .join('');
+
+  const editorText = () => editorRef.current?.innerText || editorRef.current?.textContent || '';
+
+  const setEditorHtml = (html: string) => {
+    if (editorRef.current) editorRef.current.innerHTML = html;
+    setBodyText(editorText());
+  };
+
+  const signatureHtml = () => {
     const sig = signature.trim();
-    return signatureOn && sig ? `${body.trim()}\n\n--\n${sig}` : body;
+    if (!signatureOn || !sig) return '';
+    return `<p><br></p><p>--</p><p>${escapeText(sig).replace(/\n/g, '<br>')}</p>`;
+  };
+
+  const rememberSelection = () => {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && editorRef.current?.contains(sel.anchorNode)) {
+      savedRangeRef.current = sel.getRangeAt(0).cloneRange();
+    }
+  };
+
+  const exec = (command: string, value?: string) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus();
+    const sel = window.getSelection();
+    if (sel && savedRangeRef.current) {
+      sel.removeAllRanges();
+      sel.addRange(savedRangeRef.current);
+    }
+    try {
+      document.execCommand(command, false, value);
+    } catch {
+      /* command unsupported in this browser */
+    }
+    rememberSelection();
+    setBodyText(editorText());
+  };
+
+  const finalBodyText = () => {
+    const sig = signature.trim();
+    return signatureOn && sig ? `${bodyText.trim()}\n\n--\n${sig}` : bodyText;
   };
 
   const send = async () => {
-    if (!to.trim() || !body.trim()) {
+    if (!to.trim() || !bodyText.trim()) {
       setStatus({ type: 'err', msg: 'Recipient and message are required.' });
       return;
     }
@@ -354,12 +406,13 @@ export default function Support() {
       const res = await api.post<{ message: string }>('/support/send', {
         to: to.trim(),
         subject: subject.trim() || undefined,
-        body: finalBody(),
+        body: finalBodyText(),
+        bodyHtml: (editorRef.current?.innerHTML || '') + signatureHtml(),
         inReplyTo: inReplyTo || undefined,
         clientName: clientName || undefined,
       });
       setStatus({ type: 'ok', msg: res?.message || 'Reply sent.' });
-      setBody('');
+      setEditorHtml('');
       showToast({ title: 'Support reply sent', message: res?.message || `Reply sent to ${to}`, type: 'success' });
       notifyDesktop('Support reply sent', `To ${to.trim()}`);
     } catch (e: any) {
@@ -370,7 +423,7 @@ export default function Support() {
   };
 
   const saveDraft = async () => {
-    if (!to.trim() || !body.trim()) {
+    if (!to.trim() || !bodyText.trim()) {
       setStatus({ type: 'err', msg: 'Recipient and message are required to save a draft.' });
       return;
     }
@@ -380,7 +433,7 @@ export default function Support() {
       const res = await api.post<{ message: string }>('/support/drafts', {
         to: to.trim(),
         subject: subject.trim() || undefined,
-        body: finalBody(),
+        body: finalBodyText(),
         inReplyTo: inReplyTo || undefined,
       });
       setStatus({ type: 'ok', msg: res?.message || 'Draft saved.' });
@@ -581,16 +634,73 @@ export default function Support() {
                       <input id="support-subject" value={subject} onChange={e => setSubject(e.target.value)} placeholder="Reply from Preyone Support" />
                     </div>
                   </div>
-                  <label className="support__field" htmlFor="support-body" style={{ marginBottom: 4 }}>
-                    <span style={{ fontSize: '9.5px', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--text-dim)' }}>Message</span>
-                  </label>
-                  <textarea
-                    id="support-body"
-                    className="support__textarea"
-                    value={body}
-                    onChange={e => setBody(e.target.value)}
-                    placeholder="Write your reply…"
-                  />
+                  <span
+                    id="support-body-label"
+                    style={{ fontSize: '9.5px', fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--text-dim)', marginBottom: 4 }}
+                  >
+                    Message
+                  </span>
+                  <div className="support__editor">
+                    <div className="support__toolbar" role="toolbar" aria-label="Formatting">
+                      <button type="button" className="support__tool" title="Bold" aria-label="Bold" onMouseDown={e => e.preventDefault()} onClick={() => exec('bold')}><b>B</b></button>
+                      <button type="button" className="support__tool" title="Italic" aria-label="Italic" onMouseDown={e => e.preventDefault()} onClick={() => exec('italic')}><i>I</i></button>
+                      <button type="button" className="support__tool" title="Underline" aria-label="Underline" onMouseDown={e => e.preventDefault()} onClick={() => exec('underline')}><u>U</u></button>
+                      <button type="button" className="support__tool" title="Strikethrough" aria-label="Strikethrough" onMouseDown={e => e.preventDefault()} onClick={() => exec('strikeThrough')}><s>S</s></button>
+                      <span className="support__tool-sep" />
+                      <select className="support__tool-select" aria-label="Font" defaultValue="" onChange={e => exec('fontName', e.target.value)}>
+                        <option value="" disabled>Font</option>
+                        <option value="Montserrat, sans-serif">Montserrat</option>
+                        <option value="'Segoe UI', sans-serif">Segoe UI</option>
+                        <option value="Georgia, serif">Georgia</option>
+                        <option value="'Courier New', monospace">Courier</option>
+                      </select>
+                      <select className="support__tool-select" aria-label="Text size" defaultValue="" onChange={e => exec('fontSize', e.target.value)}>
+                        <option value="" disabled>Size</option>
+                        <option value="2">Small</option>
+                        <option value="3">Normal</option>
+                        <option value="4">Large</option>
+                        <option value="5">X-Large</option>
+                        <option value="6">Huge</option>
+                      </select>
+                      <input
+                        type="color"
+                        className="support__tool-color"
+                        aria-label="Text color"
+                        title="Text color"
+                        defaultValue="#e879f9"
+                        onChange={e => exec('foreColor', e.target.value)}
+                      />
+                      <span className="support__tool-sep" />
+                      <select className="support__tool-select" aria-label="Block style" defaultValue="" onChange={e => exec('formatBlock', e.target.value)}>
+                        <option value="" disabled>Style</option>
+                        <option value="p">Paragraph</option>
+                        <option value="h2">Heading</option>
+                        <option value="h3">Subheading</option>
+                        <option value="blockquote">Quote</option>
+                      </select>
+                      <button type="button" className="support__tool" title="Bulleted list" aria-label="Bulleted list" onMouseDown={e => e.preventDefault()} onClick={() => exec('insertUnorderedList')}>•≡</button>
+                      <button type="button" className="support__tool" title="Numbered list" aria-label="Numbered list" onMouseDown={e => e.preventDefault()} onClick={() => exec('insertOrderedList')}>1≡</button>
+                      <button type="button" className="support__tool" title="Align left" aria-label="Align left" onMouseDown={e => e.preventDefault()} onClick={() => exec('justifyLeft')}>⇤</button>
+                      <button type="button" className="support__tool" title="Align center" aria-label="Align center" onMouseDown={e => e.preventDefault()} onClick={() => exec('justifyCenter')}>↔</button>
+                      <span className="support__tool-sep" />
+                      <button type="button" className="support__tool" title="Clear formatting" aria-label="Clear formatting" onMouseDown={e => e.preventDefault()} onClick={() => exec('removeFormat')}>⌫</button>
+                    </div>
+                    <div
+                      id="support-body"
+                      ref={editorRef}
+                      className="support__paper"
+                      contentEditable
+                      suppressContentEditableWarning
+                      role="textbox"
+                      aria-multiline="true"
+                      aria-labelledby="support-body-label"
+                      data-placeholder="Write your reply…"
+                      onInput={() => setBodyText(editorText())}
+                      onBlur={rememberSelection}
+                      onKeyUp={rememberSelection}
+                      onMouseUp={rememberSelection}
+                    />
+                  </div>
                   <div className="support__composer-foot">
                     <span className="support__hint">Sent from support@preyone.com with the Preyone template.</span>
                     <div className="support__composer-buttons">

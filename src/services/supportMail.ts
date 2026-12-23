@@ -1,3 +1,4 @@
+import sanitizeHtml from 'sanitize-html';
 import { buildAdminEmail, sendMail } from './notificationService';
 
 /**
@@ -14,6 +15,61 @@ function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+// The console composer is a small document editor, so its HTML is accepted -
+// but only through this allowlist. Anything a mail client could execute
+// (script, iframe, event handlers, javascript: links) is stripped server-side.
+const ALLOWED_STYLE = {
+  'font-family': [/^[\w\s,'"\-\.]+$/],
+  'font-size': [/^\d+(\.\d+)?(px|pt|em|rem|%)?$/],
+  color: [/^#[0-9a-f]{3,8}$/i, /^rgba?\([\d\s,.%]+\)$/i, /^[a-z]+$/i],
+  'background-color': [/^#[0-9a-f]{3,8}$/i, /^rgba?\([\d\s,.%]+\)$/i, /^[a-z]+$/i],
+  'text-align': [/^(left|right|center|justify)$/],
+  'font-weight': [/^(normal|bold|[1-9]00)$/],
+  'font-style': [/^(normal|italic)$/],
+  'text-decoration': [/^(none|underline|line-through)$/],
+};
+
+export function sanitizeSupportHtml(html: string): string {
+  return sanitizeHtml(String(html || ''), {
+    allowedTags: [
+      'p', 'br', 'div', 'span', 'b', 'strong', 'i', 'em', 'u', 's', 'strike',
+      'ul', 'ol', 'li', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'font', 'hr', 'a',
+    ],
+    allowedAttributes: {
+      a: ['href', 'style'],
+      font: ['color', 'face', 'size'],
+      span: ['style'],
+      div: ['style'],
+      p: ['style'],
+      li: ['style'],
+      h1: ['style'],
+      h2: ['style'],
+      h3: ['style'],
+      h4: ['style'],
+      blockquote: ['style'],
+    },
+    allowedStyles: { '*': ALLOWED_STYLE },
+    allowedSchemes: ['http', 'https', 'mailto'],
+    transformTags: {
+      a: sanitizeHtml.simpleTransform('a', { rel: 'noopener', target: '_blank' }),
+    },
+  });
+}
+
+/** Rich HTML to the plain-text alternative every mail should still carry. */
+export function supportHtmlToText(html: string): string {
+  const withBreaks = String(html || '')
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, '\n');
+  const text = sanitizeHtml(withBreaks, { allowedTags: [], allowedAttributes: {} });
+  return text
+    .replace(/\u00a0/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /** Plain-text body: keep the author's paragraphs, drop HTML entirely. */
@@ -78,6 +134,8 @@ export interface SupportReplyOptions {
   subject: string;
   /** Plain-text message the staff member wrote. */
   body: string;
+  /** Rich HTML from the console editor; sanitised before it is embedded. */
+  bodyHtml?: string;
   /** Message-ID of the client mail being answered, for threading. */
   inReplyTo?: string | null;
   clientName?: string | null;
@@ -89,7 +147,8 @@ export async function sendSupportReply(opts: SupportReplyOptions): Promise<boole
   if (!to) throw new Error('A recipient is required');
   const rawSubject = String(opts.subject || '').trim();
   const subject = rawSubject || 'Reply from Preyone Support';
-  const body = String(opts.body || '').trim();
+  const richHtml = opts.bodyHtml ? sanitizeSupportHtml(opts.bodyHtml) : '';
+  const body = String(opts.body || '').trim() || supportHtmlToText(richHtml);
   if (!body) throw new Error('A message body is required');
 
   const name = (opts.clientName || '').trim();
@@ -101,7 +160,7 @@ export async function sendSupportReply(opts: SupportReplyOptions): Promise<boole
     eyebrow: 'Preyone Support',
     preheader: firstLine,
     bodyHtml: `<p style="margin:0 0 10px">Hi <strong style="color:#f5f3ff">${escapeHtml(name || 'there')}</strong>,</p>
-      ${toParagraphHtml(body)}`,
+      ${richHtml || toParagraphHtml(body)}`,
     noteHtml: 'Reply to this email and it comes straight back to our support desk.',
     footerNote: 'Preyone Support · human reply',
     footer: 'minimal',

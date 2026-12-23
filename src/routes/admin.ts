@@ -952,21 +952,23 @@ adminRouter.get('/support/events', requirePermission(PERMISSIONS.COMPANY_ADMIN),
 });
 
 adminRouter.post('/support/send', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
-  const { to, subject, body, inReplyTo, clientName } = (req.body ?? {}) as {
-    to?: string; subject?: string; body?: string; inReplyTo?: string; clientName?: string;
+  const { to, subject, body, bodyHtml, inReplyTo, clientName } = (req.body ?? {}) as {
+    to?: string; subject?: string; body?: string; bodyHtml?: string; inReplyTo?: string; clientName?: string;
   };
   const toAddr = String(to ?? '').trim().slice(0, 254);
   if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(toAddr)) {
     res.status(422).json({ error: 'A valid recipient email is required' }); return;
   }
   const bodyText = String(body ?? '').trim().slice(0, 20000);
-  if (!bodyText) { res.status(422).json({ error: 'Message body is required' }); return; }
+  const bodyHtmlText = bodyHtml ? String(bodyHtml).slice(0, 100000) : undefined;
+  if (!bodyText && !bodyHtmlText) { res.status(422).json({ error: 'Message body is required' }); return; }
   const subjectText = String(subject ?? '').trim().slice(0, 200) || 'Reply from Preyone Support';
 
   const sent = await sendSupportReply({
     to: toAddr,
     subject: subjectText,
     body: bodyText,
+    bodyHtml: bodyHtmlText,
     inReplyTo: inReplyTo ? String(inReplyTo).slice(0, 998) : null,
     clientName: clientName ? String(clientName).slice(0, 120) : null,
   });
