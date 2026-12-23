@@ -1,0 +1,195 @@
+import { ImapFlow } from 'imapflow';
+import { sendSupportAck } from './supportMail';
+
+/**
+ * Support inbox watcher.
+ *
+ * Reads the support mailbox over IMAP, sends the branded acknowledgement for
+ * new client mail, and exposes the latest messages to the admin console
+ * composer. Everything is env-gated: without SUPPORT_IMAP_* settings the
+ * watcher simply does not start and the composer reports the inbox as
+ * unavailable - the portal itself is never affected.
+ */
+
+interface SupportImapConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  pass: string;
+}
+
+function config(): SupportImapConfig | null {
+  const host = process.env.SUPPORT_IMAP_HOST;
+  const user = process.env.SUPPORT_IMAP_USER;
+  const pass = process.env.SUPPORT_IMAP_PASS;
+  if (!host || !user || !pass) return null;
+  const port = Number(process.env.SUPPORT_IMAP_PORT ?? 993);
+  return {
+    host,
+    port: Number.isFinite(port) ? port : 993,
+    secure: process.env.SUPPORT_IMAP_SECURE !== 'false',
+    user,
+    pass,
+  };
+}
+
+export function isSupportInboxConfigured(): boolean {
+  return config() !== null;
+}
+
+function client(cfg: SupportImapConfig): ImapFlow {
+  return new ImapFlow({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.secure,
+    auth: { user: cfg.user, pass: cfg.pass },
+    logger: false,
+  });
+}
+
+export interface SupportMessageSummary {
+  uid: number;
+  subject: string;
+  fromName: string | null;
+  fromAddress: string | null;
+  date: string | null;
+  seen: boolean;
+  messageId: string | null;
+}
+
+/**
+ * Latest messages in the support inbox, newest first. Envelope only: the
+ * console needs who wrote, when and about what to reply, not the full body.
+ */
+export async function listSupportMessages(limit = 25): Promise<SupportMessageSummary[]> {
+  const cfg = config();
+  if (!cfg) throw new Error('Support inbox is not configured (SUPPORT_IMAP_*)');
+  const max = Math.min(Math.max(Math.floor(limit) || 25, 1), 100);
+  const c = client(cfg);
+  await c.connect();
+  try {
+    const lock = await c.getMailboxLock('INBOX');
+    try {
+      const total = Number(c.mailbox && typeof c.mailbox === 'object' ? c.mailbox.exists : 0) || 0;
+      if (total === 0) return [];
+      const from = Math.max(1, total - max + 1);
+      const out: SupportMessageSummary[] = [];
+      for await (const msg of c.fetch(`${from}:*`, { envelope: true, flags: true, uid: true })) {
+        const env = msg.envelope;
+        const fromAddr = env?.from?.[0];
+        const flags = msg.flags instanceof Set ? msg.flags : new Set<string>();
+        out.push({
+          uid: Number(msg.uid),
+          subject: String(env?.subject || '(no subject)'),
+          fromName: fromAddr?.name ? String(fromAddr.name) : null,
+          fromAddress: fromAddr?.address ? String(fromAddr.address) : null,
+          date: env?.date ? new Date(env.date).toISOString() : null,
+          seen: flags.has('\\Seen'),
+          messageId: env?.messageId ? String(env.messageId) : null,
+        });
+      }
+      return out.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await c.logout().catch(() => undefined);
+  }
+}
+
+const ACK_WINDOW_MS = 72 * 60 * 60 * 1000;
+const SENDER_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const MAX_ACKS_PER_RUN = 5;
+const POLL_MS = 2 * 60 * 1000;
+
+const ackedMessageIds = new Set<string>();
+const lastAckBySender = new Map<string, number>();
+
+const SELF_DOMAIN = 'preyone.com';
+const NON_HUMAN_LOCAL = /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounce[s]?|notifications?|alerts?)($|[.+-])/i;
+
+function headerValue(raw: Buffer | undefined, name: string): string {
+  if (!raw) return '';
+  const text = raw.toString('utf8');
+  const match = new RegExp(`^${name}:\\s*(.+)$`, 'im').exec(text);
+  return match ? match[1].trim() : '';
+}
+
+function isAutomated(headers: Buffer | undefined): boolean {
+  const auto = headerValue(headers, 'Auto-Submitted');
+  if (auto && !/^no$/i.test(auto)) return true;
+  const precedence = headerValue(headers, 'Precedence');
+  if (/^(bulk|list|junk)$/i.test(precedence)) return true;
+  if (headerValue(headers, 'List-Unsubscribe')) return true;
+  return false;
+}
+
+/** One inbox pass: acknowledge fresh client mail, never old or machine mail. */
+export async function processSupportInboxOnce(now = Date.now()): Promise<number> {
+  const cfg = config();
+  if (!cfg) return 0;
+  const c = client(cfg);
+  await c.connect();
+  let acked = 0;
+  try {
+    const lock = await c.getMailboxLock('INBOX');
+    try {
+      for await (const msg of c.fetch({ seen: false }, { envelope: true, headers: ['Auto-Submitted', 'Precedence', 'List-Unsubscribe'], uid: true })) {
+        if (acked >= MAX_ACKS_PER_RUN) break;
+        const env = msg.envelope;
+        const fromAddr = env?.from?.[0]?.address;
+        if (!fromAddr) continue;
+        const local = fromAddr.split('@')[0] || '';
+        const domain = (fromAddr.split('@')[1] || '').toLowerCase();
+        if (domain === SELF_DOMAIN || NON_HUMAN_LOCAL.test(local)) continue;
+        if (isAutomated(msg.headers)) continue;
+        const sentAt = env?.date ? new Date(env.date).getTime() : now;
+        if (!Number.isFinite(sentAt) || now - sentAt > ACK_WINDOW_MS) continue;
+        const key = env?.messageId ? String(env.messageId) : `${fromAddr}:${sentAt}:${env?.subject || ''}`;
+        if (ackedMessageIds.has(key)) continue;
+        const last = lastAckBySender.get(fromAddr) || 0;
+        if (now - last < SENDER_COOLDOWN_MS) continue;
+
+        const ok = await sendSupportAck({
+          to: fromAddr,
+          originalSubject: env?.subject ? String(env.subject) : null,
+          clientName: env?.from?.[0]?.name ? String(env.from[0].name) : null,
+        });
+        ackedMessageIds.add(key);
+        if (ok) {
+          lastAckBySender.set(fromAddr, now);
+          acked += 1;
+          console.log(`[support-inbox] acknowledged ${fromAddr} for "${env?.subject || '(no subject)'}"`);
+        }
+      }
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await c.logout().catch(() => undefined);
+  }
+  // The dedupe set only needs to outlive the acknowledgement window.
+  if (ackedMessageIds.size > 5000) ackedMessageIds.clear();
+  return acked;
+}
+
+let timer: ReturnType<typeof setInterval> | null = null;
+let running = false;
+
+export function startSupportInboxWorker(): void {
+  if (timer || !isSupportInboxConfigured()) return;
+  const tick = () => {
+    if (running) return;
+    running = true;
+    processSupportInboxOnce()
+      .catch((err) => console.error('[support-inbox] pass failed', err instanceof Error ? err.message : err))
+      .finally(() => {
+        running = false;
+      });
+  };
+  setTimeout(tick, 20_000)?.unref?.();
+  timer = setInterval(tick, POLL_MS);
+  timer.unref?.();
+  console.log('Support inbox watcher scheduled every 2 minute(s).');
+}

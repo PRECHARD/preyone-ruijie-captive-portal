@@ -23,6 +23,7 @@ const ULTRA_SECTIONS: readonly string[] = [
   'mac-mgmt',
   'gateway-settings',
   'my-sales',
+  'support',
   'reports',
   'ceo-notices',
   'users',

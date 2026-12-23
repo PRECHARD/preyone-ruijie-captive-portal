@@ -185,6 +185,7 @@ const groups: LinkGroup[] = [
     links: [
       { label: 'Alerts', section: 'alerts', roles: ['Staff', 'Manager', 'CEO'], icon: <FiBell /> },
       { label: 'Broadcasts', section: 'broadcasts', roles: ['Staff', 'Manager', 'CEO'], icon: <FiMessageSquare />, badgeKey: 'unreadBroadcasts' },
+      { label: 'Support Inbox', section: 'support', roles: ['Manager', 'CEO'], icon: <FiMail /> },
       { label: 'System Health', section: 'system-health', roles: ['CEO'], icon: <FiActivity /> },
       { label: 'Platform Audit', section: 'platform-audit', roles: ['CEO'], icon: <FiAlertTriangle /> },
       { label: 'Audit Log', section: 'audit-log', roles: ['CEO'], icon: <FiFileText /> },

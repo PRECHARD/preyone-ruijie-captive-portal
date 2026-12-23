@@ -54,6 +54,8 @@ import {
   type RuijieVoucherSyncResult,
 } from '../services/ruijieVoucherAdmin';
 import { normalizeHolderName, normalizeHolderPhone, toRuijieHolderFields } from '../services/voucherHolder';
+import { sendSupportReply } from '../services/supportMail';
+import { isSupportInboxConfigured, listSupportMessages } from '../services/supportInbox';
 import { TIER_CATALOG } from './subscription';
 import { initiateVoucherSaleIntent, voucherSaleMethodLabel } from './payments';
 import { buildSubscriptionInvoicePdf } from '../services/subscriptionInvoicePdf';
@@ -824,6 +826,51 @@ adminRouter.patch('/vouchers/:id', async (req: Request, res: Response) => {
     console.warn(`[admin] holder sync to Ruijie failed for ${voucher.code}: ${err instanceof Error ? err.message : String(err)}`);
   }
   res.json(rows[0]);
+});
+
+// ── Support desk: inbox preview + branded reply ──
+// Reads the support mailbox over IMAP and sends replies through the same
+// branded admin shell as the automatic acknowledgement. Both are gated on
+// COMPANY_ADMIN and degrade to `configured: false` when SUPPORT_IMAP_* is absent.
+adminRouter.get('/support/messages', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (_req: Request, res: Response) => {
+  if (!isSupportInboxConfigured()) {
+    res.json({ configured: false, messages: [] });
+    return;
+  }
+  const messages = await listSupportMessages(25);
+  res.json({ configured: true, messages });
+});
+
+adminRouter.post('/support/send', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const { to, subject, body, inReplyTo, clientName } = (req.body ?? {}) as {
+    to?: string; subject?: string; body?: string; inReplyTo?: string; clientName?: string;
+  };
+  const toAddr = String(to ?? '').trim().slice(0, 254);
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(toAddr)) {
+    res.status(422).json({ error: 'A valid recipient email is required' }); return;
+  }
+  const bodyText = String(body ?? '').trim().slice(0, 20000);
+  if (!bodyText) { res.status(422).json({ error: 'Message body is required' }); return; }
+  const subjectText = String(subject ?? '').trim().slice(0, 200) || 'Reply from Preyone Support';
+
+  const sent = await sendSupportReply({
+    to: toAddr,
+    subject: subjectText,
+    body: bodyText,
+    inReplyTo: inReplyTo ? String(inReplyTo).slice(0, 998) : null,
+    clientName: clientName ? String(clientName).slice(0, 120) : null,
+  });
+  if (!sent) { res.status(502).json({ error: 'The mail relay did not accept the message' }); return; }
+
+  await recordAuditLog(
+    req.adminUser!.id,
+    req.adminUser!.fullName,
+    'support_reply_send',
+    'email',
+    toAddr,
+    `Support reply to ${toAddr}: ${subjectText}`
+  );
+  res.status(201).json({ message: `Reply sent to ${toAddr}` });
 });
 
 adminRouter.post('/vouchers/:id/extend', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {

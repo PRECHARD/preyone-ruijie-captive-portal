@@ -9,6 +9,7 @@ import VoucherConsumptionTab from './components/wifi/VoucherConsumptionTab';
 import TransitOperationsDashboard from './pages/TransitOperationsDashboard';
 import PosDashboard from './pages/PosDashboard';
 import Vouchers from './pages/Vouchers';
+import Support from './pages/Support';
 import Users from './pages/Users';
 import Sessions from './pages/Sessions';
 import MySales from './pages/MySales';
@@ -64,6 +65,7 @@ const sectionRoles: Record<string, string[]> = {
   users: ['Staff', 'Manager', 'CEO'],
   sessions: ['Staff', 'Manager', 'CEO'],
   'my-sales': ['Staff', 'Manager', 'CEO'],
+  support: ['Manager', 'CEO'],
   time: ['Staff', 'Manager', 'CEO'],
   'access-log': ['Staff', 'Manager', 'CEO'],
   'mac-mgmt': ['CEO'],
@@ -270,6 +272,7 @@ export default function App() {
       )}
       {safeSection === 'vouchers' && <Vouchers />}
       {safeSection === 'consumption' && <VoucherConsumptionTab />}
+      {safeSection === 'support' && <Support />}
       {safeSection === 'users' && <Users />}
       {safeSection === 'sessions' && <Sessions />}
       {safeSection === 'my-sales' && <MySales />}

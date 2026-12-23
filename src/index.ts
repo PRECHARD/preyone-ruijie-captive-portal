@@ -44,6 +44,7 @@ import { ensureHomeSchema } from './db/ensureHomeSchema';
 import { startVoucherMonitor } from './services/voucherMonitorService';
 import { startCeoNoticeDispatcher } from './services/ceoNoticeService';
 import { startVoucherPoolWorker } from './services/voucherPool';
+import { startSupportInboxWorker } from './services/supportInbox';
 import { startRuijieVoucherStatusWorker } from './services/ruijieVoucherStatusSync';
 import { startReportScheduler } from './services/scheduler';
 import { ensureStarlinkSchema } from './db/starlink';
@@ -965,6 +966,9 @@ server.listen(PORT, () => {
   // Keep a small pre-minted Ruijie stock per active tier. The advisory lock
   // makes the sweep safe across all PM2 cluster workers.
   startVoucherPoolWorker();
+
+  // Support inbox acknowledgement: off unless SUPPORT_IMAP_* is configured.
+  startSupportInboxWorker();
 
   // Month-End / Staff report email: 3rd of every month at 08:00 (previous
   // month), with an hourly catch-up so a restart cannot skip a month.
