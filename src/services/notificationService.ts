@@ -462,6 +462,12 @@ export function buildAdminEmail(opts: {
    * the OTP is the only number a mail client's native code detector sees.
    */
   otpSafe?: boolean;
+  /**
+   * 'minimal' drops the per-app links (Admin Console, Invoice & POS, WiFi...)
+   * and the contact block from the footer. Used by support mail, which is not
+   * tied to one product and can simply be replied to.
+   */
+  footer?: 'full' | 'minimal';
 }): string {
   const adminUrl = appBaseUrl('admin');
   const wifiUrl = (process.env.BASE_URL || 'https://wifi.preyone.com').replace(/\/$/, '');
@@ -561,15 +567,24 @@ export function buildAdminEmail(opts: {
               <img src="${footerMark}" width="120" alt="Preyone Enterprises" style="display:block;width:120px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none">
             </td></tr>
             <tr><td align="center" style="padding:10px 30px 4px;font-family:${ADMIN_MAIL_SANS};font-size:12px;line-height:1.8;color:${ADMIN_MAIL.dim}">
-              <a href="${adminUrl}/" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Admin Console</a>
+              ${
+                opts.footer === 'minimal'
+                  ? `<a href="https://www.preyone.com" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Preyone Enterprises</a>
+              <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
+              <a href="${wifiUrl}/terms.html" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Terms of Service</a>`
+                  : `<a href="${adminUrl}/" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Admin Console</a>
               <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
               <a href="${invoiceUrl}/" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Invoice &amp; POS</a>
               <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
               <a href="${wifiUrl}/" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">WiFi Portal</a>
               <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
-              <a href="https://www.preyone.com" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Main Website</a>
+              <a href="https://www.preyone.com" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Main Website</a>`
+              }
             </td></tr>
-            <tr><td align="center" style="padding:8px 30px 0;font-family:${ADMIN_MAIL_SANS};font-size:12px;line-height:1.7;color:${ADMIN_MAIL.dim}">
+            ${
+              opts.footer === 'minimal'
+                ? ''
+                : `<tr><td align="center" style="padding:8px 30px 0;font-family:${ADMIN_MAIL_SANS};font-size:12px;line-height:1.7;color:${ADMIN_MAIL.dim}">
               <a href="mailto:support@preyone.com" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:none">support@preyone.com</a>${
                 opts.otpSafe
                   ? ''
@@ -578,9 +593,10 @@ export function buildAdminEmail(opts: {
               }
               <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
               <a href="${wifiUrl}/terms.html" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:none">Terms of Service</a>
-            </td></tr>
+            </td></tr>`
+            }
             ${
-              opts.otpSafe
+              opts.otpSafe || opts.footer === 'minimal'
                 ? ''
                 : `<tr><td align="center" style="padding:10px 30px 0">
               <a href="https://wa.me/263771327202" style="display:inline-block;background:${ADMIN_MAIL.magenta};background-image:linear-gradient(135deg,${ADMIN_MAIL.magenta},${ADMIN_MAIL.violet});color:#ffffff;padding:10px 24px;border-radius:8px;text-decoration:none;font-family:${ADMIN_MAIL_SANS};font-size:12px;font-weight:700;letter-spacing:0.02em;border:1px solid ${ADMIN_MAIL.fuchsia}">Chat on WhatsApp</a>

@@ -26,13 +26,9 @@ function toParagraphHtml(text: string): string {
 }
 
 function supportSignature(): string {
-  return [
-    '',
-    '--',
-    'Preyone Support',
-    'support@preyone.com · +263 771 327 202',
-    'https://www.preyone.com',
-  ].join('\n');
+  // No contact block: the mail is replyable and the recipient already sees
+  // the address it came from. Keeps one identity line only.
+  return ['', '--', 'Preyone Support', 'https://www.preyone.com'].join('\n');
 }
 
 export interface SupportAckOptions {
@@ -59,9 +55,9 @@ export async function sendSupportAck(opts: SupportAckOptions): Promise<boolean> 
     bodyHtml: `<p style="margin:0 0 10px">Hi <strong style="color:#f5f3ff">${escapeHtml(name || 'there')}</strong>,</p>
       <p style="margin:0">Thanks for reaching out. Your message has arrived at our support desk and a team member will get back to you.</p>`,
     details: quoted ? [['About', quoted.slice(0, 140)]] : undefined,
-    noteHtml:
-      'This is an automatic acknowledgement - you can reply to this email and it reaches the same team.<br><br>For urgent matters call <strong style="color:#e879f9">+263 771 327 202</strong>.',
+    noteHtml: 'This is an automatic acknowledgement - reply to this email and it reaches the same team.',
     footerNote: 'Preyone Support · we have your message',
+    footer: 'minimal',
   });
 
   const text = [
@@ -71,7 +67,6 @@ export async function sendSupportAck(opts: SupportAckOptions): Promise<boolean> 
     ...(quoted ? ['', `About: ${quoted}`] : []),
     '',
     'You can reply to this email and it reaches the same team.',
-    'For urgent matters call +263 771 327 202.',
     supportSignature(),
   ].join('\n');
 
@@ -107,9 +102,9 @@ export async function sendSupportReply(opts: SupportReplyOptions): Promise<boole
     preheader: firstLine,
     bodyHtml: `<p style="margin:0 0 10px">Hi <strong style="color:#f5f3ff">${escapeHtml(name || 'there')}</strong>,</p>
       ${toParagraphHtml(body)}`,
-    noteHtml:
-      'Reply to this email and it comes straight back to our support desk.<br><br>Preyone Support · <strong style="color:#e879f9">+263 771 327 202</strong>',
+    noteHtml: 'Reply to this email and it comes straight back to our support desk.',
     footerNote: 'Preyone Support · human reply',
+    footer: 'minimal',
   });
 
   const text = [`Hi ${name || 'there'},`, '', body, supportSignature()].join('\n');

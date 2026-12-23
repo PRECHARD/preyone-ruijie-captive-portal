@@ -476,3 +476,263 @@
     min-height: 96px;
   }
 }
+
+/* -- Section tabs ------------------------------------------- */
+.support__tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(10, 10, 20, 0.5);
+}
+
+.support__tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 16px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.support__tabs button:hover { color: var(--text); }
+
+.support__tabs button.is-active {
+  background: rgba(255, 0, 255, 0.12);
+  color: var(--pink);
+  text-shadow: 0 0 10px rgba(255, 0, 127, 0.35);
+}
+
+/* -- Three-pane mail app ------------------------------------ */
+.support__app {
+  display: grid;
+  grid-template-columns: 170px minmax(260px, 330px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.support__folders {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: linear-gradient(160deg, rgba(20, 20, 40, 0.55), rgba(8, 8, 16, 0.72));
+  position: sticky;
+  top: 10px;
+}
+
+.support__folder {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.18s ease;
+}
+
+.support__folder:hover { background: rgba(0, 229, 255, 0.05); color: var(--text); }
+
+.support__folder.is-active {
+  background: linear-gradient(90deg, rgba(255, 0, 255, 0.12), rgba(0, 229, 255, 0.06));
+  color: #fff;
+  box-shadow: inset 3px 0 0 var(--purple-glow);
+}
+
+.support__folder-label { flex: 1; }
+
+.support__folder-count {
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--text-dim);
+}
+
+.support__folder.is-active .support__folder-count {
+  background: rgba(255, 0, 255, 0.18);
+  color: #ffd6ff;
+}
+
+.support__folder-empty { padding: 10px; font-size: 11px; color: var(--text-dim); }
+
+/* Message actions in the reader head */
+.support__msg-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.support__mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.support__mini:hover { color: var(--cyan); border-color: rgba(0, 229, 255, 0.4); }
+
+.support__mini--danger:hover { color: var(--red); border-color: rgba(255, 23, 68, 0.45); }
+
+/* Composer extras */
+.support__composer-buttons { display: inline-flex; gap: 8px; align-items: center; }
+
+.support__ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.support__ghost:hover:not(:disabled) { color: var(--cyan); border-color: rgba(0, 229, 255, 0.4); }
+.support__ghost:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.support__refresh { display: inline-flex; align-items: center; gap: 6px; }
+
+/* -- Contacts ---------------------------------------------- */
+.support__contacts { list-style: none; margin: 0; padding: 0; }
+
+.support__contact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+}
+
+.support__contact:last-child { border-bottom: 0; }
+
+.support__contact-id {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+
+.support__contact-id strong {
+  font-size: 12.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.support__contact-id em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.support__contact-meta {
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* -- Settings --------------------------------------------- */
+.support__settings-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+
+.support__setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.support__setting--info {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.1);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.support__setting-copy { display: flex; flex-direction: column; gap: 2px; }
+
+.support__setting-copy strong { font-size: 12.5px; color: var(--text); }
+
+.support__setting-copy span { font-size: 11px; color: var(--text-muted); line-height: 1.5; }
+
+.support__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.support__switch input { accent-color: var(--purple-glow); }
+
+/* -- Responsive app layout ------------------------------- */
+@media (max-width: 1180px) {
+  .support__app { grid-template-columns: 150px minmax(240px, 300px) minmax(0, 1fr); }
+}
+
+@media (max-width: 980px) {
+  .support__app { grid-template-columns: 1fr; }
+  .support__folders {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 8px;
+  }
+  .support__folder { white-space: nowrap; }
+  .support__folder-count { display: none; }
+  .support__list { max-height: 38vh; }
+}
+
+@media (max-width: 560px) {
+  .support__tabs { width: 100%; }
+  .support__tabs button { flex: 1; justify-content: center; padding: 7px 8px; }
+  .support__contact-meta { display: none; }
+  .support__composer-buttons { width: 100%; }
+  .support__ghost, .support__send { flex: 1; justify-content: center; }
+}

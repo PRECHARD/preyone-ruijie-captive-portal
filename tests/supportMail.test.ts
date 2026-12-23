@@ -40,7 +40,18 @@ describe('support mail', () => {
     expect(mail.html).toContain('Preyone Support');
     expect(mail.html).toContain('My voucher is not working');
     expect(mail.text).toContain('Tendai Moyo');
-    expect(mail.text).toContain('support@preyone.com');
+    // Replyable mail: no contact block repeated in text or footer.
+    expect(mail.text).not.toContain('support@preyone.com');
+    expect(mail.text).not.toContain('+263');
+    expect(mail.html).not.toContain('support@preyone.com');
+    expect(mail.html).not.toContain('tel:');
+    expect(mail.html).not.toContain('wa.me/');
+    // Minimal footer: no per-app links in a support message.
+    expect(mail.html).not.toContain('Admin Console</a>');
+    expect(mail.html).not.toContain('Invoice &amp; POS');
+    expect(mail.html).not.toContain('WiFi Portal');
+    // Logo stays, from the cached admin asset host.
+    expect(mail.html).toContain('preyonenoneglow-logo-zoom-800.png');
   });
 
   it('sends a threaded branded reply with escaped body text', async () => {

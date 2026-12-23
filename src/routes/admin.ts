@@ -55,7 +55,15 @@ import {
 } from '../services/ruijieVoucherAdmin';
 import { normalizeHolderName, normalizeHolderPhone, toRuijieHolderFields } from '../services/voucherHolder';
 import { sendSupportReply } from '../services/supportMail';
-import { getSupportMessage, isSupportInboxConfigured, listSupportMessages } from '../services/supportInbox';
+import {
+  getSupportMessage,
+  isSupportInboxConfigured,
+  listSupportContacts,
+  listSupportMailboxes,
+  listSupportMessages,
+  moveSupportMessage,
+  saveSupportDraft,
+} from '../services/supportInbox';
 import { TIER_CATALOG } from './subscription';
 import { initiateVoucherSaleIntent, voucherSaleMethodLabel } from './payments';
 import { buildSubscriptionInvoicePdf } from '../services/subscriptionInvoicePdf';
@@ -832,13 +840,23 @@ adminRouter.patch('/vouchers/:id', async (req: Request, res: Response) => {
 // Reads the support mailbox over IMAP and sends replies through the same
 // branded admin shell as the automatic acknowledgement. Both are gated on
 // COMPANY_ADMIN and degrade to `configured: false` when SUPPORT_IMAP_* is absent.
-adminRouter.get('/support/messages', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (_req: Request, res: Response) => {
+adminRouter.get('/support/mailboxes', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (_req: Request, res: Response) => {
+  if (!isSupportInboxConfigured()) {
+    res.json({ configured: false, mailboxes: [] });
+    return;
+  }
+  const mailboxes = await listSupportMailboxes();
+  res.json({ configured: true, mailboxes });
+});
+
+adminRouter.get('/support/messages', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
   if (!isSupportInboxConfigured()) {
     res.json({ configured: false, messages: [] });
     return;
   }
-  const messages = await listSupportMessages(25);
-  res.json({ configured: true, messages });
+  const mailbox = typeof req.query.mailbox === 'string' && req.query.mailbox.trim() ? req.query.mailbox.trim() : 'INBOX';
+  const messages = await listSupportMessages(40, mailbox);
+  res.json({ configured: true, mailbox, messages });
 });
 
 adminRouter.get('/support/messages/:uid', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
@@ -846,9 +864,42 @@ adminRouter.get('/support/messages/:uid', requirePermission(PERMISSIONS.COMPANY_
     res.status(503).json({ error: 'The support inbox is not connected yet.' });
     return;
   }
-  const message = await getSupportMessage(Number(req.params.uid));
+  const mailbox = typeof req.query.mailbox === 'string' && req.query.mailbox.trim() ? req.query.mailbox.trim() : 'INBOX';
+  const message = await getSupportMessage(Number(req.params.uid), mailbox);
   if (!message) { res.status(404).json({ error: 'Message not found' }); return; }
   res.json(message);
+});
+
+adminRouter.post('/support/messages/:uid/move', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  if (!isSupportInboxConfigured()) { res.status(503).json({ error: 'The support inbox is not connected yet.' }); return; }
+  const { from, to } = (req.body ?? {}) as { from?: string; to?: string };
+  if (!from || !to) { res.status(422).json({ error: 'from and to mailboxes are required' }); return; }
+  const moved = await moveSupportMessage(Number(req.params.uid), String(from), String(to));
+  if (!moved) { res.status(404).json({ error: 'Message not found' }); return; }
+  res.json({ message: 'Message moved' });
+});
+
+adminRouter.post('/support/drafts', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  if (!isSupportInboxConfigured()) { res.status(503).json({ error: 'The support inbox is not connected yet.' }); return; }
+  const { to, subject, body, inReplyTo } = (req.body ?? {}) as {
+    to?: string; subject?: string; body?: string; inReplyTo?: string;
+  };
+  const toAddr = String(to ?? '').trim().slice(0, 254);
+  const bodyText = String(body ?? '').trim().slice(0, 20000);
+  if (!toAddr || !bodyText) { res.status(422).json({ error: 'Recipient and message are required to save a draft' }); return; }
+  await saveSupportDraft({
+    to: toAddr,
+    subject: String(subject ?? '').trim().slice(0, 200) || 'Reply from Preyone Support',
+    body: bodyText,
+    inReplyTo: inReplyTo ? String(inReplyTo).slice(0, 998) : null,
+  });
+  res.status(201).json({ message: 'Draft saved to the mailbox' });
+});
+
+adminRouter.get('/support/contacts', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (_req: Request, res: Response) => {
+  if (!isSupportInboxConfigured()) { res.json({ configured: false, contacts: [] }); return; }
+  const contacts = await listSupportContacts(200);
+  res.json({ configured: true, contacts });
 });
 
 adminRouter.post('/support/send', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {

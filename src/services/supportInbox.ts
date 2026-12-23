@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { pool } from '../db/pool';
@@ -50,11 +51,66 @@ function client(cfg: SupportImapConfig): ImapFlow {
   });
 }
 
+export interface SupportMailbox {
+  path: string;
+  name: string;
+  /** IMAP special-use (Inbox, Sent, Drafts, Junk, Trash...) or null. */
+  specialUse: string | null;
+  exists: number;
+}
+
+function specialUseKey(value: unknown): string | null {
+  if (!value) return null;
+  return String(value).replace(/^\\/, '');
+}
+
+function mapMailbox(m: any): SupportMailbox {
+  return {
+    path: String(m.path),
+    name: String(m.name || m.path),
+    specialUse: specialUseKey(m.specialUse),
+    exists: Number(m.status?.messages ?? m.exists ?? 0) || 0,
+  };
+}
+
+/** Every mailbox on the account, with its special-use role for the console rail. */
+export async function listSupportMailboxes(): Promise<SupportMailbox[]> {
+  const cfg = config();
+  if (!cfg) throw new Error('Support inbox is not configured (SUPPORT_IMAP_*)');
+  const c = client(cfg);
+  await c.connect();
+  try {
+    const list = await c.list();
+    return list.map(mapMailbox);
+  } finally {
+    await c.logout().catch(() => undefined);
+  }
+}
+
+/**
+ * Resolve a console-supplied mailbox value to a real path on this account.
+ * Accepts a path ('INBOX'), a special-use role ('Trash') or a display name.
+ * Anything else is rejected, so the console can never address an arbitrary
+ * mailbox name.
+ */
+function resolveMailboxPath(list: any[], wanted: string): string {
+  const norm = String(wanted || 'INBOX').trim().toLowerCase();
+  const boxes = list.map(mapMailbox);
+  const hit =
+    boxes.find((m) => m.path.toLowerCase() === norm) ||
+    boxes.find((m) => (m.specialUse || '').toLowerCase() === norm) ||
+    boxes.find((m) => m.name.toLowerCase() === norm);
+  if (!hit) throw new Error(`Mailbox '${wanted}' not found`);
+  return hit.path;
+}
+
 export interface SupportMessageSummary {
   uid: number;
   subject: string;
   fromName: string | null;
   fromAddress: string | null;
+  toName: string | null;
+  toAddress: string | null;
   date: string | null;
   seen: boolean;
   messageId: string | null;
@@ -64,14 +120,15 @@ export interface SupportMessageSummary {
  * Latest messages in the support inbox, newest first. Envelope only: the
  * console needs who wrote, when and about what to reply, not the full body.
  */
-export async function listSupportMessages(limit = 25): Promise<SupportMessageSummary[]> {
+export async function listSupportMessages(limit = 25, mailbox = 'INBOX'): Promise<SupportMessageSummary[]> {
   const cfg = config();
   if (!cfg) throw new Error('Support inbox is not configured (SUPPORT_IMAP_*)');
   const max = Math.min(Math.max(Math.floor(limit) || 25, 1), 100);
   const c = client(cfg);
   await c.connect();
   try {
-    const lock = await c.getMailboxLock('INBOX');
+    const mailboxPath = resolveMailboxPath(await c.list(), mailbox);
+    const lock = await c.getMailboxLock(mailboxPath);
     try {
       const total = Number(c.mailbox && typeof c.mailbox === 'object' ? c.mailbox.exists : 0) || 0;
       if (total === 0) return [];
@@ -80,12 +137,15 @@ export async function listSupportMessages(limit = 25): Promise<SupportMessageSum
       for await (const msg of c.fetch(`${from}:*`, { envelope: true, flags: true, uid: true })) {
         const env = msg.envelope;
         const fromAddr = env?.from?.[0];
+        const toAddr = env?.to?.[0];
         const flags = msg.flags instanceof Set ? msg.flags : new Set<string>();
         out.push({
           uid: Number(msg.uid),
           subject: String(env?.subject || '(no subject)'),
           fromName: fromAddr?.name ? String(fromAddr.name) : null,
           fromAddress: fromAddr?.address ? String(fromAddr.address) : null,
+          toName: toAddr?.name ? String(toAddr.name) : null,
+          toAddress: toAddr?.address ? String(toAddr.address) : null,
           date: env?.date ? new Date(env.date).toISOString() : null,
           seen: flags.has('\\Seen'),
           messageId: env?.messageId ? String(env.messageId) : null,
@@ -110,7 +170,7 @@ export interface SupportMessageDetail extends SupportMessageSummary {
  * returned: the console renders it as text, so a client's HTML can never be
  * injected into the admin page.
  */
-export async function getSupportMessage(uid: number): Promise<SupportMessageDetail | null> {
+export async function getSupportMessage(uid: number, mailbox = 'INBOX'): Promise<SupportMessageDetail | null> {
   const cfg = config();
   if (!cfg) throw new Error('Support inbox is not configured (SUPPORT_IMAP_*)');
   const wanted = Math.floor(Number(uid));
@@ -118,7 +178,8 @@ export async function getSupportMessage(uid: number): Promise<SupportMessageDeta
   const c = client(cfg);
   await c.connect();
   try {
-    const lock = await c.getMailboxLock('INBOX');
+    const mailboxPath = resolveMailboxPath(await c.list(), mailbox);
+    const lock = await c.getMailboxLock(mailboxPath);
     try {
       // With uid:true the range is read as a UID, so this fetches exactly one message.
       for await (const msg of c.fetch(String(wanted), { envelope: true, flags: true, uid: true, source: true }, { uid: true })) {
@@ -131,6 +192,8 @@ export async function getSupportMessage(uid: number): Promise<SupportMessageDeta
           subject: String(env?.subject || parsed?.subject || '(no subject)'),
           fromName: fromAddr?.name ? String(fromAddr.name) : null,
           fromAddress: fromAddr?.address ? String(fromAddr.address) : null,
+          toName: env?.to?.[0]?.name ? String(env.to[0].name) : null,
+          toAddress: env?.to?.[0]?.address ? String(env.to[0].address) : null,
           date: env?.date ? new Date(env.date).toISOString() : null,
           seen: msg.flags instanceof Set ? msg.flags.has('\\Seen') : false,
           messageId: env?.messageId ? String(env.messageId) : null,
@@ -138,6 +201,122 @@ export async function getSupportMessage(uid: number): Promise<SupportMessageDeta
         };
       }
       return null;
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await c.logout().catch(() => undefined);
+  }
+}
+
+/** Move a message between mailboxes (archive to Trash, restore to INBOX...). */
+export async function moveSupportMessage(uid: number, from: string, to: string): Promise<boolean> {
+  const cfg = config();
+  if (!cfg) throw new Error('Support inbox is not configured (SUPPORT_IMAP_*)');
+  const wanted = Math.floor(Number(uid));
+  if (!Number.isFinite(wanted) || wanted <= 0) return false;
+  const c = client(cfg);
+  await c.connect();
+  try {
+    const list = await c.list();
+    const fromPath = resolveMailboxPath(list, from);
+    const toPath = resolveMailboxPath(list, to);
+    const lock = await c.getMailboxLock(fromPath);
+    try {
+      const moved = await c.messageMove(String(wanted), toPath, { uid: true });
+      return moved !== false;
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await c.logout().catch(() => undefined);
+  }
+}
+
+function rawDraft(opts: {
+  to: string;
+  subject: string;
+  body: string;
+  inReplyTo?: string | null;
+}): Buffer {
+  const lines = [
+    'From: Preyone Support <support@preyone.com>',
+    `To: ${opts.to}`,
+    `Subject: ${opts.subject.replace(/[\r\n]+/g, ' ')}`,
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <${randomUUID()}@preyone.com>`,
+    ...(opts.inReplyTo ? [`In-Reply-To: ${opts.inReplyTo}`, `References: ${opts.inReplyTo}`] : []),
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=utf-8',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    opts.body.replace(/\r?\n/g, '\r\n'),
+  ];
+  return Buffer.from(lines.join('\r\n'), 'utf8');
+}
+
+/** Save the console composer as a real draft in the mailbox's Drafts folder. */
+export async function saveSupportDraft(opts: {
+  to: string;
+  subject: string;
+  body: string;
+  inReplyTo?: string | null;
+}): Promise<boolean> {
+  const cfg = config();
+  if (!cfg) throw new Error('Support inbox is not configured (SUPPORT_IMAP_*)');
+  const c = client(cfg);
+  await c.connect();
+  try {
+    const list = await c.list();
+    const drafts = list.find((m: any) => specialUseKey(m.specialUse)?.toLowerCase() === 'drafts');
+    if (!drafts) throw new Error('The mailbox has no Drafts folder');
+    await c.append(drafts.path, rawDraft(opts), ['\\Draft']);
+    return true;
+  } finally {
+    await c.logout().catch(() => undefined);
+  }
+}
+
+export interface SupportContact {
+  name: string | null;
+  address: string;
+  messages: number;
+  lastAt: string | null;
+}
+
+/**
+ * Address book derived from the inbox itself: every distinct sender, how often
+ * they wrote and when last - no extra storage to fall out of sync.
+ */
+export async function listSupportContacts(limit = 200): Promise<SupportContact[]> {
+  const cfg = config();
+  if (!cfg) throw new Error('Support inbox is not configured (SUPPORT_IMAP_*)');
+  const max = Math.min(Math.max(Math.floor(limit) || 200, 1), 500);
+  const c = client(cfg);
+  await c.connect();
+  try {
+    const lock = await c.getMailboxLock('INBOX');
+    try {
+      const total = Number(c.mailbox && typeof c.mailbox === 'object' ? c.mailbox.exists : 0) || 0;
+      if (total === 0) return [];
+      const from = Math.max(1, total - max + 1);
+      const byAddress = new Map<string, SupportContact>();
+      for await (const msg of c.fetch(`${from}:*`, { envelope: true })) {
+        const env = msg.envelope;
+        const addr = env?.from?.[0]?.address;
+        if (!addr) continue;
+        const key = String(addr).toLowerCase();
+        const at = env?.date ? new Date(env.date).toISOString() : null;
+        const prev = byAddress.get(key);
+        if (!prev) {
+          byAddress.set(key, { name: env?.from?.[0]?.name ? String(env.from[0].name) : null, address: String(addr), messages: 1, lastAt: at });
+        } else {
+          prev.messages += 1;
+          if (!prev.name && env?.from?.[0]?.name) prev.name = String(env.from[0].name);
+          if (at && (!prev.lastAt || at > prev.lastAt)) prev.lastAt = at;
+        }
+      }
+      return [...byAddress.values()].sort((a, b) => (b.lastAt || '').localeCompare(a.lastAt || ''));
     } finally {
       lock.release();
     }
