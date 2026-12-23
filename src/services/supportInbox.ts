@@ -1,4 +1,5 @@
 import { ImapFlow } from 'imapflow';
+import { pool } from '../db/pool';
 import { sendSupportAck } from './supportMail';
 
 /**
@@ -125,53 +126,97 @@ function isAutomated(headers: Buffer | undefined): boolean {
   return false;
 }
 
+/**
+ * Durable per-message marker: a custom IMAP keyword, so an acknowledged mail
+ * stays UNREAD in the mailbox while no worker can acknowledge it twice - across
+ * cluster instances and restarts, unlike an in-memory set.
+ */
+const ACK_KEYWORD = 'PreyoneAcked';
+const SUPPORT_INBOX_LOCK = 'preyone:support-inbox';
+
+function hasAckKeyword(flags: Set<string>): boolean {
+  for (const flag of flags) {
+    if (String(flag).toLowerCase() === ACK_KEYWORD.toLowerCase()) return true;
+  }
+  return false;
+}
+
 /** One inbox pass: acknowledge fresh client mail, never old or machine mail. */
 export async function processSupportInboxOnce(now = Date.now()): Promise<number> {
   const cfg = config();
   if (!cfg) return 0;
-  const c = client(cfg);
-  await c.connect();
-  let acked = 0;
-  try {
-    const lock = await c.getMailboxLock('INBOX');
-    try {
-      for await (const msg of c.fetch({ seen: false }, { envelope: true, headers: ['Auto-Submitted', 'Precedence', 'List-Unsubscribe'], uid: true })) {
-        if (acked >= MAX_ACKS_PER_RUN) break;
-        const env = msg.envelope;
-        const fromAddr = env?.from?.[0]?.address;
-        if (!fromAddr) continue;
-        const local = fromAddr.split('@')[0] || '';
-        const domain = (fromAddr.split('@')[1] || '').toLowerCase();
-        if (domain === SELF_DOMAIN || NON_HUMAN_LOCAL.test(local)) continue;
-        if (isAutomated(msg.headers)) continue;
-        const sentAt = env?.date ? new Date(env.date).getTime() : now;
-        if (!Number.isFinite(sentAt) || now - sentAt > ACK_WINDOW_MS) continue;
-        const key = env?.messageId ? String(env.messageId) : `${fromAddr}:${sentAt}:${env?.subject || ''}`;
-        if (ackedMessageIds.has(key)) continue;
-        const last = lastAckBySender.get(fromAddr) || 0;
-        if (now - last < SENDER_COOLDOWN_MS) continue;
 
-        const ok = await sendSupportAck({
-          to: fromAddr,
-          originalSubject: env?.subject ? String(env.subject) : null,
-          clientName: env?.from?.[0]?.name ? String(env.from[0].name) : null,
-        });
-        ackedMessageIds.add(key);
-        if (ok) {
-          lastAckBySender.set(fromAddr, now);
-          acked += 1;
-          console.log(`[support-inbox] acknowledged ${fromAddr} for "${env?.subject || '(no subject)'}"`);
+  // Cluster-wide single pass: four PM2 workers poll the same mailbox, and only
+  // one may decide who gets acknowledged.
+  const lockClient = await pool.connect();
+  let locked = false;
+  try {
+    const lock = await lockClient.query(
+      `SELECT pg_try_advisory_lock(hashtext($1)::bigint) AS locked`,
+      [SUPPORT_INBOX_LOCK]
+    );
+    locked = Boolean(lock.rows[0]?.locked);
+    if (!locked) return 0;
+
+    const c = client(cfg);
+    await c.connect();
+    let acked = 0;
+    try {
+      const mailboxLock = await c.getMailboxLock('INBOX');
+      try {
+        for await (const msg of c.fetch(
+          { seen: false },
+          { envelope: true, flags: true, headers: ['Auto-Submitted', 'Precedence', 'List-Unsubscribe'], uid: true }
+        )) {
+          if (acked >= MAX_ACKS_PER_RUN) break;
+          const env = msg.envelope;
+          const flags = msg.flags instanceof Set ? msg.flags : new Set<string>();
+          if (hasAckKeyword(flags)) continue;
+          const fromAddr = env?.from?.[0]?.address;
+          if (!fromAddr) continue;
+          const local = fromAddr.split('@')[0] || '';
+          const domain = (fromAddr.split('@')[1] || '').toLowerCase();
+          if (domain === SELF_DOMAIN || NON_HUMAN_LOCAL.test(local)) continue;
+          if (isAutomated(msg.headers)) continue;
+          const sentAt = env?.date ? new Date(env.date).getTime() : now;
+          if (!Number.isFinite(sentAt) || now - sentAt > ACK_WINDOW_MS) continue;
+          const key = env?.messageId ? String(env.messageId) : `${fromAddr}:${sentAt}:${env?.subject || ''}`;
+          if (ackedMessageIds.has(key)) continue;
+          const last = lastAckBySender.get(fromAddr) || 0;
+          if (now - last < SENDER_COOLDOWN_MS) continue;
+
+          const ok = await sendSupportAck({
+            to: fromAddr,
+            originalSubject: env?.subject ? String(env.subject) : null,
+            clientName: env?.from?.[0]?.name ? String(env.from[0].name) : null,
+          });
+          ackedMessageIds.add(key);
+          if (ok) {
+            lastAckBySender.set(fromAddr, now);
+            acked += 1;
+            await c.messageFlagsAdd(msg.uid, [ACK_KEYWORD], { uid: true }).catch((err) => {
+              console.warn(`[support-inbox] acked but could not mark message: ${err instanceof Error ? err.message : err}`);
+            });
+            console.log(`[support-inbox] acknowledged ${fromAddr} for "${env?.subject || '(no subject)'}"`);
+          }
         }
+      } finally {
+        mailboxLock.release();
       }
     } finally {
-      lock.release();
+      await c.logout().catch(() => undefined);
     }
+    // The dedupe set only needs to outlive the acknowledgement window.
+    if (ackedMessageIds.size > 5000) ackedMessageIds.clear();
+    return acked;
   } finally {
-    await c.logout().catch(() => undefined);
+    if (locked) {
+      await lockClient
+        .query(`SELECT pg_advisory_unlock(hashtext($1)::bigint)`, [SUPPORT_INBOX_LOCK])
+        .catch(() => undefined);
+    }
+    lockClient.release();
   }
-  // The dedupe set only needs to outlive the acknowledgement window.
-  if (ackedMessageIds.size > 5000) ackedMessageIds.clear();
-  return acked;
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
