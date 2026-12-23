@@ -81,7 +81,16 @@ export async function listSupportMailboxes(): Promise<SupportMailbox[]> {
   await c.connect();
   try {
     const list = await c.list();
-    return list.map(mapMailbox);
+    const boxes = list.map(mapMailbox);
+    // list() does not carry message counts; one STATUS per folder on the same
+    // connection fills the rail without opening each mailbox.
+    for (const box of boxes) {
+      try {
+        const st = await c.status(box.path, { messages: true });
+        if (st && typeof st.messages === 'number') box.exists = st.messages;
+      } catch { /* folder may not allow STATUS - keep 0 */ }
+    }
+    return boxes;
   } finally {
     await c.logout().catch(() => undefined);
   }
