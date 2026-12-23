@@ -1,0 +1,74 @@
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const apiState = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+}));
+
+vi.mock('../api/client', () => ({
+  api: { get: apiState.get, post: apiState.post },
+}));
+
+import Support from '../pages/Support';
+
+const MESSAGE = {
+  uid: 42,
+  subject: 'Voucher not working',
+  fromName: 'Tendai Moyo',
+  fromAddress: 'tendai@example.com',
+  date: new Date('2026-12-23T08:00:00Z').toISOString(),
+  seen: false,
+  messageId: '<abc@example.com>',
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  apiState.get.mockImplementation(async (path: string) => {
+    if (path === '/support/messages') return { configured: true, messages: [MESSAGE] };
+    if (path === '/support/messages/42') return { ...MESSAGE, text: 'My voucher stopped working this morning.' };
+    return {};
+  });
+  apiState.post.mockResolvedValue({ message: 'Reply sent to tendai@example.com' });
+});
+
+describe('Support inbox', () => {
+  it('lists messages and opens one into the reader', async () => {
+    render(<Support />);
+    await waitFor(() => expect(screen.getByText('Voucher not working')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: /Tendai Moyo/ }));
+    await waitFor(() => expect(screen.getByText('My voucher stopped working this morning.')).toBeTruthy());
+    expect(apiState.get).toHaveBeenCalledWith('/support/messages/42');
+    // Reply is pre-addressed to the sender and threaded on the message id.
+    expect((screen.getByLabelText('To') as HTMLInputElement).value).toBe('tendai@example.com');
+    expect((screen.getByLabelText('Subject') as HTMLInputElement).value).toBe('Re: Voucher not working');
+  });
+
+  it('sends a branded reply from the composer', async () => {
+    render(<Support />);
+    await waitFor(() => expect(screen.getByText('Voucher not working')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /Tendai Moyo/ }));
+    await waitFor(() => expect(screen.getByText('My voucher stopped working this morning.')).toBeTruthy());
+
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'We fixed your voucher.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send Reply' }));
+
+    await waitFor(() => expect(apiState.post).toHaveBeenCalledWith('/support/send', expect.objectContaining({
+      to: 'tendai@example.com',
+      subject: 'Re: Voucher not working',
+      body: 'We fixed your voucher.',
+      inReplyTo: '<abc@example.com>',
+      clientName: 'Tendai Moyo',
+    })));
+    await waitFor(() => expect(screen.getByText('Reply sent to tendai@example.com')).toBeTruthy());
+  });
+
+  it('shows the offline banner when the mailbox is not connected', async () => {
+    apiState.get.mockResolvedValue({ configured: false, messages: [] });
+    render(<Support />);
+    await waitFor(() => expect(screen.getByText('Mailbox offline')).toBeTruthy());
+    expect(screen.getAllByText(/SUPPORT_IMAP_/).length).toBeGreaterThan(0);
+    expect(screen.getByText('SELECT A MESSAGE')).toBeTruthy();
+  });
+});

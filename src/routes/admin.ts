@@ -55,7 +55,7 @@ import {
 } from '../services/ruijieVoucherAdmin';
 import { normalizeHolderName, normalizeHolderPhone, toRuijieHolderFields } from '../services/voucherHolder';
 import { sendSupportReply } from '../services/supportMail';
-import { isSupportInboxConfigured, listSupportMessages } from '../services/supportInbox';
+import { getSupportMessage, isSupportInboxConfigured, listSupportMessages } from '../services/supportInbox';
 import { TIER_CATALOG } from './subscription';
 import { initiateVoucherSaleIntent, voucherSaleMethodLabel } from './payments';
 import { buildSubscriptionInvoicePdf } from '../services/subscriptionInvoicePdf';
@@ -839,6 +839,16 @@ adminRouter.get('/support/messages', requirePermission(PERMISSIONS.COMPANY_ADMIN
   }
   const messages = await listSupportMessages(25);
   res.json({ configured: true, messages });
+});
+
+adminRouter.get('/support/messages/:uid', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  if (!isSupportInboxConfigured()) {
+    res.status(503).json({ error: 'The support inbox is not connected yet.' });
+    return;
+  }
+  const message = await getSupportMessage(Number(req.params.uid));
+  if (!message) { res.status(404).json({ error: 'Message not found' }); return; }
+  res.json(message);
 });
 
 adminRouter.post('/support/send', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {

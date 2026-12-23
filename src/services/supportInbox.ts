@@ -1,4 +1,5 @@
 import { ImapFlow } from 'imapflow';
+import { simpleParser } from 'mailparser';
 import { pool } from '../db/pool';
 import { sendSupportAck } from './supportMail';
 
@@ -91,6 +92,52 @@ export async function listSupportMessages(limit = 25): Promise<SupportMessageSum
         });
       }
       return out.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await c.logout().catch(() => undefined);
+  }
+}
+
+export interface SupportMessageDetail extends SupportMessageSummary {
+  /** Plain-text body (quoted history included), capped for the console. */
+  text: string;
+}
+
+/**
+ * One full message for the console reader. Only the plain-text body is
+ * returned: the console renders it as text, so a client's HTML can never be
+ * injected into the admin page.
+ */
+export async function getSupportMessage(uid: number): Promise<SupportMessageDetail | null> {
+  const cfg = config();
+  if (!cfg) throw new Error('Support inbox is not configured (SUPPORT_IMAP_*)');
+  const wanted = Math.floor(Number(uid));
+  if (!Number.isFinite(wanted) || wanted <= 0) return null;
+  const c = client(cfg);
+  await c.connect();
+  try {
+    const lock = await c.getMailboxLock('INBOX');
+    try {
+      // With uid:true the range is read as a UID, so this fetches exactly one message.
+      for await (const msg of c.fetch(String(wanted), { envelope: true, flags: true, uid: true, source: true }, { uid: true })) {
+        const parsed = msg.source ? await simpleParser(msg.source) : null;
+        const env = msg.envelope;
+        const fromAddr = env?.from?.[0];
+        const text = String(parsed?.text || '').trim();
+        return {
+          uid: Number(msg.uid),
+          subject: String(env?.subject || parsed?.subject || '(no subject)'),
+          fromName: fromAddr?.name ? String(fromAddr.name) : null,
+          fromAddress: fromAddr?.address ? String(fromAddr.address) : null,
+          date: env?.date ? new Date(env.date).toISOString() : null,
+          seen: msg.flags instanceof Set ? msg.flags.has('\\Seen') : false,
+          messageId: env?.messageId ? String(env.messageId) : null,
+          text: text.slice(0, 20000) || '(This message has no plain-text body.)',
+        };
+      }
+      return null;
     } finally {
       lock.release();
     }
