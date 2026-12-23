@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FiAlertOctagon, FiCornerUpLeft, FiFileText, FiFolder, FiInbox, FiMail,
   FiRefreshCw, FiSave, FiSend, FiSettings, FiTrash2, FiUsers,
@@ -6,6 +6,12 @@ import {
 import { api } from '../api/client';
 import Spinner from '../components/Spinner';
 import { showToast } from '../utils/toast';
+import {
+  notificationPermission,
+  notificationsSupported,
+  notifyDesktop,
+  requestNotificationPermission,
+} from '../utils/desktopNotify';
 import './Support.css';
 
 interface SupportMailbox {
@@ -44,8 +50,32 @@ interface ContactsResponse { configured: boolean; contacts: SupportContact[] }
 
 type Panel = 'mail' | 'contacts' | 'settings';
 
-const SIG_KEY = 'support_signature';
-const SIG_ON_KEY = 'support_signature_enabled';
+interface SupportSettings {
+  signature: string;
+  signature_enabled: boolean;
+  notify_enabled: boolean;
+  updated_at: string | null;
+}
+
+interface SupportEvent {
+  id: string;
+  event: string;
+  email: string | null;
+  subject: string | null;
+  reason: string | null;
+  created_at: string;
+}
+
+const EVENT_LABEL: Record<string, string> = {
+  sent: 'Email sent',
+  delivered: 'Email delivered',
+  opened: 'Email opened',
+  click: 'Email link clicked',
+  hard_bounce: 'Email bounced',
+  soft_bounce: 'Email delayed',
+  blocked: 'Email blocked',
+  spam: 'Email marked as spam',
+};
 
 const fmtWhen = (iso: string | null) => {
   if (!iso) return '—';
@@ -105,6 +135,7 @@ export default function Support() {
 
   const [contacts, setContacts] = useState<SupportContact[]>([]);
   const [contactsLoading, setContactsLoading] = useState(false);
+  const [events, setEvents] = useState<SupportEvent[]>([]);
 
   const [to, setTo] = useState('');
   const [subject, setSubject] = useState('');
@@ -115,12 +146,13 @@ export default function Support() {
   const [savingDraft, setSavingDraft] = useState(false);
   const [status, setStatus] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
 
-  const [signature, setSignature] = useState(() => {
-    try { return localStorage.getItem(SIG_KEY) || ''; } catch { return ''; }
-  });
-  const [signatureOn, setSignatureOn] = useState(() => {
-    try { return localStorage.getItem(SIG_ON_KEY) !== 'false'; } catch { return true; }
-  });
+  const [signature, setSignature] = useState('');
+  const [signatureOn, setSignatureOn] = useState(true);
+  const [notifyEnabled, setNotifyEnabled] = useState(false);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [permission, setPermission] = useState(notificationPermission());
+  const inboxCountRef = useRef<number | null>(null);
+  const lastEventRef = useRef<string>(new Date().toISOString());
 
   const activeMailboxObj = useMemo(
     () => mailboxes.find((m) => m.path === activeMailbox) ?? null,
@@ -179,6 +211,56 @@ export default function Support() {
     void loadMessages('INBOX');
     void loadContacts();
   }, [loadMailboxes, loadMessages, loadContacts]);
+
+  useEffect(() => {
+    if (panel !== 'settings') return;
+    api.get<SupportEvent[]>('/support/events')
+      .then((list) => setEvents(Array.isArray(list) ? list : []))
+      .catch(() => undefined);
+  }, [panel]);
+
+  useEffect(() => {
+    api.get<SupportSettings>('/support/settings')
+      .then((s) => {
+        setSignature(s.signature || '');
+        setSignatureOn(s.signature_enabled !== false);
+        setNotifyEnabled(!!s.notify_enabled);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  // Desktop notifications while the console is open: new mail (inbox count
+  // rises) and relay lifecycle events (sent / delivered / bounced).
+  useEffect(() => {
+    if (!notifyEnabled) return;
+    let stopped = false;
+    const tick = async () => {
+      if (document.hidden) return;
+      try {
+        const boxes = await api.get<MailboxResponse>('/support/mailboxes');
+        if (stopped) return;
+        const inbox = (boxes.mailboxes || []).find((m) => roleKey(m).includes('inbox'));
+        const count = inbox?.exists ?? null;
+        if (count != null) {
+          if (inboxCountRef.current != null && count > inboxCountRef.current) {
+            notifyDesktop('New support email', `${count - inboxCountRef.current} new message(s) in support@preyone.com`);
+          }
+          inboxCountRef.current = count;
+        }
+        const events = await api.get<SupportEvent[]>(`/support/events?since=${encodeURIComponent(lastEventRef.current)}`);
+        if (stopped || !Array.isArray(events) || !events.length) return;
+        lastEventRef.current = events[0].created_at;
+        for (const ev of events.slice(0, 5)) {
+          notifyDesktop(EVENT_LABEL[ev.event] || `Email ${ev.event}`, ev.subject || ev.email || ev.reason || undefined);
+        }
+      } catch {
+        /* transient mailbox or relay error - retried on the next tick */
+      }
+    };
+    void tick();
+    const timer = window.setInterval(() => { void tick(); }, 60_000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [notifyEnabled]);
 
   const pickMailbox = (m: SupportMailbox) => {
     setActiveMailbox(m.path);
@@ -279,6 +361,7 @@ export default function Support() {
       setStatus({ type: 'ok', msg: res?.message || 'Reply sent.' });
       setBody('');
       showToast({ title: 'Support reply sent', message: res?.message || `Reply sent to ${to}`, type: 'success' });
+      notifyDesktop('Support reply sent', `To ${to.trim()}`);
     } catch (e: any) {
       setStatus({ type: 'err', msg: e?.message || 'Could not send the reply.' });
     } finally {
@@ -310,13 +393,29 @@ export default function Support() {
     }
   };
 
-  const persistSignature = (value: string, enabled: boolean) => {
-    setSignature(value);
-    setSignatureOn(enabled);
+  const saveSettings = async (patch: Partial<{ signature: string; signatureEnabled: boolean; notifyEnabled: boolean }>) => {
+    setSettingsSaving(true);
     try {
-      localStorage.setItem(SIG_KEY, value);
-      localStorage.setItem(SIG_ON_KEY, String(enabled));
-    } catch { /* storage unavailable */ }
+      await api.put('/support/settings', patch);
+      setStatus({ type: 'ok', msg: 'Settings saved.' });
+    } catch (e: any) {
+      setStatus({ type: 'err', msg: e?.message || 'Could not save settings.' });
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
+  const toggleNotify = async (next: boolean) => {
+    if (next) {
+      const granted = await requestNotificationPermission();
+      setPermission(notificationPermission());
+      if (!granted) {
+        setStatus({ type: 'err', msg: 'Windows notifications are blocked for this site. Allow them in the browser first.' });
+        return;
+      }
+    }
+    setNotifyEnabled(next);
+    await saveSettings({ notifyEnabled: next });
   };
 
   if (loading) return <Spinner />;
@@ -441,6 +540,7 @@ export default function Support() {
                     <h4 className="support__msg-subject">{detail?.subject || selected.subject}</h4>
                     <div className="support__msg-meta">
                       <span>From <b>{detail?.fromAddress || selected.fromAddress || 'unknown'}</b></span>
+                      <span>To <b>{detail?.toAddress || selected.toAddress || 'support@preyone.com'}</b></span>
                       {detail?.date && <span>{new Date(detail.date).toLocaleString()}</span>}
                     </div>
                     <div className="support__msg-actions">
@@ -553,13 +653,13 @@ export default function Support() {
             <div className="support__setting">
               <div className="support__setting-copy">
                 <strong>Signature</strong>
-                <span>Appended to replies sent from this console (kept in this browser).</span>
+                <span>Appended to replies sent from this console (saved in the database).</span>
               </div>
               <label className="support__switch">
                 <input
                   type="checkbox"
                   checked={signatureOn}
-                  onChange={(e) => persistSignature(signature, e.target.checked)}
+                  onChange={(e) => setSignatureOn(e.target.checked)}
                 />
                 <span>Include signature</span>
               </label>
@@ -567,10 +667,38 @@ export default function Support() {
             <textarea
               className="support__textarea"
               value={signature}
-              onChange={(e) => persistSignature(e.target.value, signatureOn)}
+              onChange={(e) => setSignature(e.target.value)}
               placeholder={'Preyone Support\n+263 771 327 202'}
               aria-label="Signature"
             />
+            <div className="support__setting">
+              <div className="support__setting-copy">
+                <strong>Windows notifications</strong>
+                <span>
+                  Toast alerts for new mail, sent, delivered and bounced messages while this
+                  console is open. Permission: {permission}.
+                </span>
+              </div>
+              <label className="support__switch">
+                <input
+                  type="checkbox"
+                  checked={notifyEnabled}
+                  disabled={!notificationsSupported()}
+                  onChange={(e) => { void toggleNotify(e.target.checked); }}
+                />
+                <span>{notificationsSupported() ? 'Enable notifications' : 'Not supported in this browser'}</span>
+              </label>
+            </div>
+            <div>
+              <button className="support__send" onClick={() => { void saveSettings({ signature, signatureEnabled: signatureOn }); }} disabled={settingsSaving}>
+                {settingsSaving ? 'Saving…' : 'Save Settings'}
+              </button>
+            </div>
+            {status && (
+              <p className={`support__status support__status--${status.type === 'ok' ? 'ok' : 'err'}`} role="status">
+                {status.msg}
+              </p>
+            )}
             <div className="support__setting support__setting--info">
               <div className="support__setting-copy">
                 <strong>Mailbox</strong>
@@ -592,6 +720,25 @@ export default function Support() {
                 <span>Preyone dark-glass shell · logo header and footer · replyable, no repeated contact block.</span>
               </div>
             </div>
+            <div className="support__setting support__setting--info">
+              <div className="support__setting-copy">
+                <strong>Mail activity</strong>
+                <span>Lifecycle events reported by the relay (sent, delivered, bounced).</span>
+              </div>
+            </div>
+            {events.length === 0 ? (
+              <p className="support__hint">No relay events recorded yet.</p>
+            ) : (
+              <ul className="support__events">
+                {events.slice(0, 10).map((ev) => (
+                  <li key={ev.id}>
+                    <span className="support__event-name">{EVENT_LABEL[ev.event] || ev.event}</span>
+                    <span className="support__event-subject">{ev.subject || ev.email || ev.reason || ''}</span>
+                    <em>{new Date(ev.created_at).toLocaleString()}</em>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </section>
       )}

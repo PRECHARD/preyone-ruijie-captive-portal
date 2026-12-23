@@ -903,6 +903,54 @@ adminRouter.get('/support/contacts', requirePermission(PERMISSIONS.COMPANY_ADMIN
   res.json({ configured: true, contacts });
 });
 
+// ── Support console settings (persisted in the DB, shared by all workers) ──
+adminRouter.get('/support/settings', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (_req: Request, res: Response) => {
+  const { rows } = await pool.query(
+    `SELECT signature, signature_enabled, notify_enabled, updated_at
+       FROM support_mail_settings WHERE id = 1`
+  );
+  res.json(rows[0] ?? { signature: '', signature_enabled: true, notify_enabled: false, updated_at: null });
+});
+
+adminRouter.put('/support/settings', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const { signature, signatureEnabled, notifyEnabled } = (req.body ?? {}) as {
+    signature?: string; signatureEnabled?: boolean; notifyEnabled?: boolean;
+  };
+  if (signature !== undefined && typeof signature !== 'string') {
+    res.status(422).json({ error: 'signature must be a string' }); return;
+  }
+  const { rows } = await pool.query(
+    `UPDATE support_mail_settings
+        SET signature = COALESCE($1, signature),
+            signature_enabled = COALESCE($2, signature_enabled),
+            notify_enabled = COALESCE($3, notify_enabled),
+            updated_by = $4,
+            updated_at = NOW()
+      WHERE id = 1
+      RETURNING signature, signature_enabled, notify_enabled, updated_at`,
+    [
+      signature !== undefined ? signature.slice(0, 2000) : null,
+      signatureEnabled !== undefined ? !!signatureEnabled : null,
+      notifyEnabled !== undefined ? !!notifyEnabled : null,
+      req.adminUser!.id,
+    ]
+  );
+  res.json(rows[0]);
+});
+
+// Relay delivery events (sent / delivered / bounced...) for desktop notifications.
+adminRouter.get('/support/events', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const since = typeof req.query.since === 'string' && req.query.since.trim() ? req.query.since.trim() : null;
+  const { rows } = await pool.query(
+    `SELECT id, event, email, message_id, subject, reason, created_at
+       FROM support_mail_events
+      WHERE ($1::timestamptz IS NULL OR created_at > $1::timestamptz)
+      ORDER BY created_at DESC LIMIT 50`,
+    [since]
+  );
+  res.json(rows);
+});
+
 adminRouter.post('/support/send', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
   const { to, subject, body, inReplyTo, clientName } = (req.body ?? {}) as {
     to?: string; subject?: string; body?: string; inReplyTo?: string; clientName?: string;

@@ -2441,6 +2441,15 @@ const SQL = `
       console.warn(`Skipped home scenes schema: ${v13HomePath} not found.`);
     }
 
+    // Support desk: persisted console settings + relay delivery events.
+    const v14SupportPath = path.resolve(__dirname, '../../db/migrations/v14_support_desk.sql');
+    if (fs.existsSync(v14SupportPath)) {
+      await client.query(fs.readFileSync(v14SupportPath, 'utf8'));
+      console.log('Applied db/migrations/v14_support_desk.sql (support settings + mail events).');
+    } else {
+      console.warn(`Skipped support desk schema: ${v14SupportPath} not found.`);
+    }
+
     console.log('Migration complete. Packages + transit + RBAC seeded.');
   } finally {
     client.release();

@@ -45,6 +45,7 @@ import { startVoucherMonitor } from './services/voucherMonitorService';
 import { startCeoNoticeDispatcher } from './services/ceoNoticeService';
 import { startVoucherPoolWorker } from './services/voucherPool';
 import { startSupportInboxWorker } from './services/supportInbox';
+import { brevoWebhookRouter } from './routes/brevoWebhook';
 import { startRuijieVoucherStatusWorker } from './services/ruijieVoucherStatusSync';
 import { startReportScheduler } from './services/scheduler';
 import { ensureStarlinkSchema } from './db/starlink';
@@ -766,6 +767,8 @@ app.use('/api/admin', adminRouter);
 app.use('/api/v1/admin', systemAdminRouter);
 app.use('/api/v1/transit', transitWebRouter);
 app.use('/api/payments', paymentsRouter);
+// Mail-relay delivery events (sent / delivered / bounced) for support mail.
+app.use('/api/webhooks/brevo', brevoWebhookRouter);
 // 3-tier plan browsing + Pesepay hosted checkout for Upgrade My Plan.
 app.use('/api/subscription', subscriptionRouter);
 app.use('/api/budget', budgetRouter);
