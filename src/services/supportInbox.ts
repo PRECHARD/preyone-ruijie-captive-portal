@@ -242,7 +242,7 @@ export async function moveSupportMessage(uid: number, from: string, to: string):
   }
 }
 
-function rawDraft(opts: {
+function buildRawMessage(opts: {
   to: string;
   subject: string;
   body: string;
@@ -279,7 +279,33 @@ export async function saveSupportDraft(opts: {
     const list = await c.list();
     const drafts = list.find((m: any) => specialUseKey(m.specialUse)?.toLowerCase() === 'drafts');
     if (!drafts) throw new Error('The mailbox has no Drafts folder');
-    await c.append(drafts.path, rawDraft(opts), ['\\Draft']);
+    await c.append(drafts.path, buildRawMessage(opts), ['\\Draft']);
+    return true;
+  } finally {
+    await c.logout().catch(() => undefined);
+  }
+}
+
+/**
+ * File a copy of a reply sent through the SMTP relay into the mailbox's Sent
+ * folder. SMTP sends never appear there by themselves, so without this the
+ * console would look like it lost the message the client received.
+ */
+export async function appendSupportSent(opts: {
+  to: string;
+  subject: string;
+  body: string;
+  inReplyTo?: string | null;
+}): Promise<boolean> {
+  const cfg = config();
+  if (!cfg) return false;
+  const c = client(cfg);
+  await c.connect();
+  try {
+    const list = await c.list();
+    const sent = list.find((m: any) => specialUseKey(m.specialUse)?.toLowerCase() === 'sent');
+    if (!sent) return false;
+    await c.append(sent.path, buildRawMessage(opts), ['\\Seen']);
     return true;
   } finally {
     await c.logout().catch(() => undefined);

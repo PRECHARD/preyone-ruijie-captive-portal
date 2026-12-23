@@ -56,6 +56,7 @@ import {
 import { normalizeHolderName, normalizeHolderPhone, toRuijieHolderFields } from '../services/voucherHolder';
 import { sendSupportReply } from '../services/supportMail';
 import {
+  appendSupportSent,
   getSupportMessage,
   isSupportInboxConfigured,
   listSupportContacts,
@@ -923,6 +924,21 @@ adminRouter.post('/support/send', requirePermission(PERMISSIONS.COMPANY_ADMIN), 
   });
   if (!sent) { res.status(502).json({ error: 'The mail relay did not accept the message' }); return; }
 
+  // SMTP does not put the message in the mailbox's Sent folder - file it here
+  // so the console and the mailbox agree on what was sent. Best-effort: the
+  // mail already left, so a filing failure must not report the send as failed.
+  let filedInSent = false;
+  try {
+    filedInSent = await appendSupportSent({
+      to: toAddr,
+      subject: subjectText,
+      body: bodyText,
+      inReplyTo: inReplyTo ? String(inReplyTo).slice(0, 998) : null,
+    });
+  } catch (err) {
+    console.warn(`[admin] support reply sent but not filed in Sent: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
   await recordAuditLog(
     req.adminUser!.id,
     req.adminUser!.fullName,
@@ -931,7 +947,7 @@ adminRouter.post('/support/send', requirePermission(PERMISSIONS.COMPANY_ADMIN), 
     toAddr,
     `Support reply to ${toAddr}: ${subjectText}`
   );
-  res.status(201).json({ message: `Reply sent to ${toAddr}` });
+  res.status(201).json({ message: `Reply sent to ${toAddr}`, filedInSent });
 });
 
 adminRouter.post('/vouchers/:id/extend', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
