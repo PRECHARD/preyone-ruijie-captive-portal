@@ -4,11 +4,12 @@ import {
   RuijieApiError,
   RATE_LIMIT_CODE,
   isRateLimitError,
+  isLocalQuotaError,
 } from './ruijieErrors';
 
 // Re-exported so every existing `from '../services/ruijieCloud'` import of the
 // error vocabulary keeps working unchanged.
-export { RuijieApiError, RATE_LIMIT_CODE, isRateLimitError };
+export { RuijieApiError, RATE_LIMIT_CODE, isRateLimitError, isLocalQuotaError };
 
 // Derived from axios.create() rather than importing the named `AxiosInstance`
 // type: under this project's commonjs/node10 resolution the named export
@@ -202,17 +203,22 @@ function parseExpiry(value: unknown): number | undefined {
   return Number.isNaN(parsed) ? undefined : parsed;
 }
 
-export async function getRuijieAccessToken(forceRefresh = false): Promise<string> {
+export async function getRuijieAccessToken(
+  forceRefresh = false,
+  opts: { background?: boolean } = {}
+): Promise<string> {
   if (!forceRefresh && cachedToken && cachedToken.expiresAt > Date.now()) {
     return cachedToken.accessToken;
   }
   const cfg = getConfig();
   if (!cfg.appid || !cfg.secret) throw new RuijieApiError('config', 'RUIJIE_CLOUD_APPID/RUIJIE_CLOUD_SECRET not configured');
 
+  const requestConfig: Record<string, unknown> = { headers: { 'Content-Type': 'application/json' } };
+  if (opts.background) requestConfig.ruijieBackground = true;
   const res = await client().post(
     `${ACCESS_TOKEN_URL}?token=${encodeURIComponent(cfg.token)}`,
     { appid: cfg.appid, secret: cfg.secret },
-    { headers: { 'Content-Type': 'application/json' } }
+    requestConfig as any
   );
   const data = res.data as { code?: number; msg?: string; accessToken?: string; access_token?: string };
   failIfNotZero(res.data, `access_token (appid=${cfg.appid}) -> HTTP ${res.status}`);
@@ -222,13 +228,16 @@ export async function getRuijieAccessToken(forceRefresh = false): Promise<string
   return accessToken;
 }
 
-export async function withTokenRefresh<T>(fn: (accessToken: string) => Promise<T>): Promise<T> {
+export async function withTokenRefresh<T>(
+  fn: (accessToken: string) => Promise<T>,
+  opts: { background?: boolean } = {}
+): Promise<T> {
   try {
-    const token = await getRuijieAccessToken();
+    const token = await getRuijieAccessToken(false, opts);
     return await fn(token);
   } catch (err) {
     if (isAuthError(err)) {
-      const fresh = await getRuijieAccessToken(true);
+      const fresh = await getRuijieAccessToken(true, opts);
       return await fn(fresh);
     }
     throw err;
@@ -443,6 +452,7 @@ export async function authorizeRuijieClient(
 export interface GetRuijieVouchersInput {
   start?: number;
   pageSize?: number;
+  /** Optional Ruijie status filter (1=unused, 2=active, 3=expired/finished). */
   includeStatus?: string;
   /** Periodic roster/sweep read: keep it inside the background quota share. */
   background?: boolean;
@@ -458,12 +468,16 @@ export async function getRuijieVouchers(input: GetRuijieVouchersInput = {}): Pro
       `voucher/getList skipped: cooling down after "Too many requests" (${left}s left)`
     );
   }
+  const background = input.background === true;
+  const statusQuery = input.includeStatus != null && String(input.includeStatus).trim() !== ''
+    ? `&status=${encodeURIComponent(String(input.includeStatus).trim())}`
+    : '';
   try {
     return await withTokenRefresh(async (accessToken) => {
       const cfg = getConfig();
       const res = await client().get(
-        `${VOUCHER_GET_LIST_URL}/${cfg.groupId}?access_token=${encodeURIComponent(accessToken)}&start=${start}&pageSize=${pageSize}`,
-        input.background ? ({ ruijieBackground: true } as any) : undefined
+        `${VOUCHER_GET_LIST_URL}/${cfg.groupId}?access_token=${encodeURIComponent(accessToken)}&start=${start}&pageSize=${pageSize}${statusQuery}`,
+        background ? ({ ruijieBackground: true } as any) : undefined
       );
       failIfNotZero(res.data, `voucher/getList (groupId=${cfg.groupId}) -> HTTP ${res.status}`);
       const vd = resolveVoucherData(res.data);
@@ -505,27 +519,37 @@ export async function getRuijieVouchers(input: GetRuijieVouchersInput = {}): Pro
         phone: v.phone != null ? String(v.phone) : undefined,
         email: v.email != null ? String(v.email) : undefined,
       }));
-    });
+    }, { background });
   } catch (err) {
-    if (isRateLimitError(err)) readCooldownUntil = Date.now() + READ_COOLDOWN_MS;
+    // A local quota-guard refusal is our own pacing, not an upstream throttle.
+    // Only Ruijie's real "Too many requests" should start the read cooldown,
+    // otherwise one skipped page freezes every roster read for another minute.
+    if (isRateLimitError(err) && !isLocalQuotaError(err)) {
+      readCooldownUntil = Date.now() + READ_COOLDOWN_MS;
+    }
     throw err;
   }
 }
 
 /**
- * Every voucher in the tenant group: pages getList until a short page
- * (pageSize=100 accepted live; the envelope carries `total`). The current
- * roster (108 vouchers) costs 2 requests ΓÇö callers should cache, see
- * usage.ts ruijieVoucherByCode().
+ * Every voucher in the tenant group: pages getList until a short page.
+ * Ruijie caps pageSize at 200 (accepted live), so the 834-voucher production
+ * roster costs 5 requests instead of 9 — it fits inside the background
+ * minute budget and leaves room for the token exchange. Callers should still
+ * cache the result; see ruijieRoster.ts and usage.ts ruijieVoucherByCode().
+ *
+ * `background` defaults to false (interactive). Periodic sweeps pass true so
+ * their calls stay below the reserved background share.
  */
 export async function getAllRuijieVouchers(
-  opts: { pageSize?: number; maxPages?: number } = {}
+  opts: { pageSize?: number; maxPages?: number; background?: boolean } = {}
 ): Promise<RuijieVoucher[]> {
-  const pageSize = Math.max(1, opts.pageSize ?? 100);
+  const pageSize = Math.max(1, opts.pageSize ?? 200);
   const maxPages = opts.maxPages ?? 50;
+  const background = opts.background === true;
   const out: RuijieVoucher[] = [];
   for (let page = 0; page < maxPages; page++) {
-    const batch = await getRuijieVouchers({ start: page * pageSize, pageSize, background: true });
+    const batch = await getRuijieVouchers({ start: page * pageSize, pageSize, background });
     out.push(...batch);
     if (batch.length < pageSize) break;
   }

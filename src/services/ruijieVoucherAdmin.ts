@@ -81,7 +81,7 @@ export async function findRuijieVoucherByCode(code: string): Promise<RuijieVouch
   }
 
   try {
-    const all = await getAllRuijieVouchers({ pageSize: 100 });
+    const all = await getAllRuijieVouchers({ pageSize: 200 });
     return all.find(matches) ?? null;
   } catch {
     return null;

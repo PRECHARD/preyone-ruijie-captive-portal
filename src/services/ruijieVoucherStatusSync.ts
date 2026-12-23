@@ -307,8 +307,9 @@ export async function syncRuijieVoucherStatuses(
     }
 
     // One shared snapshot for the monitor, analytics and usage readers; this
-    // sweep must never pull its own copy of the roster.
-    const { vouchers: remote } = await getRuijieRoster();
+    // sweep must never pull its own copy of the roster, and must stay inside
+    // the background share of the Ruijie minute budget.
+    const { vouchers: remote } = await getRuijieRoster({ background: true });
     summary.remoteCount = remote.length;
 
     const remoteByCode = new Map<string, RuijieVoucher>();

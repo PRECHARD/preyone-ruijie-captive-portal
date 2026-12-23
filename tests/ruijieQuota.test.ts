@@ -9,6 +9,7 @@ vi.mock('../src/db/pool', () => ({
 import {
   reserveRuijieCall,
   ruijieQuotaStatus,
+  hasBackgroundBudget,
   BACKGROUND_MINUTE_LIMIT,
   DAY_LIMIT,
   MINUTE_LIMIT,
@@ -89,5 +90,22 @@ describe('ruijie quota guard — background reserve', () => {
 
     const s = await ruijieQuotaStatus();
     expect(s).toMatchObject({ minuteCount: 3, dayCount: 11, source: 'db', exhausted: false });
+  });
+
+  it('checks background headroom for a whole multi-page roster pull', async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ minute_count: BACKGROUND_MINUTE_LIMIT - 5, day_count: 11, minute_reset_at: null, day_reset_at: null }],
+    });
+    await expect(hasBackgroundBudget(6)).resolves.toBe(false);
+
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ minute_count: BACKGROUND_MINUTE_LIMIT - 6, day_count: 11, minute_reset_at: null, day_reset_at: null }],
+    });
+    await expect(hasBackgroundBudget(6)).resolves.toBe(true);
+
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ minute_count: 0, day_count: DAY_LIMIT, minute_reset_at: null, day_reset_at: null }],
+    });
+    await expect(hasBackgroundBudget(6)).resolves.toBe(false);
   });
 });

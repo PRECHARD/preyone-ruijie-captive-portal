@@ -16,8 +16,9 @@ import { hasBackgroundBudget } from './ruijieRateLimiter';
  *
  * One snapshot row in Postgres is the rendezvous point:
  *   - fresh (< TTL)   → serve it, no upstream call at all;
- *   - stale           → refresh once, and if the API is throttled keep
- *                       serving the last good snapshot marked `stale`;
+ *   - stale           → refresh once (at pageSize=200, 5 calls for ~834
+ *                       vouchers), and if upstream is throttled keep serving
+ *                       the last good snapshot marked `stale`;
  *   - no snapshot yet → propagate the error so callers can fall back to local
  *                       voucher rows.
  *
@@ -33,10 +34,31 @@ export interface RuijieRoster {
   stale: boolean;
 }
 
+export interface GetRuijieRosterOptions {
+  /**
+   * Periodic sweep / cache refresh: stay inside the background minute share
+   * and skip the pull (serve the cached snapshot) when there is not enough
+   * background headroom. Interactive readers leave this false.
+   */
+  background?: boolean;
+  /**
+   * Maximum accepted snapshot age for this caller. Used by the Consumption
+   * tab to get a ~2-minute live reading even when the global idle TTL is
+   * longer. Clamped to the same 15s floor as the configured TTL.
+   */
+  maxAgeMs?: number;
+  /** Manual refresh: bypass the freshness check (still metered by the guard). */
+  forceRefresh?: boolean;
+}
+
 const DEFAULT_TTL_MS = 120_000;
 const parsedTtl = Number(process.env.RUIJIE_ROSTER_TTL_MS ?? DEFAULT_TTL_MS);
 /** Never hammer upstream more than once every 15s even if misconfigured. */
 const TTL_MS = Number.isFinite(parsedTtl) && parsedTtl >= 15_000 ? parsedTtl : DEFAULT_TTL_MS;
+const MIN_TTL_MS = 15_000;
+
+/** One full roster pull at pageSize=200 is 5 pages + at most one token call. */
+const ROSTER_BACKGROUND_CALLS = 6;
 
 let memory: { vouchers: RuijieVoucher[]; fetchedAt: Date } | null = null;
 let pendingFetch: Promise<RuijieRoster | null> | null = null;
@@ -45,12 +67,19 @@ let warnedAboutCacheTable = false;
 /**
  * Cross-worker lease. A stale snapshot is refreshed by exactly one PM2 worker;
  * the others serve the last good snapshot instead of firing their own
- * four-page pull and exhausting the tenant quota in the same second.
+ * multi-page pull and exhausting the tenant quota in the same second.
  */
 const REFRESH_LOCK = 'preyone:ruijie-roster-refresh';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function resolveTtl(maxAgeMs?: number): number {
+  if (maxAgeMs == null) return TTL_MS;
+  const n = Number(maxAgeMs);
+  if (!Number.isFinite(n)) return TTL_MS;
+  return Math.max(MIN_TTL_MS, Math.trunc(n));
 }
 
 function snapshotFrom(payload: unknown, fetchedAt: unknown): { vouchers: RuijieVoucher[]; fetchedAt: Date } | null {
@@ -101,8 +130,8 @@ async function writeSnapshot(vouchers: RuijieVoucher[]): Promise<Date> {
   return fetchedAt;
 }
 
-function isFresh(at: Date): boolean {
-  return Date.now() - at.getTime() < TTL_MS;
+function isFresh(at: Date, ttlMs: number): boolean {
+  return Date.now() - at.getTime() < ttlMs;
 }
 
 /**
@@ -110,22 +139,24 @@ function isFresh(at: Date): boolean {
  * unreachable AND no snapshot has ever been stored — callers then fall back
  * to local voucher rows.
  */
-export async function getRuijieRoster(): Promise<RuijieRoster> {
+export async function getRuijieRoster(options: GetRuijieRosterOptions = {}): Promise<RuijieRoster> {
   if (!isRuijieCloudConfigured()) {
     return { vouchers: [], fetchedAt: null, stale: false };
   }
 
+  const background = options.background === true;
+  const ttlMs = resolveTtl(options.maxAgeMs);
   const cached = await readSnapshot();
-  if (cached && isFresh(cached.fetchedAt)) {
+  if (!options.forceRefresh && cached && isFresh(cached.fetchedAt, ttlMs)) {
     return { vouchers: cached.vouchers, fetchedAt: cached.fetchedAt, stale: false };
   }
 
   if (!pendingFetch) {
-    // A refresh is background work. With a snapshot to serve, skip this cycle
-    // once sweeps have spent their share of the minute budget: interactive
-    // sales and customer lookups keep the rest, and the roster is only stale,
-    // not unavailable (callers already handle `stale`).
-    if (cached && !(await hasBackgroundBudget())) {
+    // A background sweep must leave the interactive reserve alone, and needs
+    // enough headroom for every page up front instead of stalling half-way
+    // through a 5-page pull. Interactive readers (Consumption tab, sales,
+    // customer lookups) may use the full metered minute budget.
+    if (background && cached && !(await hasBackgroundBudget(ROSTER_BACKGROUND_CALLS))) {
       return { vouchers: cached.vouchers, fetchedAt: cached.fetchedAt, stale: true };
     }
     pendingFetch = (async (): Promise<RuijieRoster | null> => {
@@ -151,7 +182,7 @@ export async function getRuijieRoster(): Promise<RuijieRoster> {
       }
 
       try {
-        const vouchers = await getAllRuijieVouchers();
+        const vouchers = await getAllRuijieVouchers({ pageSize: 200, background });
         const fetchedAt = await writeSnapshot(vouchers);
         return { vouchers, fetchedAt, stale: false };
       } finally {
@@ -173,18 +204,26 @@ export async function getRuijieRoster(): Promise<RuijieRoster> {
     const refreshed = await pending;
     if (refreshed) return refreshed;
 
-    // Another worker holds the lease. Wait briefly for its snapshot (cold
-    // start) and otherwise serve the last good one instead of piling on.
-    for (let attempt = 0; attempt < 12; attempt += 1) {
+    // Another worker holds the lease. Wait for its fresher snapshot (normal
+    // start or a 5-page pull in flight; up to ~9s) before falling back to the
+    // last good one instead of piling on a second upstream pull.
+    let fallback = cached;
+    for (let attempt = 0; attempt < 60; attempt += 1) {
       const latest = await readSnapshot();
       if (latest) {
-        return {
-          vouchers: latest.vouchers,
-          fetchedAt: latest.fetchedAt,
-          stale: !isFresh(latest.fetchedAt),
-        };
+        fallback = latest;
+        if (isFresh(latest.fetchedAt, ttlMs)) {
+          return { vouchers: latest.vouchers, fetchedAt: latest.fetchedAt, stale: false };
+        }
       }
       await sleep(150);
+    }
+    if (fallback) {
+      return {
+        vouchers: fallback.vouchers,
+        fetchedAt: fallback.fetchedAt,
+        stale: !isFresh(fallback.fetchedAt, ttlMs),
+      };
     }
     throw new Error('roster refresh already in progress on another worker');
   } catch (err) {

@@ -18,10 +18,13 @@ import type { AlertThresholds } from '../services/voucherMonitorService';
  * GET /api/admin/voucher-analytics — the data behind the
  * "Voucher Consumption & Status" tab (WiFi Vouchers section).
  *
- * One Ruijie roster pull (2 paged API calls, ~108 vouchers) joined in-memory
- * with the local alert history, so the tab can show dual-threshold status,
- * live-ness and exactly how many 80/95 alerts each PIN has fired — without
- * any new background sync. Read-only; same auth as the rest of /api/admin.
+ * One Ruijie roster pull (5 paged API calls at the API's 200-row page cap for
+ * the ~834-voucher roster) joined in-memory with the local alert history, so
+ * the tab can show dual-threshold status, live-ness and exactly how many 80/95
+ * alerts each PIN has fired — without any new background sync. The tab uses a
+ * shorter snapshot max-age (2 min) than idle background readers, so its rows
+ * catch up with Ruijie quickly while still fitting the metered API budget.
+ * Read-only; same auth as the rest of /api/admin.
  */
 export const voucherAnalyticsRouter = Router();
 
@@ -37,6 +40,14 @@ const analyticsLimiter = rateLimit({
 voucherAnalyticsRouter.use(analyticsLimiter);
 
 export type ConsumptionStatus = 'ok' | 'low' | 'critical' | 'exhausted' | 'unlimited' | 'idle' | 'disabled' | 'expired';
+
+/**
+ * The Consumption tab is an operator's live view, so it accepts a ~2-minute
+ * old snapshot even when the global idle roster TTL is set longer. One full
+ * pull is 5 page requests at pageSize=200, which fits the metered minute
+ * budget without exhausting the daily cap when left open all day.
+ */
+const CONSUMPTION_ROSTER_MAX_AGE_MS = 120_000;
 
 interface AlertAggregate {
   t80: number;
@@ -188,9 +199,26 @@ export function isDrainedAndExpired(
   return Number.isFinite(expiry) && expiry > 0 && expiry <= now;
 }
 
-/** Pure: map a roster row + pct onto the tab's status taxonomy. */
+/**
+ * Pure: map a roster row + pct onto the tab's status taxonomy.
+ *
+ * Ruijie status 3 means "expired/finished" in the cloud console. It covers
+ * both timely expiry and early exhaustion (quota/time finished while the
+ * printed expiry timestamp is still in the future, e.g. mcx623).
+ * When the expiry timestamp has NOT passed yet, the truthful display is
+ * DRAINED (exhausted), not CRIT 95% and not EXPIRED — matching mcx623.
+ */
 export function consumptionStatus(
-  v: { quotaMb?: number; usedQuotaMb?: number; disableStatus?: number; expiryTime?: number },
+  v: {
+    quotaMb?: number;
+    usedQuotaMb?: number;
+    disableStatus?: number;
+    expiryTime?: number;
+    /** Ruijie cloud lifecycle status: 1=unused, 2=activated, 3=expired/finished. */
+    status?: string | number;
+    timePeriodMin?: number;
+    usedTimeMin?: number;
+  },
   pct: number | null,
   now: number = Date.now(),
   thresholds: AlertThresholds = DEFAULT_ALERT_THRESHOLDS,
@@ -199,6 +227,21 @@ export function consumptionStatus(
   const expiry = Number(v.expiryTime);
   if (Number.isFinite(expiry) && expiry > 0 && expiry <= now) return 'expired';
   if (v.disableStatus != null && Number(v.disableStatus) !== 0) return 'disabled';
+  // Ruijie marks a voucher finished (status 3) as soon as its bundle/period is
+  // spent, even though its expiry timestamp can still be in the future. Its
+  // counters sometimes lag at 96%+ while the cloud already says finished.
+  if (String(v.status ?? '').trim() === '3') return 'exhausted';
+  // The time allowance can be spent before the cloud flips status to 3, and a
+  // capped bundle can be spent before the byte counter catches up. Both are
+  // DRAINED while the expiry timestamp is still in the future.
+  const periodMin = Number(v.timePeriodMin);
+  const usedTimeMin = Number(v.usedTimeMin);
+  if (
+    Number.isFinite(periodMin) && periodMin > 0 &&
+    Number.isFinite(usedTimeMin) && usedTimeMin >= periodMin
+  ) {
+    return 'exhausted';
+  }
   if (pct == null) return 'unlimited';
   if (pct >= 100) return 'exhausted';
   const { warn, critical } = normalizeAlertThresholds(thresholds);
@@ -326,15 +369,20 @@ export function summarizeConsumptionTelemetry(
   };
 }
 
-voucherAnalyticsRouter.get('/', async (_req: Request, res: Response) => {
+voucherAnalyticsRouter.get('/', async (req: Request, res: Response) => {
   const live = isRuijieCloudConfigured();
   // Configured alert thresholds drive the low/critical taxonomy as well as the
   // push sweep, so the badge an operator sees matches the alert they receive.
   const thresholds = await loadAlertThresholds();
+  const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
   let roster: RuijieRoster | null = null;
   if (live) {
     try {
-      roster = await getRuijieRoster();
+      roster = await getRuijieRoster({
+        background: false,
+        maxAgeMs: CONSUMPTION_ROSTER_MAX_AGE_MS,
+        forceRefresh,
+      });
     } catch (err) {
       // Ruijie is unreachable and we have never cached a roster. Fall through
       // to the local vouchers table: the tab must still list the PINs instead

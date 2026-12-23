@@ -284,9 +284,10 @@ export async function runVoucherAlertSweep(): Promise<SweepSummary> {
   try {
     // Shared snapshot instead of a raw pull: the sweep runs on every worker and
     // used to spend a Ruijie call each time, which is what exhausted the tenant
-    // quota (code 44). `getRuijieRoster()` reuses one cross-worker snapshot and
-    // serves the last good copy when upstream is throttled.
-    const roster = await getRuijieRoster();
+    // quota (code 44). `getRuijieRoster({ background: true })` reuses one
+    // cross-worker snapshot, stays inside the background quota share and serves
+    // the last good copy when upstream is throttled.
+    const roster = await getRuijieRoster({ background: true });
     vouchers = roster.vouchers;
   } catch (err) {
     console.error('[voucher-monitor] roster fetch failed', err);

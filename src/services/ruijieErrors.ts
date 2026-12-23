@@ -29,3 +29,14 @@ export function isRateLimitError(err: unknown): boolean {
   if (!(err instanceof RuijieApiError)) return false;
   return Number(err.code) === RATE_LIMIT_CODE || /too many requests/i.test(err.message);
 }
+
+/**
+ * A refusal from our own cluster quota guard, not a throttle from Ruijie.
+ * It must still degrade reads gracefully, but it must NOT start the upstream
+ * "Too many requests" read cooldown: doing so kept the roster frozen for
+ * another minute even after the quota window had rolled over.
+ */
+export function isLocalQuotaError(err: unknown): boolean {
+  if (!(err instanceof RuijieApiError)) return false;
+  return Number(err.code) === RATE_LIMIT_CODE && /local Ruijie quota guard/i.test(err.message);
+}

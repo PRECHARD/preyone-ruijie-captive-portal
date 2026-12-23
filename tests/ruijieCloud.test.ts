@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   RuijieApiError,
+  RATE_LIMIT_CODE,
   getRuijieAccessToken,
   getRuijieUserGroups,
   createRuijieVoucher,
   getRuijieVouchers,
+  getAllRuijieVouchers,
   isRuijieCloudConfigured,
   resetRuijieCloudCache,
 } from '../src/services/ruijieCloud';
@@ -307,5 +309,65 @@ describe('getRuijieVouchers', () => {
     expect(mocks.get.mock.calls[0][0]).toContain('start=0');
     expect(mocks.get.mock.calls[0][0]).toContain('pageSize=20');
     expect(mocks.get.mock.calls[0][0]).not.toContain('pageIndex');
+  });
+
+  it('pages the full roster at 200 per request as interactive work by default', async () => {
+    mocks.post.mockResolvedValueOnce({ status: 200, data: { code: 0, accessToken: 'tok' } });
+    const firstPage = Array.from({ length: 200 }, (_, i) => ({
+      voucherCode: `v${i}`,
+      status: '1',
+    }));
+    mocks.get
+      .mockResolvedValueOnce({ status: 200, data: { code: 0, data: { list: firstPage } } })
+      .mockResolvedValueOnce({
+        status: 200,
+        data: { code: 0, data: { list: [{ voucherCode: 'last', status: '3' }] } },
+      });
+
+    const all = await getAllRuijieVouchers();
+    expect(all).toHaveLength(201);
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+    expect(mocks.get.mock.calls[0][0]).toContain('start=0');
+    expect(mocks.get.mock.calls[0][0]).toContain('pageSize=200');
+    expect(mocks.get.mock.calls[0][1]).toBeUndefined();
+    expect(mocks.get.mock.calls[1][0]).toContain('start=200');
+    expect(mocks.get.mock.calls[1][0]).toContain('pageSize=200');
+  });
+
+  it('keeps background roster pulls inside the background quota share', async () => {
+    mocks.post.mockResolvedValueOnce({ status: 200, data: { code: 0, accessToken: 'tok' } });
+    mocks.get.mockResolvedValueOnce({
+      status: 200,
+      data: { code: 0, data: { list: [{ voucherCode: 'bg1', status: '2' }] } },
+    });
+
+    await getAllRuijieVouchers({ background: true });
+    expect((mocks.post.mock.calls[0][2] as any).ruijieBackground).toBe(true);
+    expect(mocks.get.mock.calls[0][1]).toEqual({ ruijieBackground: true });
+  });
+
+  it('does not start the read cooldown for a local quota-guard refusal', async () => {
+    mocks.post.mockResolvedValueOnce({ status: 200, data: { code: 0, accessToken: 'tok' } });
+    mocks.get
+      .mockRejectedValueOnce(
+        new RuijieApiError(
+          RATE_LIMIT_CODE,
+          'Too many requests (local Ruijie quota guard exhausted: minute=9/9 day=10/5000)'
+        )
+      )
+      .mockResolvedValueOnce({ status: 200, data: { code: 0, data: { list: [] } } });
+
+    await expect(getRuijieVouchers({ pageSize: 200 })).rejects.toThrow(/local Ruijie quota guard/);
+    await expect(getRuijieVouchers({ pageSize: 200 })).resolves.toEqual([]);
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('still starts the read cooldown when Ruijie itself throttles reads', async () => {
+    mocks.post.mockResolvedValueOnce({ status: 200, data: { code: 0, accessToken: 'tok' } });
+    mocks.get.mockRejectedValueOnce(new RuijieApiError(RATE_LIMIT_CODE, 'Too many requests'));
+
+    await expect(getRuijieVouchers({ pageSize: 200 })).rejects.toThrow(/Too many requests/);
+    await expect(getRuijieVouchers({ pageSize: 200 })).rejects.toThrow(/cooling down/);
+    expect(mocks.get).toHaveBeenCalledTimes(1);
   });
 });

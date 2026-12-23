@@ -40,3 +40,52 @@ describe('consumptionStatus with live clients', () => {
     ).toBe('disabled');
   });
 });
+
+/**
+ * Ruijie reports status=3 ("expired/finished" in the console) as soon as the
+ * bundle is spent, even while expiryTime is still in the future. That voucher
+ * is DRAINED, not EXPIRED and not CRIT — same reading as mcx623.
+ */
+describe('consumptionStatus with Ruijie lifecycle status', () => {
+  const now = Date.parse('2026-12-23T12:00:00Z');
+  const future = now + 10 * 86_400_000;
+
+  it('reads drained (exhausted) when Ruijie status is 3 before expiry', () => {
+    expect(consumptionStatus({ expiryTime: future, status: '3' }, 96.5, now, undefined, 0)).toBe('exhausted');
+    expect(consumptionStatus({ expiryTime: future, status: 3 }, 100, now, undefined, 0)).toBe('exhausted');
+    expect(consumptionStatus({ expiryTime: future, status: '3' }, null, now, undefined, 0)).toBe('exhausted');
+  });
+
+  it('reads expired when status 3 has also passed its expiry timestamp', () => {
+    expect(consumptionStatus({ expiryTime: now - 1000, status: '3' }, 100, now)).toBe('expired');
+  });
+
+  it('keeps disabled outranking status 3 until expiry passes', () => {
+    expect(
+      consumptionStatus({ expiryTime: future, status: '3', disableStatus: 1 }, 96.5, now)
+    ).toBe('disabled');
+  });
+
+  it('reads drained when the time allowance is spent before expiry', () => {
+    expect(
+      consumptionStatus({ expiryTime: future, status: '2', timePeriodMin: 43200, usedTimeMin: 43200 }, 96.5, now)
+    ).toBe('exhausted');
+    expect(
+      consumptionStatus({ expiryTime: future, status: '2', timePeriodMin: 43200, usedTimeMin: 30098 }, 96.5, now)
+    ).toBe('critical');
+  });
+
+  it('keeps an active near-full voucher critical until Ruijie marks it finished', () => {
+    // g65b6z live on 2026-12-23: status=2, 39519/40960 MB (96.5%), time and
+    // expiry still remaining — it is not finished yet.
+    expect(
+      consumptionStatus(
+        { expiryTime: future, status: '2', timePeriodMin: 43200, usedTimeMin: 30098 },
+        96.5,
+        now,
+        undefined,
+        0
+      )
+    ).toBe('critical');
+  });
+});

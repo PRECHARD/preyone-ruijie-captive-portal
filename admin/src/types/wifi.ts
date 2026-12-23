@@ -184,7 +184,7 @@ export type ConsumptionStatus =
   | 'ok'
   | 'low'        // >= 80% used
   | 'critical'   // >= 95% used
-  | 'exhausted'  // >= 100% used
+  | 'exhausted'  // >= 100% used OR Ruijie reports finished/expired while expiry is still future
   | 'unlimited'  // uncapped bundle (quotaMb <= 0)
   | 'idle'       // 0 bytes used, capped bundle
   | 'disabled'   // disableStatus != 0 (used up / cancelled)

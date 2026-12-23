@@ -52,7 +52,7 @@ function fmtWhen(at: string | Date | null): string {
   if (!at) return '—';
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString(undefined, { hourCycle: 'h23', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 function isUnlimited(row: VoucherConsumptionRow): boolean {
@@ -177,8 +177,8 @@ export default function VoucherConsumptionTab() {
   const [query, setQuery] = useState('');
   const [detail, setDetail] = useState<VoucherConsumptionRow | null>(null);
 
-  const load = useCallback(() => {
-    api.get<VoucherConsumptionResponse>('/voucher-analytics')
+  const load = useCallback((force = false) => {
+    api.get<VoucherConsumptionResponse>(force ? '/voucher-analytics?refresh=1' : '/voucher-analytics')
       .then((res) => {
         setData(res);
         setError('');
@@ -254,14 +254,14 @@ export default function VoucherConsumptionTab() {
               className="live-pill"
               title={data.stale
                 ? 'Ruijie is temporarily rate-limiting us, so this is the last good reading. Retrying automatically.'
-                : 'Re-reads every 30 seconds, so consumption, online devices and alerts stay current.'}
+                : 'Re-reads every 30 seconds; the Ruijie snapshot refreshes at least every 2 minutes so usage and status stay current.'}
             >
               <span className="live-dot" />
               <span className="live-pill__label">{data.stale ? 'Cached' : 'Live'}</span>
               <span className="live-pill__time">
-                {data.stale && data.rosterFetchedAt
-                  ? `as of ${new Date(data.rosterFetchedAt).toLocaleTimeString()}`
-                  : `synced ${new Date(data.generatedAt).toLocaleTimeString()}`}
+                {data.rosterFetchedAt
+                  ? `as of ${new Date(data.rosterFetchedAt).toLocaleTimeString(undefined, { hourCycle: 'h23' })}`
+                  : `synced ${new Date(data.generatedAt).toLocaleTimeString(undefined, { hourCycle: 'h23' })}`}
               </span>
             </span>
           ) : (
@@ -270,7 +270,7 @@ export default function VoucherConsumptionTab() {
           <button
             type="button"
             className="un-consume__refresh"
-            onClick={() => { setLoading(true); void load(); }}
+            onClick={() => { setLoading(true); void load(true); }}
           >
             Refresh
           </button>

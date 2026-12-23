@@ -309,16 +309,18 @@ export async function ruijieQuotaStatus(): Promise<RuijieQuotaStatus> {
 }
 
 /**
- * Cheap pre-flight for periodic sweeps: is there room for one more background
- * call without eating into the interactive reserve? Advisory (the reservation
- * itself is still atomic), but it lets a sweep skip a cycle and serve its cache
- * instead of repeatedly bouncing off the guard.
+ * Cheap pre-flight for periodic sweeps: is there room for `calls` background
+ * requests without eating into the interactive reserve? Advisory (the
+ * reservation itself is still atomic), but it lets a sweep skip a cycle and
+ * serve its cache instead of repeatedly bouncing off the guard part-way
+ * through a multi-page pull.
  */
-export async function hasBackgroundBudget(): Promise<boolean> {
+export async function hasBackgroundBudget(calls: number = 1): Promise<boolean> {
+  const needed = Number.isFinite(calls) ? Math.max(1, Math.trunc(calls)) : 1;
   const s = await ruijieQuotaStatus();
   return (
-    s.minuteCount < Math.min(s.minuteLimit, BACKGROUND_MINUTE_LIMIT) &&
-    s.dayCount < s.dayLimit
+    s.minuteCount + needed <= Math.min(s.minuteLimit, BACKGROUND_MINUTE_LIMIT) &&
+    s.dayCount + needed <= s.dayLimit
   );
 }
 

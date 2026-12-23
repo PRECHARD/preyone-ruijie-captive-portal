@@ -96,7 +96,7 @@ function fmtDur(m: number): string {
  */
 function fmtDate(d?: string | number | null): string {
   const parsed = parseVoucherDate(d);
-  return parsed ? parsed.toLocaleString() : '—';
+  return parsed ? parsed.toLocaleString(undefined, { hourCycle: 'h23' }) : '—';
 }
 
 function fmtMB(mb: number | null): string {
@@ -109,7 +109,7 @@ function fmtWhen(at: string | Date | null): string {
   if (!at) return '—';
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString(undefined, { hourCycle: 'h23', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 const statusTone = (status?: string | null) =>
