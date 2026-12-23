@@ -1,0 +1,77 @@
+/* ============================================================
+   Console-wide small-screen hardening.
+
+   The shell (Layout.css) already turns the sidebar into an
+   off-canvas drawer and compacts the header; page sheets keep
+   their own breakpoints. This file only covers shared building
+   blocks that could still overflow on narrow screens, and is
+   imported last so it can only loosen, never hide, content.
+   ============================================================ */
+
+@media (max-width: 768px) {
+  /* Tables inside any card scroll instead of widening the page. */
+  .card-table {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .data-table {
+    width: 100%;
+  }
+
+  /* Headers wrap their actions below the title instead of squeezing it. */
+  .page-header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .page-header-extra {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  /* Dialogs always fit the viewport, header and footer stay reachable. */
+  .modal-overlay {
+    padding: 10px;
+  }
+
+  .modal-card,
+  .modal-card--wide {
+    max-height: calc(100dvh - 20px);
+  }
+
+  .modal-body {
+    overflow-y: auto;
+  }
+
+  /* Voucher sheet: telemetry tiles and action rows collapse cleanly. */
+  .vd-telemetry {
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  }
+
+  .vd-head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .vd-actions {
+    flex-wrap: wrap;
+  }
+
+  /* Tier pickers reflow instead of forcing four columns. */
+  .package-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-main {
+    padding: 10px;
+  }
+
+  .btn-action,
+  .btn-sm {
+    max-width: 100%;
+  }
+}
