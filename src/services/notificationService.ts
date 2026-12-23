@@ -457,6 +457,11 @@ export function buildAdminEmail(opts: {
   secondaryCta?: { label: string; url: string; tone?: 'primary' | 'secondary' | 'danger' };
   noteHtml?: string;
   footerNote?: string;
+  /**
+   * One-time-code mail: keep the footer free of phone/WhatsApp digit runs so
+   * the OTP is the only number a mail client's native code detector sees.
+   */
+  otpSafe?: boolean;
 }): string {
   const adminUrl = appBaseUrl('admin');
   const wifiUrl = (process.env.BASE_URL || 'https://wifi.preyone.com').replace(/\/$/, '');
@@ -565,15 +570,22 @@ export function buildAdminEmail(opts: {
               <a href="https://www.preyone.com" style="color:${ADMIN_MAIL.fuchsia};text-decoration:none">Main Website</a>
             </td></tr>
             <tr><td align="center" style="padding:8px 30px 0;font-family:${ADMIN_MAIL_SANS};font-size:12px;line-height:1.7;color:${ADMIN_MAIL.dim}">
-              <a href="mailto:support@preyone.com" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:none">support@preyone.com</a>
-              <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
-              <a href="tel:+263771327202" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:none">+263 771 327 202</a>
+              <a href="mailto:support@preyone.com" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:none">support@preyone.com</a>${
+                opts.otpSafe
+                  ? ''
+                  : `<span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
+              <a href="tel:+263771327202" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:none">+263 771 327 202</a>`
+              }
               <span style="color:${ADMIN_MAIL.line}">&nbsp;|&nbsp;</span>
               <a href="${wifiUrl}/terms.html" style="color:${ADMIN_MAIL.emeraldSoft};text-decoration:none">Terms of Service</a>
             </td></tr>
-            <tr><td align="center" style="padding:10px 30px 0">
+            ${
+              opts.otpSafe
+                ? ''
+                : `<tr><td align="center" style="padding:10px 30px 0">
               <a href="https://wa.me/263771327202" style="display:inline-block;background:${ADMIN_MAIL.magenta};background-image:linear-gradient(135deg,${ADMIN_MAIL.magenta},${ADMIN_MAIL.violet});color:#ffffff;padding:10px 24px;border-radius:8px;text-decoration:none;font-family:${ADMIN_MAIL_SANS};font-size:12px;font-weight:700;letter-spacing:0.02em;border:1px solid ${ADMIN_MAIL.fuchsia}">Chat on WhatsApp</a>
-            </td></tr>
+            </td></tr>`
+            }
             <tr><td align="center" style="padding:16px 30px 24px;font-family:${ADMIN_MAIL_SANS};font-size:11px;line-height:1.7;color:${ADMIN_MAIL.dim}">
               ${escapeEmailHtml(opts.footerNote || 'Preyone Admin Console · Secure operations')}<br>
               &copy; ${new Date().getFullYear()} Preyone Enterprises. All rights reserved.<br>
@@ -1813,9 +1825,11 @@ export function buildEmeraldOtpEmail(opts: {
 
 // OTP template strings use the repo's {{otp}} placeholder syntax and are
 // rendered with the real code right before sending.
-const OTP_SUBJECT_TEMPLATE = 'Preyone verification code: {{otp}}';
-const OTP_PREHEADER_TEMPLATE = 'Your Preyone verification code: {{otp}}';
-const OTP_TEXT_TEMPLATE = 'Your Preyone verification code: {{otp}}';
+// Native OTP detectors key off the canonical shape: the code first, then the
+// phrase "verification code". Keep the code as the only digit run.
+const OTP_SUBJECT_TEMPLATE = '{{otp}} is your Preyone verification code';
+const OTP_PREHEADER_TEMPLATE = 'Your verification code is {{otp}}.';
+const OTP_TEXT_TEMPLATE = 'Your verification code is {{otp}}.';
 
 function renderOtpTemplate(template: string, code: string): string {
   return template.replace(/\{\{otp\}\}/g, () => code);
@@ -1836,9 +1850,9 @@ export async function sendAdminLoginCode(
   // conversation and hide the repeated body behind a "..." (three dots) that
   // has to be tapped to expand. A per-message X-Entity-Ref-ID keeps every OTP
   // a standalone message. The Invoice/POS emerald template keeps a timestamped
-  // subject; the admin shell uses a "verification code: 482913" subject with
-  // the code after a colon, matching OTP mails that surface Gmail's native
-  // copy-code prompt.
+  // subject; the admin shell leads with the code ("482913 is your Preyone
+  // verification code"), the canonical shape OTP mails that surface Gmail's
+  // native copy-code prompt use.
   const stamp = new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
@@ -1907,6 +1921,7 @@ export async function sendAdminLoginCode(
     noteHtml:
       'This code expires in <strong style="color:#e879f9">fifteen minutes</strong>. It can only be used once.<br><br>Didn’t request this? You can safely ignore this email — and we recommend changing your password.',
     footerNote: `${app.brand} · secure sign-in`,
+    otpSafe: true,
   });
   return sendMail(
     email,

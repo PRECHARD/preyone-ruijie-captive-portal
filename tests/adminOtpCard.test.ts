@@ -47,8 +47,8 @@ describe('admin OTP email code card', () => {
     };
 
     // Native OTP card detection hints for Gmail/Outlook.
-    expect(mail.subject).toBe('Preyone verification code: 482913');
-    expect(mail.text.startsWith('Your Preyone verification code: 482913')).toBe(true);
+    expect(mail.subject).toBe('482913 is your Preyone verification code');
+    expect(mail.text.startsWith('Your verification code is 482913.')).toBe(true);
     expect(mail.text).toContain('This code expires in fifteen minutes');
     // The plain-text part has no second number that could compete with the OTP.
     expect(mail.text.match(/\d+/g)).toEqual(['482913']);
@@ -59,7 +59,7 @@ describe('admin OTP email code card', () => {
     expect(
       firstBodyChild.startsWith(
         '<div style="display:none;max-height:0;max-width:0;opacity:0;overflow:hidden;color:transparent;mso-hide:all">' +
-          'Your Preyone verification code: 482913</div>'
+          'Your verification code is 482913.</div>'
       )
     ).toBe(true);
 
@@ -79,6 +79,10 @@ describe('admin OTP email code card', () => {
     expect(mail.html).not.toContain('Code Requested');
     expect(mail.html).toContain('fifteen minutes');
     expect(mail.html).not.toContain('15 minutes');
+
+    // The OTP footer carries no phone/WhatsApp digit runs that compete with the code.
+    expect(mail.html).not.toContain('tel:');
+    expect(mail.html).not.toContain('wa.me/');
 
     // No redirecting copy link or clipboard-page mention in the admin mail.
     expect(mail.html).not.toContain('/copy-code');
