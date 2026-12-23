@@ -240,7 +240,7 @@ export default function AccountingView({
                       ) : (
                         ledger.map((r) => (
                           <tr key={r.id}>
-                            <td>{new Date(r.occurred_at).toLocaleString()}</td>
+                            <td>{new Date(r.occurred_at).toLocaleString(undefined, { hourCycle: 'h23' })}</td>
                             <td>{r.entry_type}</td>
                             <td>{r.rail}</td>
                             <td>{r.doc_number || '—'}</td>

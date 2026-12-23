@@ -289,7 +289,7 @@ export default function Accounting() {
                       <tr><td colSpan={8} className="acct-empty">No ledger entries</td></tr>
                     ) : ledger.map((r) => (
                       <tr key={r.id}>
-                        <td>{new Date(r.occurred_at).toLocaleString()}</td>
+                        <td>{new Date(r.occurred_at).toLocaleString(undefined, { hourCycle: 'h23' })}</td>
                         <td>{r.entry_type}</td>
                         <td>{r.rail}</td>
                         <td>{r.doc_number || '—'}</td>
@@ -324,7 +324,7 @@ export default function Accounting() {
                   <tbody>
                     {ledger.filter((r) => PESEPAY_RAILS.includes(r.rail)).map((r) => (
                       <tr key={r.id}>
-                        <td>{new Date(r.occurred_at).toLocaleString()}</td>
+                        <td>{new Date(r.occurred_at).toLocaleString(undefined, { hourCycle: 'h23' })}</td>
                         <td>{r.rail}</td>
                         <td>{r.doc_number || '—'}</td>
                         <td>{r.reference || '—'}</td>

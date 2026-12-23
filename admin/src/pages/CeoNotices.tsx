@@ -114,7 +114,7 @@ const money = (value: number, currency = 'USD') =>
   `${currency === 'USD' ? '$' : `${currency} `}${Number(value || 0).toFixed(2)}`;
 
 const when = (value: string | null | undefined) =>
-  value ? new Date(value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+  value ? new Date(value).toLocaleString('en-GB', { hourCycle: 'h23', dateStyle: 'medium', timeStyle: 'short' }) : '—';
 
 function startOfMonth(): string {
   const now = new Date();

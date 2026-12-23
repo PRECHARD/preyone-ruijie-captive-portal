@@ -114,7 +114,7 @@ export default function Sessions() {
           { key: 'session_expires_at', label: 'Expires', width: '160px', render: (r: any) => {
             if (!r.session_expires_at) return '—';
             const expiringSoon = new Date(r.session_expires_at).getTime() - Date.now() < 1800000 && r.active !== false;
-            return <span style={expiringSoon ? { color: 'var(--orange)' } : {}}>{new Date(r.session_expires_at).toLocaleString()}{expiringSoon ? ' ⚠' : ''}</span>;
+            return <span style={expiringSoon ? { color: 'var(--orange)' } : {}}>{new Date(r.session_expires_at).toLocaleString(undefined, { hourCycle: 'h23' })}{expiringSoon ? ' ⚠' : ''}</span>;
           }},
         ]}
         data={portalSessions}

@@ -111,7 +111,7 @@ function pdfFooter(doc: jsPDF, note: string): void {
   doc.setFontSize(8);
   doc.setTextColor(...SLATE);
   doc.text(note, 40, h - 32);
-  doc.text(`Generated ${new Date().toLocaleString('en-GB')}`, w - 40, h - 32, { align: 'right' });
+  doc.text(`Generated ${new Date().toLocaleString('en-GB', { hourCycle: 'h23' })}`, w - 40, h - 32, { align: 'right' });
 }
 
 function downloadInvoicePdf(inv: SlInvoice, customer: SlCustomer): void {

@@ -64,7 +64,7 @@ export default function Backup() {
               <div style={{ flex: 1 }}>
                 <div className="alert-title">{l.file_name || `Backup #${l.id}`}</div>
                 <div className="alert-meta">
-                  <span>{l.created_at ? new Date(l.created_at).toLocaleString() : ''}</span>
+                  <span>{l.created_at ? new Date(l.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : ''}</span>
                   {l.file_size && <span>{(l.file_size / 1024).toFixed(1)} KB</span>}
                 </div>
               </div>

@@ -347,9 +347,9 @@ export default function Dashboard({ onNavigate }: { onNavigate?: (s: string) => 
               <ResponsiveContainer width="100%" height={180}>
                 <AreaChart data={data.sales24h}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#2a2a3e" />
-                  <XAxis dataKey="hour" tick={{ fill: '#94a3b8', fontSize: 10 }} tickFormatter={h => h ? new Date(h).toLocaleTimeString([], { hour: '2-digit' }) : ''} />
+                  <XAxis dataKey="hour" tick={{ fill: '#94a3b8', fontSize: 10 }} tickFormatter={h => h ? new Date(h).toLocaleTimeString([], { hourCycle: 'h23', hour: '2-digit' }) : ''} />
                   <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} />
-                  <Tooltip contentStyle={tooltipStyle} labelFormatter={l => new Date(l).toLocaleString()} formatter={(v: any) => [Number(v).toFixed(0), 'Sales']} />
+                  <Tooltip contentStyle={tooltipStyle} labelFormatter={l => new Date(l).toLocaleString(undefined, { hourCycle: 'h23' })} formatter={(v: any) => [Number(v).toFixed(0), 'Sales']} />
                   <Area type="monotone" dataKey="count" stroke="#ff007f" fill="rgba(255,0,127,0.12)" strokeWidth={2} />
                 </AreaChart>
               </ResponsiveContainer>

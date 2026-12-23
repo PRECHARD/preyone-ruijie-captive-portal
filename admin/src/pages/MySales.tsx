@@ -473,7 +473,7 @@ export default function MySales() {
                       ? <Badge variant="approved">Cash</Badge>
                       : <Badge variant="pending">📱 {m}</Badge>;
                   } },
-                  { key: 'sold_at', label: 'Sold At', width: '160px', render: (r: any) => saleDate(r) ? new Date(saleDate(r)!).toLocaleString() : '—' },
+                  { key: 'sold_at', label: 'Sold At', width: '160px', render: (r: any) => saleDate(r) ? new Date(saleDate(r)!).toLocaleString(undefined, { hourCycle: 'h23' }) : '—' },
                   { key: 'handover', label: 'Handover', width: '90px', render: (r: any) =>
                     r.handover_status === 'approved' ? <Badge variant="approved">Approved</Badge> :
                     r.handover_status === 'handed_over' ? <Badge variant="pending">Handed Over</Badge> :
@@ -510,7 +510,7 @@ export default function MySales() {
                       <td><span className="code-cell">{s.voucher_code}</span></td>
                       <td>{s.package_tier || '—'}</td>
                       <td><span className="money money--sm">{'$' + Number(s.amount || 0).toFixed(2) + ' USD'}</span></td>
-                      <td style={{ fontSize: 11, color: 'var(--text-dim)' }}>{s.sold_at ? new Date(s.sold_at).toLocaleString() : '—'}</td>
+                      <td style={{ fontSize: 11, color: 'var(--text-dim)' }}>{s.sold_at ? new Date(s.sold_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -533,7 +533,7 @@ export default function MySales() {
           ) : (
             <Table
               columns={[
-                { key: 'created_at', label: 'Date', width: '170px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString() : '—' },
+                { key: 'created_at', label: 'Date', width: '170px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—' },
                 { key: 'total_amount', label: 'Amount', width: '120px', render: (r: any) => <span className="money money--sm">{'$' + Number(r.total_amount || 0).toFixed(2) + ' USD'}</span> },
                 { key: 'sale_count', label: 'Sales', width: '70px', render: (r: any) => r.sale_count || '—' },
                 { key: 'status', label: 'Status', width: '100px', render: (r: any) =>

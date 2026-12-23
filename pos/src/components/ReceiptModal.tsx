@@ -239,11 +239,13 @@ export default function ReceiptModal({
 
   const nowFmt = () =>
     new Date().toLocaleString('en-GB', {
+      hourCycle: 'h23',
       day: '2-digit', month: 'short', year: 'numeric',
       hour: '2-digit', minute: '2-digit',
     });
   const when = date && !Number.isNaN(Date.parse(date))
     ? new Date(date).toLocaleString('en-GB', {
+        hourCycle: 'h23',
         day: '2-digit', month: 'short', year: 'numeric',
         hour: '2-digit', minute: '2-digit',
       })

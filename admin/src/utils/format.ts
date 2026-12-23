@@ -83,12 +83,16 @@ export function fmtDurationMin(minutes: number | null | undefined): string {
   return `${minutes}min`;
 }
 
-/** Timestamp for table cells; null-safe and never throws on a malformed value. */
-export function fmtDateTime(value: string | null | undefined): string {
-  if (!value) return '—';
-  const d = new Date(value);
+/**
+ * Timestamp for table cells; null-safe and never throws on a malformed value.
+ * Pins the 24-hour clock (`h23`, midnight = 00:00) so the console never falls
+ * back to a locale's AM/PM rendering.
+ */
+export function fmtDateTime(value: string | number | Date | null | undefined): string {
+  if (value == null || value === '') return '—';
+  const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
-  return d.toLocaleString();
+  return d.toLocaleString(undefined, { hourCycle: 'h23' });
 }
 
 /** Local YYYY-MM-DD for <input type="date"> value attributes. */

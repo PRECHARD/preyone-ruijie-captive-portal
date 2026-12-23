@@ -88,7 +88,7 @@ export default function PlatformAudit() {
               <tbody>
                 {filtered.map((r, i) => (
                   <tr key={i}>
-                    <td style={{ whiteSpace: 'nowrap' }} className="tx-muted">{new Date(r.created_at).toLocaleString()}</td>
+                    <td style={{ whiteSpace: 'nowrap' }} className="tx-muted">{new Date(r.created_at).toLocaleString(undefined, { hourCycle: 'h23' })}</td>
                     <td>
                       <span className={'status-chip status-chip--' + (r.source === 'security' ? 'severe' : r.source === 'admin' ? 'ok' : 'active')}>
                         {r.source}

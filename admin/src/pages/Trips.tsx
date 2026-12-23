@@ -343,7 +343,7 @@ export default function Trips() {
               { key: 'route', label: 'Route', render: r => (
                 <span>
                   {r.route_name || r.route_code || '—'}
-                  <span className="tx-muted"> · {r.departure_time ? new Date(r.departure_time).toLocaleString() : ''}</span>
+                  <span className="tx-muted"> · {r.departure_time ? new Date(r.departure_time).toLocaleString(undefined, { hourCycle: 'h23' }) : ''}</span>
                 </span>
               )},
               { key: 'fare', label: 'Base Fare', render: r => (
@@ -357,7 +357,7 @@ export default function Trips() {
               )},
               { key: 'total_cents', label: 'Gross', render: r => <span className="tx-num tx-num--green">{fmtMoney(r.total_cents || 0)}</span> },
               { key: 'status', label: 'Status', render: r => <span className={'status-chip status-chip--' + r.status.toLowerCase()}>{r.status}</span> },
-              { key: 'opened_at', label: 'Opened', render: r => r.opened_at ? new Date(r.opened_at).toLocaleString() : '—' },
+              { key: 'opened_at', label: 'Opened', render: r => r.opened_at ? new Date(r.opened_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—' },
               { key: 'actions', label: 'Actions', render: r => (
                 <span className="tx-actions">
                   <button
@@ -487,7 +487,7 @@ export default function Trips() {
         ) : (
           <div className="tx-manifest">
             <div className="tx-manifest-head">
-              <span>Bus {manifestTarget?.bus_reg || '—'} · {new Date(manifestTarget!.departure_time).toLocaleString()}</span>
+              <span>Bus {manifestTarget?.bus_reg || '—'} · {new Date(manifestTarget!.departure_time).toLocaleString(undefined, { hourCycle: 'h23' })}</span>
               <span>{manifestTickets.length} passenger{manifestTickets.length === 1 ? '' : 's'} · {fmtMoney(manifestTickets.reduce((s, t) => s + (t.total_cents || 0), 0))}</span>
             </div>
             <div className="card-table"><table className="tx-table">
@@ -509,7 +509,7 @@ export default function Trips() {
                 ))}
               </tbody>
             </table></div>
-            <p className="tx-muted" style={{ marginTop: 12, marginBottom: 0 }}>Sold at {manifestTickets[0] ? new Date(manifestTickets[0].sale_time).toLocaleString() : ''}</p>
+            <p className="tx-muted" style={{ marginTop: 12, marginBottom: 0 }}>Sold at {manifestTickets[0] ? new Date(manifestTickets[0].sale_time).toLocaleString(undefined, { hourCycle: 'h23' }) : ''}</p>
           </div>
         )}
       </Modal>
@@ -520,7 +520,7 @@ export default function Trips() {
           <p>
             Cancel trip <strong>{cancelTarget?.trip_no}</strong>
             {cancelTarget?.route_name ? ` (${cancelTarget.route_name})` : ''}
-            {cancelTarget?.departure_time ? ` scheduled for ${new Date(cancelTarget.departure_time).toLocaleString()}` : ''}?
+            {cancelTarget?.departure_time ? ` scheduled for ${new Date(cancelTarget.departure_time).toLocaleString(undefined, { hourCycle: 'h23' })}` : ''}?
           </p>
           <p className="tx-muted">Cancelling is soft — the schedule is marked <strong>CANCELLED</strong> and hidden from ticket sales. This cannot be undone from the console (a new trip may be created instead).</p>
           {error && <div className="auth-error" style={{ marginBottom: 12 }}>{error}</div>}

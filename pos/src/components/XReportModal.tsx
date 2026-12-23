@@ -73,7 +73,7 @@ export default function XReportModal({
           <>
             <h3 className="modal-title">X-Report · current shift</h3>
             <div style={{ fontSize: '0.78rem', color: 'var(--muted)', marginBottom: '0.8rem' }}>
-              Opened {new Date(shift.opened_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+              Opened {new Date(shift.opened_at).toLocaleString('en-GB', { hourCycle: 'h23', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
             </div>
 
             <div className="x-report-row"><span>Opening float</span><strong>{money(shift.opening_float)}</strong></div>

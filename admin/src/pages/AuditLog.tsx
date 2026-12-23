@@ -39,7 +39,7 @@ export default function AuditLog({ onNavigate, canPlatform }: Props = {}) {
         <div className="card">
           <Table
             columns={[
-              { key: 'created_at', label: 'Time', width: '170px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString() : '—' },
+              { key: 'created_at', label: 'Time', width: '170px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—' },
               { key: 'admin_name', label: 'Admin' },
               { key: 'action', label: 'Action', render: (r: any) => <Badge variant={r.action === 'create' ? 'active' : r.action === 'delete' ? 'rejected' : r.action === 'update' ? 'info' : 'default'}>{r.action}</Badge> },
               { key: 'target_type', label: 'Target' },

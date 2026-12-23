@@ -55,7 +55,7 @@ export default function Alerts() {
                 {a.message && <div className="alert-msg">{a.message}</div>}
                 <div className="alert-meta">
                   {a.level && <Badge variant={a.level === 'critical' || a.level === 'error' ? 'rejected' : a.level === 'warning' ? 'warning' : 'info'}>{a.level}</Badge>}
-                  {a.created_at && <span>{new Date(a.created_at).toLocaleString()}</span>}
+                  {a.created_at && <span>{new Date(a.created_at).toLocaleString(undefined, { hourCycle: 'h23' })}</span>}
                   {a.admin_name && <span>by {a.admin_name}</span>}
                 </div>
               </div>

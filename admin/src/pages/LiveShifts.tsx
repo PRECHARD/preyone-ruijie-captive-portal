@@ -32,7 +32,7 @@ function fmtStart(d: string | null) {
   const start = new Date(d);
   const diff = Date.now() - start.getTime();
   const mins = Math.round(diff / 60000);
-  const when = start.toLocaleString();
+  const when = start.toLocaleString(undefined, { hourCycle: 'h23' });
   if (mins < 1) return `${when} (just now)`;
   if (mins < 60) return `${when} (${mins}m)`;
   const hrs = Math.floor(mins / 60);
@@ -50,7 +50,7 @@ export default function LiveShifts() {
       if (!silent) setError('');
       const data = await transitApi.get<{ shifts: ShiftRow[] }>('/shifts');
       setRows(data.shifts);
-      setLastUpdate(new Date().toLocaleTimeString());
+      setLastUpdate(new Date().toLocaleTimeString(undefined, { hourCycle: 'h23' }));
     } catch (e: any) {
       setError(e.message);
     } finally {

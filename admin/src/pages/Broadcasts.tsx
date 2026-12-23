@@ -78,7 +78,7 @@ export default function Broadcasts() {
                 </div>
                 {b.message && <div className="alert-msg">{b.message}</div>}
                 <div className="alert-meta">
-                  <span>{b.created_at ? new Date(b.created_at).toLocaleString() : ''}</span>
+                  <span>{b.created_at ? new Date(b.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : ''}</span>
                   {b.sender_name && <span>by {b.sender_name}</span>}
                 </div>
               </div>

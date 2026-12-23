@@ -108,7 +108,7 @@ export default function Tickets() {
               { key: 'status', label: 'Status', render: r => (
                 <span className={'status-chip status-chip--' + (r.status === 'SYNCED' ? 'ok' : r.status === 'CANCELLED' ? 'cancelled' : 'conflict')}>{r.status}</span>
               )},
-              { key: 'synced_at', label: 'Synced', render: r => <span className="tx-muted">{new Date(r.synced_at).toLocaleString()}</span> },
+              { key: 'synced_at', label: 'Synced', render: r => <span className="tx-muted">{new Date(r.synced_at).toLocaleString(undefined, { hourCycle: 'h23' })}</span> },
             ]}
             data={filtered}
             emptyMessage="No tickets synced yet."

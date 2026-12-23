@@ -101,7 +101,7 @@ export default function SystemHealth() {
           </div>
 
           <div className="tx-muted" style={{ textAlign: 'right' }}>
-            host {data.hostname} · checked {new Date(data.time).toLocaleTimeString()}
+            host {data.hostname} · checked {new Date(data.time).toLocaleTimeString(undefined, { hourCycle: 'h23' })}
           </div>
         </>
       )}

@@ -111,7 +111,7 @@ export default function PosCustomers() {
               <Table
                 data={statement.payments}
                 columns={[
-                  { key: 'paid_at', label: 'DATE', render: r => new Date(r.paid_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) },
+                  { key: 'paid_at', label: 'DATE', render: r => new Date(r.paid_at).toLocaleString('en-GB', { hourCycle: 'h23', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) },
                   { key: 'doc_number', label: 'AGAINST' },
                   { key: 'method', label: 'METHOD' },
                   { key: 'reference', label: 'REFERENCE', render: r => r.reference || '—' },

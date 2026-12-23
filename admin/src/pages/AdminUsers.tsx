@@ -65,7 +65,7 @@ export default function AdminUsers() {
                 const badgeVariant = r.role === 'CEO' ? 'info' : r.role === 'Manager' ? 'warning' : 'default';
                 return <Badge variant={badgeVariant}>{r.role}</Badge>;
               }},
-              { key: 'created_at', label: 'Created', width: '160px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString() : '—' },
+              { key: 'created_at', label: 'Created', width: '160px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—' },
               ...(isCEO ? [{
                 key: 'actions' as string, label: '', width: '220px', render: (r: any) => {
                   if (r.role === 'CEO') return <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>—</span>;

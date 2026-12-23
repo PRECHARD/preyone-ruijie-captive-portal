@@ -163,6 +163,7 @@ export default function HistoryView({ notify, onApiError }: HistoryViewProps) {
     !t || Number.isNaN(Date.parse(t))
       ? t || ''
       : new Date(t).toLocaleString('en-GB', {
+          hourCycle: 'h23',
           day: '2-digit', month: 'short', year: 'numeric',
           hour: '2-digit', minute: '2-digit',
         });

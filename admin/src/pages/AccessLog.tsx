@@ -196,7 +196,7 @@ export default function AccessLog() {
           {lastSync && (
             <span className="al-sync__stamp">
               <FiClock />
-              synced {lastSync.toLocaleTimeString()}
+              synced {lastSync.toLocaleTimeString(undefined, { hourCycle: 'h23' })}
             </span>
           )}
           <button className="btn-secondary" onClick={() => { void load(); }} disabled={refreshing}>
@@ -322,7 +322,7 @@ export default function AccessLog() {
                 {logs.map((row) => (
                   <tr key={row.id}>
                     <td className="al-when">
-                      <span>{new Date(row.created_at).toLocaleString()}</span>
+                      <span>{new Date(row.created_at).toLocaleString(undefined, { hourCycle: 'h23' })}</span>
                       <em>{relativeTime(row.created_at)}</em>
                     </td>
                     <td>

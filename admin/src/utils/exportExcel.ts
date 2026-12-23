@@ -62,7 +62,7 @@ async function brandBanner(
 
   ws.mergeCells(`A${row}:${lastCol}${row}`);
   const r4 = ws.getCell(`A${row}`);
-  r4.value = `Generated: ${new Date().toLocaleString()}`;
+  r4.value = `Generated: ${new Date().toLocaleString(undefined, { hourCycle: 'h23' })}`;
   r4.font = { name: 'Calibri', size: 9, italic: true, color: { argb: C.DPB } };
   ws.getRow(row).height = 16;
 

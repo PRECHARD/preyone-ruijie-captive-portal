@@ -333,7 +333,7 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
             <div className="muted" style={{ fontSize: 12 }}>
               <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: 'var(--green)', marginRight: 6 }} />
-              Live EcoCash ledger · {lastRefresh ? `refreshed ${lastRefresh.toLocaleTimeString()}` : 'loading…'} · auto-refresh 15s
+              Live EcoCash ledger · {lastRefresh ? `refreshed ${lastRefresh.toLocaleTimeString(undefined, { hourCycle: 'h23' })}` : 'loading…'} · auto-refresh 15s
             </div>
             <button className="btn-sm" onClick={exportRevenueCsv} disabled={exporting === 'revenue'} title="Download completed transactions as CSV">
               {exporting === 'revenue' ? 'Exporting…' : 'Export Revenue CSV'}
@@ -422,7 +422,7 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
                   )}
                   {ledgerRows.map((t: any, i: number) => (
                     <tr key={`${t.source}-${t.id}-${i}`}>
-                      <td>{t.created_at ? new Date(t.created_at).toLocaleString() : '-'}</td>
+                      <td>{t.created_at ? new Date(t.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '-'}</td>
                       <td><Badge variant={t.source === 'rejected' ? 'warning' : 'default'}>{ledgerSourceLabel(t.source)}</Badge></td>
                       <td><span className="code-cell">{t.voucher_code || t.reference || '-'}</span></td>
                       <td>
@@ -501,7 +501,7 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
                   <tbody>
                     {staffSales.allSales.map((s: any, i: number) => (
                       <tr key={s.id || i}>
-                        <td>{(s.sold_at || s.created_at) ? new Date(s.sold_at || s.created_at).toLocaleString() : '—'}</td>
+                        <td>{(s.sold_at || s.created_at) ? new Date(s.sold_at || s.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—'}</td>
                         <td>
                           {s.sale_type === 'renewal'
                             ? <Badge variant="pending">↻ Renewal</Badge>
@@ -555,7 +555,7 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
               <div key={h.id} className="alert-row">
                 <div style={{ flex: 1 }}>
                   <div className="alert-title">{h.staff_name || 'Staff'} — <span className="money">${Number(h.total_amount || 0).toFixed(2)} USD</span></div>
-                  <div className="alert-meta">{h.created_at ? new Date(h.created_at).toLocaleString() : ''} · {h.sale_count || h.sales?.length || 0} sale(s)</div>
+                  <div className="alert-meta">{h.created_at ? new Date(h.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : ''} · {h.sale_count || h.sales?.length || 0} sale(s)</div>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button className="btn-sm btn-approve" onClick={() => approveHandover(h.id)}>Approve Handover</button>
@@ -586,7 +586,7 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
             <div className="glass-stat glass-stat--violet">
               <span className="glass-stat__label">Last Accounting Sync</span>
               <span className="glass-stat__value glass-stat__value--violet" style={{ fontSize: '1.05rem', fontWeight: 700 }}>
-                {acctStatus?.lastAccountingSync ? new Date(acctStatus.lastAccountingSync).toLocaleString() : 'never'}
+                {acctStatus?.lastAccountingSync ? new Date(acctStatus.lastAccountingSync).toLocaleString(undefined, { hourCycle: 'h23' }) : 'never'}
               </span>
             </div>
           </div>
@@ -621,7 +621,7 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
                         <td><span className="code-cell">{v.code}</span></td>
                         <td>{v.holder_name || '—'}{v.holder_phone && <span className="muted" style={{ display: 'block', fontSize: 11 }}>{v.holder_phone}</span>}</td>
                         <td><span className="money money--sm">{v.data_consumed_mb >= 1024 ? (v.data_consumed_mb / 1024).toFixed(1) + ' GB' : Number(v.data_consumed_mb).toFixed(1) + ' MB'}</span></td>
-                        <td className="muted" style={{ fontSize: 12 }}>{v.last_accounting_sync ? new Date(v.last_accounting_sync).toLocaleString() : '—'}</td>
+                        <td className="muted" style={{ fontSize: 12 }}>{v.last_accounting_sync ? new Date(v.last_accounting_sync).toLocaleString(undefined, { hourCycle: 'h23' }) : '—'}</td>
                         <td>
                           <Badge variant={v.ruijie_sync_status === 'synced' ? 'approved' : v.ruijie_sync_status === 'missing' ? 'rejected' : 'pending'}>
                             {v.ruijie_sync_status || 'never'}
@@ -667,8 +667,8 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
                     <div><b>Data used:</b> {voucherDetail.voucher?.data_consumed_mb != null ? `${Number(voucherDetail.voucher.data_consumed_mb).toFixed(1)} MB` : '—'}</div>
                     <div><b>Uses:</b> {voucherDetail.voucher?.used_count ?? '—'}</div>
                     <div><b>Sync status:</b> {voucherDetail.voucher?.ruijie_sync_status || 'never'}</div>
-                    <div><b>Last accounting sync:</b> {voucherDetail.voucher?.last_accounting_sync ? new Date(voucherDetail.voucher.last_accounting_sync).toLocaleString() : '—'}</div>
-                    <div><b>Expires:</b> {voucherDetail.voucher?.expires_at ? new Date(voucherDetail.voucher.expires_at).toLocaleString() : '—'}</div>
+                    <div><b>Last accounting sync:</b> {voucherDetail.voucher?.last_accounting_sync ? new Date(voucherDetail.voucher.last_accounting_sync).toLocaleString(undefined, { hourCycle: 'h23' }) : '—'}</div>
+                    <div><b>Expires:</b> {voucherDetail.voucher?.expires_at ? new Date(voucherDetail.voucher.expires_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—'}</div>
                     <div><b>Disabled:</b> {voucherDetail.voucher?.is_disabled ? 'Yes' : 'No'}</div>
                   </div>
                 </div>
@@ -679,9 +679,9 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
                       <div><b>Code No:</b> {voucherDetail.ruijie.code_no}</div>
                       <div><b>Group ID:</b> {voucherDetail.ruijie.user_group_id || '—'}</div>
                       <div><b>Profile UUID:</b> {voucherDetail.ruijie.profile_uuid || '—'}</div>
-                      <div><b>Expiry:</b> {voucherDetail.ruijie.ruijie_expiry ? new Date(voucherDetail.ruijie.ruijie_expiry).toLocaleString() : '—'}</div>
+                      <div><b>Expiry:</b> {voucherDetail.ruijie.ruijie_expiry ? new Date(voucherDetail.ruijie.ruijie_expiry).toLocaleString(undefined, { hourCycle: 'h23' }) : '—'}</div>
                       <div><b>Source:</b> {voucherDetail.ruijie.source || '—'}</div>
-                      <div><b>Created:</b> {voucherDetail.ruijie.created_at ? new Date(voucherDetail.ruijie.created_at).toLocaleString() : '—'}</div>
+                      <div><b>Created:</b> {voucherDetail.ruijie.created_at ? new Date(voucherDetail.ruijie.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—'}</div>
                       <div><b>Comment:</b> {voucherDetail.ruijie.comment || '—'}</div>
                     </div>
                   ) : (

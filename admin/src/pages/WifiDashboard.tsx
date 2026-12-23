@@ -556,8 +556,8 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
                       ? 'Loading live usage…'
                       : consumption.live
                         ? consumption.stale && consumption.rosterFetchedAt
-                          ? `Cached roster · as of ${new Date(consumption.rosterFetchedAt).toLocaleTimeString()}`
-                          : `Live · synced ${new Date(consumption.generatedAt).toLocaleTimeString()}`
+                          ? `Cached roster · as of ${new Date(consumption.rosterFetchedAt).toLocaleTimeString(undefined, { hourCycle: 'h23' })}`
+                          : `Live · synced ${new Date(consumption.generatedAt).toLocaleTimeString(undefined, { hourCycle: 'h23' })}`
                         : 'Ruijie roster offline'
                   }
                 />

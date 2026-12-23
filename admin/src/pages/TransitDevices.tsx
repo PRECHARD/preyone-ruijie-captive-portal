@@ -49,7 +49,7 @@ const fmtAgo = (d: string | null) => {
   return `${Math.floor(hrs / 24)}d ago`;
 };
 
-const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleString() : '—');
+const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleString(undefined, { hourCycle: 'h23' }) : '—');
 
 const BLOCKED_TYPES = ['MAC', 'UUID', 'SERIAL'];
 
@@ -264,7 +264,7 @@ export default function TransitDevices() {
                           </button>
                         </div>
                       </div>
-                    ) : <span className="tx-muted">revoked{r.revoked_at ? ` ${new Date(r.revoked_at).toLocaleString()}` : ''}</span>
+                    ) : <span className="tx-muted">revoked{r.revoked_at ? ` ${new Date(r.revoked_at).toLocaleString(undefined, { hourCycle: 'h23' })}` : ''}</span>
                   )},
                 ]}
                 data={filtered}

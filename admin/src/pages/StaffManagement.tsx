@@ -140,7 +140,7 @@ export default function StaffManagement({ onNavigate, canAdminUsers }: Props = {
                 { key: 'full_name', label: 'Name' },
                 { key: 'email', label: 'Email' },
                 { key: 'phone', label: 'Phone' },
-                { key: 'created_at', label: 'Requested', width: '170px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString() : '—' },
+                { key: 'created_at', label: 'Requested', width: '170px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—' },
                 { key: 'actions', label: '', width: '140px', render: (r: any) => (
                   <div style={{ display: 'flex', gap: 4 }}>
                     <button className="btn-sm btn-approve" onClick={() => handleAction('approve', r.id)}>Approve</button>
@@ -165,7 +165,7 @@ export default function StaffManagement({ onNavigate, canAdminUsers }: Props = {
                 { key: 'email', label: 'Email' },
                 { key: 'phone', label: 'Phone', width: '130px' },
                 { key: 'role', label: 'Role', width: '90px', render: () => <Badge variant="info">Manager</Badge> },
-                { key: 'created_at', label: 'Created', width: '160px', render: (row: any) => row.created_at ? new Date(row.created_at).toLocaleString() : '—' },
+                { key: 'created_at', label: 'Created', width: '160px', render: (row: any) => row.created_at ? new Date(row.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—' },
                 { key: 'actions', label: '', width: '180px', render: (r: any) => (
                   <div style={{ display: 'flex', gap: 4 }}>
                     <button className="btn-sm" style={{ borderColor: 'var(--orange)', color: 'var(--orange)' }} onClick={() => handleAction('demote', r.id)}>Demote to Staff</button>

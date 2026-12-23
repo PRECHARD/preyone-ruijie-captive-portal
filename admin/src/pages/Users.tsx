@@ -36,7 +36,7 @@ export default function Users() {
               { key: 'voucher_code', label: 'Voucher', width: '120px', render: (r: any) => <span className="code-cell">{r.voucher_code}</span> },
               { key: 'mac_address', label: 'MAC', width: '150px', render: (r: any) => <code style={{ fontSize: 11 }}>{r.mac_address || '—'}</code> },
               { key: 'ip_address', label: 'IP', width: '130px' },
-              { key: 'created_at', label: 'Registered', width: '160px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString() : '—' },
+              { key: 'created_at', label: 'Registered', width: '160px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—' },
             ]}
             data={users}
           />

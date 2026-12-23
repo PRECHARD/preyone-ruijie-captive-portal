@@ -168,7 +168,7 @@ function fmtDay(v: string | null | undefined): string {
 function fmtDateTime(v: string | null | undefined): string {
   if (!v) return '—';
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? v : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? v : d.toLocaleString(undefined, { hourCycle: 'h23' });
 }
 
 function fmtGb(n: number | null | undefined): string {

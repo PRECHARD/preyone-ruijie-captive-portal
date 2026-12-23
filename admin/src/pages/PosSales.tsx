@@ -103,7 +103,7 @@ export default function PosSales() {
             { key: 'doc_type', label: 'TYPE', render: r => <Badge variant="info">{r.doc_type}</Badge> },
             { key: 'customer_name', label: 'CUSTOMER' },
             { key: 'cashier_name', label: 'CASHIER' },
-            { key: 'created_at', label: 'DATE', render: r => new Date(r.created_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) },
+            { key: 'created_at', label: 'DATE', render: r => new Date(r.created_at).toLocaleString('en-GB', { hourCycle: 'h23', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) },
             { key: 'total', label: 'TOTAL', render: r => <strong>{money(r.total)}</strong> },
             { key: 'amount_paid', label: 'PAID', render: r => money(r.amount_paid) },
             { key: 'status', label: 'STATUS', render: r => <Badge variant={statusVariant[r.status] || 'default'}>{r.status}</Badge> },

@@ -120,7 +120,7 @@ export default function StaffRoster() {
                 <span className={'status-chip status-chip--' + r.status.toLowerCase()}>{r.status}</span>
               )},
               { key: 'updatedAt', label: 'Last Updated', render: r => (
-                <span className="tx-muted">{r.updatedAt ? new Date(r.updatedAt).toLocaleString() : '—'}</span>
+                <span className="tx-muted">{r.updatedAt ? new Date(r.updatedAt).toLocaleString(undefined, { hourCycle: 'h23' }) : '—'}</span>
               )},
               { key: 'actions', label: 'Status Toggle', render: r => (
                 <select

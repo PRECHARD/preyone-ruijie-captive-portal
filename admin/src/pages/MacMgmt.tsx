@@ -90,7 +90,7 @@ export default function MacMgmt({ onNavigate, canGateway }: Props = {}) {
                    { key: 'blocked_by_name', label: 'Blocked By', render: (r: any) => r.blocked_by_name || '—' } as any]
                 : [{ key: 'label', label: 'Label', render: (r: any) => r.label || '—' } as any]
               ),
-              { key: 'created_at', label: 'Added', width: '160px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString() : '—' },
+              { key: 'created_at', label: 'Added', width: '160px', render: (r: any) => r.created_at ? new Date(r.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—' },
               { key: 'actions', label: '', width: '50px', render: (r: any) =>
                 <button className="btn-sm" style={{ borderColor: 'var(--red)', color: 'var(--red)' }} onClick={() => removeEntry(r.id, tab)}>✕</button>
               },

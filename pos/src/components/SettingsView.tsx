@@ -25,6 +25,7 @@ const fmtDateTime = (t: string | null): string =>
   !t || Number.isNaN(Date.parse(t))
     ? '—'
     : new Date(t).toLocaleString('en-GB', {
+        hourCycle: 'h23',
         day: '2-digit',
         month: 'short',
         hour: '2-digit',

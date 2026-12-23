@@ -110,7 +110,7 @@ describe('formatVoucherExpiry', () => {
   it('renders a localised date AND time for a real expires_at', () => {
     const date = new Date('2026-10-20T10:00:00.000Z');
     expect(formatVoucherExpiry({ expires_at: date.toISOString() })).toBe(
-      `${date.toLocaleDateString()}, ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      `${date.toLocaleDateString()}, ${date.toLocaleTimeString([], { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })}`
     );
   });
 

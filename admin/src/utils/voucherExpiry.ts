@@ -127,7 +127,7 @@ export function resolveVoucherExpiry(input?: VoucherExpiryInput | null): Resolve
 export function formatVoucherExpiry(input?: VoucherExpiryInput | null): string {
   const { date } = resolveVoucherExpiry(input);
   const day = date.toLocaleDateString();
-  const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = date.toLocaleTimeString([], { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
   return `${day}, ${time}`;
 }
 

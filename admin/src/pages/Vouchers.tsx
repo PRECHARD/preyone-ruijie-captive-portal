@@ -152,7 +152,7 @@ function fmtDur(m: number): string {
  */
 function fmtDate(d?: string | number | null): string {
   const parsed = parseVoucherDate(d);
-  return parsed ? parsed.toLocaleString() : '—';
+  return parsed ? parsed.toLocaleString(undefined, { hourCycle: 'h23' }) : '—';
 }
 
 const PAYMENT_METHODS = ['Cash', 'EcoCash', 'OneMoney', 'Omari', 'InnBucks'];
@@ -1568,7 +1568,7 @@ const codes = a.voucher_data?.codes;
           <span className="clock-status-icon">{isClockedIn ? '✓' : '✕'}</span>
           <span>
             {isClockedIn
-              ? 'Clocked In' + (clockStatus?.log ? ' since ' + new Date(clockStatus.log.clock_in).toLocaleTimeString() : '')
+              ? 'Clocked In' + (clockStatus?.log ? ' since ' + new Date(clockStatus.log.clock_in).toLocaleTimeString(undefined, { hourCycle: 'h23' }) : '')
               : 'You are clocked out. You must clock in before selling vouchers.'}
           </span>
           <button className="clock-toggle-btn" onClick={isClockedIn ? handleClockOut : handleClockIn}>
@@ -1866,7 +1866,7 @@ const codes = a.voucher_data?.codes;
                       <td>{a.package_tier}</td>
                       <td><span className="money money--sm">{a.price_amount ? '$' + Number(a.price_amount).toFixed(2) : '—'}</span></td>
                       <td>{a.voucher_count ?? 1}</td>
-                      <td style={{ fontSize: 11, color: 'var(--text-dim)' }}>{a.created_at ? new Date(a.created_at).toLocaleString() : ''}</td>
+                      <td style={{ fontSize: 11, color: 'var(--text-dim)' }}>{a.created_at ? new Date(a.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : ''}</td>
                       <td>
                         <div style={{ display: 'flex', gap: 6 }}>
                           <button className="btn-sm btn-approve" onClick={() => handleApprove(a.id)}>
@@ -2061,7 +2061,7 @@ const codes = a.voucher_data?.codes;
           >
             <span className="live-dot" />
             <span className="live-pill__label">Live</span>
-            <span className="live-pill__time">{lastSyncedAt ? `synced ${lastSyncedAt.toLocaleTimeString()}` : 'syncing…'}</span>
+            <span className="live-pill__time">{lastSyncedAt ? `synced ${lastSyncedAt.toLocaleTimeString(undefined, { hourCycle: 'h23' })}` : 'syncing…'}</span>
           </span>
         </div>
       </div>
