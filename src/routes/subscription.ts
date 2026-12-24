@@ -12,6 +12,7 @@ import type { PesepayCurrency, PesepayRail } from '../services/pesepayService';
 import { PLAN_TIERS, TIER_CATALOG, canonicalPlanId, planNameFor, type PlanTier } from '../plans/entitlements';
 import { sendPaymentFailedEmail } from '../services/notificationService';
 import { signPesepayStatusToken } from './payments';
+import { buildPaymentRailMeta, paymentRailResponse } from '../utils/paymentRailMeta';
 
 export const subscriptionRouter = Router();
 
@@ -200,15 +201,18 @@ subscriptionRouter.post('/checkout', requireAdminAuth, async (req: Request, res:
       return;
     }
 
+    const railMeta = await buildPaymentRailMeta(paymentMethod, pesepayResponse);
     await pool.query(
       `UPDATE pesepay_intents
-          SET provider_reference = $2, redirect_url = $3, poll_url = $4
+          SET provider_reference = $2, redirect_url = $3, poll_url = $4,
+              metadata = COALESCE(metadata, '{}'::jsonb) || $5::jsonb
         WHERE reference = $1`,
       [
         reference,
         pesepayResponse.referenceNumber || null,
         pesepayResponse.redirectUrl || null,
         pesepayResponse.pollUrl || null,
+        JSON.stringify({ paymentRail: railMeta }),
       ]
     );
 
@@ -228,7 +232,8 @@ subscriptionRouter.post('/checkout', requireAdminAuth, async (req: Request, res:
         : null,
       redirectUrl: pesepayResponse.redirectUrl,
       pollUrl: pesepayResponse.pollUrl,
-      instructions: pesepayResponse.instructions,
+      instructions: pesepayResponse.instructions ?? railMeta.instructions ?? undefined,
+      ...paymentRailResponse(railMeta),
       tenantId,
     });
   } catch (error) {

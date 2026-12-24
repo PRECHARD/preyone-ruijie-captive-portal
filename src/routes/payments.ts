@@ -3,7 +3,6 @@ import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import rateLimit from 'express-rate-limit';
 import { v4 as uuidv4 } from 'uuid';
 import jwt from 'jsonwebtoken';
-import QRCode from 'qrcode';
 import { pool } from '../db/pool';
 import type { PoolClient } from 'pg';
 import { requireAdminAuth } from '../middleware/adminAuth';
@@ -22,6 +21,13 @@ import {
   PESEPAY_FAILED_STATUSES,
 } from '../services/pesepayService';
 import type { PesepayCurrency, PesepayRail } from '../services/pesepayService';
+import {
+  buildPaymentRailMeta,
+  paymentRailResponse,
+  readPaymentRailMeta,
+  renderPaymentQrImage,
+  withOmariPinFlag,
+} from '../utils/paymentRailMeta';
 import { RuijieApiError } from '../services/ruijieCloud';
 import { isRuijieCloudConfigured, findRuijieProfile, mintRuijieVoucherForTier } from '../services/ruijieMint';
 import { claimPooledVoucher } from '../services/voucherPool';
@@ -918,19 +924,7 @@ paymentsRouter.post('/initiate', async (req: Request, res: Response) => {
     // QR failure must never block the short code or the payment.
     let qrImage: string | null = null;
     if (rail === 'innbucks' && gw.qrCode) {
-      const rawQr = String(gw.qrCode).trim();
-      if (/^data:image\//i.test(rawQr) || /^https?:\/\//i.test(rawQr)) {
-        qrImage = rawQr;
-      } else if (/^(iVBORw0KGgo|\/9j\/|R0lGOD)/.test(rawQr)) {
-        const mime = rawQr.startsWith('iVBOR') ? 'image/png' : rawQr.startsWith('/9j/') ? 'image/jpeg' : 'image/gif';
-        qrImage = `data:${mime};base64,${rawQr}`;
-      } else {
-        try {
-          qrImage = await QRCode.toDataURL(rawQr, { errorCorrectionLevel: 'M', margin: 1, width: 240 });
-        } catch (err) {
-          console.warn('InnBucks QR render failed:', err instanceof Error ? err.message : err);
-        }
-      }
+      qrImage = await renderPaymentQrImage(gw.qrCode);
     }
 
     res.status(200).json({
@@ -1863,7 +1857,7 @@ paymentsRouter.post('/pesepay/initiate', requireAdminAuth, async (req: Request, 
       // prompt is still live would push a second handset prompt for money the
       // payer is already approving. Hand back the live intent instead.
       const live = await pool.query(
-        `SELECT id, reference, status, created_at
+        `SELECT id, reference, status, created_at, metadata
            FROM pesepay_intents
           WHERE tenant_id = $1 AND target_id = $2 AND payment_method = $3
             AND ABS(amount - $4) < 0.01 AND status = 'pending'
@@ -1873,12 +1867,15 @@ paymentsRouter.post('/pesepay/initiate', requireAdminAuth, async (req: Request, 
       );
       if (live.rows.length > 0) {
         const row = live.rows[0];
+        const liveMeta = withOmariPinFlag(readPaymentRailMeta(row.metadata), paymentMethod);
         res.status(409).json({
           error: 'A payment request for this amount is already waiting for approval.',
           code: 'PAYMENT_PENDING',
           intentId: row.id,
           referenceNumber: row.reference,
           statusToken: signPesepayStatusToken(row.id, row.reference),
+          ...paymentRailResponse(liveMeta),
+          instructions: liveMeta.instructions,
         });
         return;
       }
@@ -1934,11 +1931,19 @@ paymentsRouter.post('/pesepay/initiate', requireAdminAuth, async (req: Request, 
       return;
     }
 
+    const railMeta = await buildPaymentRailMeta(paymentMethod, pesepayResponse);
     await pool.query(
       `UPDATE pesepay_intents
-          SET provider_reference = $2, redirect_url = $3, poll_url = $4
+          SET provider_reference = $2, redirect_url = $3, poll_url = $4,
+              metadata = COALESCE(metadata, '{}'::jsonb) || $5::jsonb
         WHERE reference = $1`,
-      [reference, pesepayResponse.referenceNumber || null, pesepayResponse.redirectUrl || null, pesepayResponse.pollUrl || null]
+      [
+        reference,
+        pesepayResponse.referenceNumber || null,
+        pesepayResponse.redirectUrl || null,
+        pesepayResponse.pollUrl || null,
+        JSON.stringify({ paymentRail: railMeta }),
+      ]
     );
 
     res.json({
@@ -1949,7 +1954,8 @@ paymentsRouter.post('/pesepay/initiate', requireAdminAuth, async (req: Request, 
       statusToken: signPesepayStatusToken(intentId, reference),
       redirectUrl: pesepayResponse.redirectUrl,
       pollUrl: pesepayResponse.pollUrl,
-      instructions: pesepayResponse.instructions,
+      instructions: pesepayResponse.instructions ?? railMeta.instructions ?? undefined,
+      ...paymentRailResponse(railMeta),
       amount,
       currencyCode,
       paymentMethod,
@@ -1960,6 +1966,152 @@ paymentsRouter.post('/pesepay/initiate', requireAdminAuth, async (req: Request, 
   } catch (error) {
     console.error('Pesepay initiation error:', error);
     res.status(500).json({ error: 'Payment initiation failed' });
+  }
+});
+
+/**
+ * POST /api/payments/pesepay/authorize
+ *
+ * Second leg of the O'mari seamless flow for pesepay_intents (POS till sales,
+ * document payments, subscription upgrades). The client posts the 6-digit SMS
+ * code with the intent's signed status token; the code is spent via the plain
+ * JSON Omari charge API. A rejected code is terminal, so the intent fails and
+ * the UI starts a fresh payment (which triggers a new SMS). A transport error
+ * leaves the intent pending and the same code can be retried.
+ */
+paymentsRouter.post('/pesepay/authorize', paymentAuthorizeLimiter, async (req: Request, res: Response) => {
+  const intentId = String(req.body?.intentId || req.body?.paymentId || req.body?.transaction_id || '').trim();
+  const otp = String(req.body?.otp ?? req.body?.pin ?? '').trim();
+  const queryToken = typeof req.query.token === 'string' ? req.query.token : null;
+  const bodyToken = typeof req.body?.token === 'string' ? req.body.token : null;
+  const authHeader = req.headers.authorization;
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  // POS/office clients send their ambient session bearer alongside the intent
+  // token. Prefer the explicit intent token, which is the actual credential.
+  const token = bodyToken || queryToken || bearerToken;
+
+  if (!token) {
+    res.status(401).json({ error: 'Payment token is required' });
+    return;
+  }
+  if (!intentId) {
+    res.status(422).json({ error: 'Payment id is required' });
+    return;
+  }
+
+  let decoded: { intentId?: string; type?: string };
+  try {
+    decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] }) as typeof decoded;
+  } catch {
+    res.status(401).json({ error: 'Invalid or expired payment token' });
+    return;
+  }
+  if (decoded.type !== 'pesepay-status' || !decoded.intentId) {
+    res.status(401).json({ error: 'Invalid payment token' });
+    return;
+  }
+  if (decoded.intentId !== intentId) {
+    res.status(403).json({ error: 'Token does not match this payment' });
+    return;
+  }
+  if (!/^\d{6}$/.test(otp)) {
+    res.status(422).json({ error: 'Enter the 6-digit authorization code sent to your phone by SMS.' });
+    return;
+  }
+
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, reference, provider_reference, status, payment_method
+         FROM pesepay_intents
+        WHERE id = $1`,
+      [intentId]
+    );
+    if (rows.length === 0) {
+      res.status(404).json({ error: 'Payment not found' });
+      return;
+    }
+    const intent = rows[0];
+    if (intent.status === 'completed') {
+      res.json({
+        success: true,
+        status: 'completed',
+        referenceNumber: intent.provider_reference || intent.reference,
+      });
+      return;
+    }
+    if (intent.status !== 'pending') {
+      res.status(409).json({
+        success: false,
+        status: String(intent.status || 'failed'),
+        error: 'This payment can no longer be authorized. Please start a new payment.',
+      });
+      return;
+    }
+    const methodKey = String(intent.payment_method || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (!methodKey.includes('omari')) {
+      res.status(422).json({ error: "This payment method does not use an O'mari authorization code." });
+      return;
+    }
+    if (!intent.provider_reference) {
+      res.status(503).json({
+        success: false,
+        status: 'pending',
+        retryable: true,
+        error: 'The payment reference is not ready yet. Please try again.',
+      });
+      return;
+    }
+
+    const auth = await authorizeOmariPayment(String(intent.provider_reference), otp);
+    if (!auth.success) {
+      if (auth.detail) {
+        console.error(`Pesepay intent ${intentId} O'mari authorization detail: ${auth.detail}`);
+      }
+      if (auth.retryable) {
+        res.status(503).json({
+          success: false,
+          status: 'pending',
+          retryable: true,
+          error: auth.error || 'We could not reach the payment provider. Please try again.',
+        });
+        return;
+      }
+      const message =
+        auth.error || 'The authorization code was not accepted. Please start a new payment to receive a new code.';
+      await pool.query(
+        `UPDATE pesepay_intents
+            SET status = 'failed', failure_reason = $2, last_checked_at = NOW()
+          WHERE id = $1 AND status = 'pending'`,
+        [intentId, message]
+      );
+      res.status(422).json({ success: false, status: 'failed', error: message });
+      return;
+    }
+
+    // Remember that the code was accepted so a status poll or duplicate-tab
+    // hand-back does not ask for another OTP on the same intent.
+    await pool.query(
+      `UPDATE pesepay_intents
+          SET metadata = COALESCE(metadata, '{}'::jsonb) ||
+                jsonb_build_object('paymentRail',
+                  COALESCE(metadata->'paymentRail', '{}'::jsonb) ||
+                  jsonb_build_object('otpSubmitted', true)),
+              last_checked_at = NOW()
+        WHERE id = $1`,
+      [intentId]
+    );
+    const completed = PESEPAY_SUCCESS_STATUSES.includes(
+      String(auth.status || '').toUpperCase()
+    );
+    res.json({
+      success: true,
+      status: completed ? 'completed' : 'processing',
+      referenceNumber: auth.referenceNumber ?? intent.provider_reference,
+      message: auth.message || 'Authorization accepted. Waiting for the payment to complete.',
+    });
+  } catch (err) {
+    console.error("O'mari payment authorization failed", err);
+    res.status(500).json({ error: 'We could not authorize that payment. Please try again.' });
   }
 });
 
@@ -2041,7 +2193,7 @@ paymentsRouter.get('/pesepay/status/:intentId', pesepayStatusLimiter, async (req
       pool.query(
         `SELECT id, reference, provider_reference, amount, currency, status, created_at,
                 completed_at, failure_reason, last_checked_at, check_count, target_id,
-                target_type, purpose
+                target_type, purpose, payment_method, metadata
            FROM pesepay_intents
           WHERE id = $1`,
         [intentId]
@@ -2069,23 +2221,33 @@ paymentsRouter.get('/pesepay/status/:intentId', pesepayStatusLimiter, async (req
     }
 
     const publicStatus = PESEDPAY_PUBLIC_STATUS[String(intent.status)] ?? 'PENDING';
+    const railMeta = withOmariPinFlag(readPaymentRailMeta(intent.metadata), String(intent.payment_method || ''));
+    const awaitingOmariCode =
+      String(intent.payment_method || '').toLowerCase().includes('omari') && !railMeta.otpSubmitted;
+    const processing =
+      !awaitingOmariCode && (intent.check_count > 0 || railMeta.otpSubmitted === true);
     res.json({
       status: publicStatus,
-      // 'PROCESSING' means the payer approved on their handset but the
-      // provider has not settled yet -- distinct from an untouched PENDING.
-      state: publicStatus === 'PENDING' ? (intent.check_count > 0 ? 'PROCESSING' : 'PENDING') : publicStatus,
+      // 'PROCESSING' means the payer approved on their handset (or entered the
+      // O'mari code) but the provider has not settled yet.
+      state: publicStatus === 'PENDING' ? (processing ? 'PROCESSING' : 'PENDING') : publicStatus,
       label:
         publicStatus === 'SUCCESS'
           ? 'Payment confirmed'
           : publicStatus === 'FAILED'
             ? 'Payment not completed'
-            : intent.check_count > 0
-              ? 'Waiting for the payer to approve'
-              : 'Payment request sent',
+            : awaitingOmariCode
+              ? "Waiting for the O'mari SMS code"
+              : processing
+                ? 'Waiting for the payer to approve'
+                : 'Payment request sent',
       failureReason: intent.failure_reason || null,
       referenceNumber: intent.provider_reference || intent.reference,
       amount: Number(intent.amount),
       currency: intent.currency,
+      method: intent.payment_method,
+      ...paymentRailResponse(railMeta),
+      instructions: railMeta.instructions,
       createdAt: intent.created_at,
       completedAt: intent.completed_at,
       targetType: intent.target_type,

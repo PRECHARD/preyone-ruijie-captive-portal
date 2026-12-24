@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { api, ApiError, type CheckoutSession } from '../api';
 import { mergePlanTiers } from '../plans';
+import {
+  isInnBucksRail,
+  isOmariRail,
+  mergeRailMeta,
+  pickRailMeta,
+  type RailMetaFields,
+} from '../utils/railAuth';
+import PaymentRailAuth, { type RailAuthResult } from './PaymentRailAuth';
 
 interface SubscriptionPlans {
   tenantId: string;
@@ -15,21 +23,11 @@ interface SubscriptionPlans {
   currency: string;
 }
 
-interface CheckoutSession {
-  success: boolean;
-  tier: string;
-  name: string;
-  amount: number;
-  currencyCode: string;
-  paymentMethod: string;
-  reference: string;
-  invoiceNumber?: string;
-  clientEmail?: string;
-  intentId?: string | null;
-  statusToken?: string | null;
-  redirectUrl?: string;
-  instructions?: string;
-}
+type UpgradeSession = Omit<
+  CheckoutSession,
+  'authorizationCode' | 'qrImage' | 'requiresPin' | 'instructions' | 'otpSubmitted'
+> &
+  RailMetaFields;
 
 /**
  * The one checkout design used across Invoice and POS: real payment logos on
@@ -81,7 +79,7 @@ export default function UpgradeModal({
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [session, setSession] = useState<CheckoutSession | null>(null);
+  const [session, setSession] = useState<UpgradeSession | null>(null);
   const [phase, setPhase] = useState<Phase>('form');
   const [notified, setNotified] = useState(false);
   const pollRef = useRef<number | null>(null);
@@ -110,8 +108,11 @@ export default function UpgradeModal({
 
   // Poll the payment itself (not just the plan), so a rejection shows the
   // unsuccessful screen within seconds instead of silently waiting.
+  const activeIntentId = phase === 'awaiting' ? session?.intentId ?? null : null;
+  const activeStatusToken = phase === 'awaiting' ? session?.statusToken ?? null : null;
+  const activeTier = phase === 'awaiting' ? session?.tier ?? null : null;
   useEffect(() => {
-    if (!session || phase !== 'awaiting') return;
+    if (phase !== 'awaiting' || !activeIntentId || !activeStatusToken || !activeTier) return;
     const started = Date.now();
     const poll = async () => {
       if (Date.now() - started > 300_000) {
@@ -119,27 +120,39 @@ export default function UpgradeModal({
         return;
       }
       try {
-        if (session.intentId && session.statusToken) {
-          const status = await api.checkoutStatus(session.intentId, session.statusToken);
-          if (status.status === 'FAILED') {
-            setPhase('failed');
-            setError('Payment was unsuccessful. No money was taken — please try again.');
-            return;
+        const status = await api.checkoutStatus(activeIntentId, activeStatusToken);
+        setSession((prev) => {
+          if (!prev) return prev;
+          const merged = mergeRailMeta(prev, status);
+          if (
+            merged.authorizationCode === prev.authorizationCode &&
+            merged.qrImage === prev.qrImage &&
+            merged.requiresPin === prev.requiresPin &&
+            merged.instructions === prev.instructions &&
+            merged.otpSubmitted === prev.otpSubmitted
+          ) {
+            return prev;
           }
-          if (status.status === 'SUCCESS') {
-            setPhase('success');
-            if (!notified) {
-              setNotified(true);
-              onUpgraded(session.tier);
-            }
-            return;
+          return { ...prev, ...merged };
+        });
+        if (status.status === 'FAILED') {
+          setPhase('failed');
+          setError('Payment was unsuccessful. No money was taken — please try again.');
+          return;
+        }
+        if (status.status === 'SUCCESS') {
+          setPhase('success');
+          if (!notified) {
+            setNotified(true);
+            onUpgraded(activeTier);
           }
+          return;
         }
         const fresh = await api.subscriptionPlans();
-        if (fresh.current && fresh.current.plan_type === session.tier && !notified) {
+        if (fresh.current && fresh.current.plan_type === activeTier && !notified) {
           setNotified(true);
           setPhase('success');
-          onUpgraded(session.tier);
+          onUpgraded(activeTier);
         }
       } catch {
         /* transient poll failure — keep waiting */
@@ -150,7 +163,7 @@ export default function UpgradeModal({
       if (pollRef.current) window.clearInterval(pollRef.current);
       pollRef.current = null;
     };
-  }, [session, phase, notified, onUpgraded]);
+  }, [activeIntentId, activeStatusToken, activeTier, phase, notified, onUpgraded]);
 
   const selected = tiers.find((t) => t.id === tier);
   const selectedRail = RAILS.find((r) => r.key === rail);
@@ -185,15 +198,64 @@ export default function UpgradeModal({
         email: email.trim(),
         phone: phone.trim(),
       });
-      setSession(s);
+      const meta = pickRailMeta(s);
+      setSession({
+        ...s,
+        ...meta,
+        requiresPin: meta.requiresPin || isOmariRail(s.paymentMethod),
+        instructions: meta.instructions ?? s.instructions ?? null,
+      });
       setPhase('awaiting');
-      if (s.redirectUrl) window.open(s.redirectUrl, '_blank', 'noopener');
+      // O'mari is approved with the SMS code on this page; never open its
+      // provider poll URL in a browser tab.
+      if (s.redirectUrl && !isOmariRail(s.paymentMethod)) {
+        window.open(s.redirectUrl, '_blank', 'noopener');
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Checkout failed');
     } finally {
       setBusy(false);
     }
   };
+
+  const authorizeSessionOtp = async (otp: string): Promise<RailAuthResult> => {
+    if (!session?.intentId || !session.statusToken) {
+      return { ok: false, retryable: false, message: 'No payment request is active.' };
+    }
+    const activeIntentId = session.intentId;
+    const activeToken = session.statusToken;
+    try {
+      const res = await api.pesepayAuthorize({
+        intentId: activeIntentId,
+        otp,
+        token: activeToken,
+      });
+      setSession((prev) => (prev && prev.intentId === activeIntentId ? { ...prev, otpSubmitted: true } : prev));
+      return { ok: true, status: res.status, message: res.message };
+    } catch (e) {
+      const message =
+        e instanceof Error && e.message
+          ? e.message
+          : 'We could not authorize that payment. Please try again.';
+      const apiErr = e instanceof ApiError ? e : null;
+      if (!apiErr) return { ok: false, retryable: true, message };
+      const retryable =
+        apiErr.status === 503 || apiErr.payload?.retryable === true || apiErr.status >= 500;
+      return { ok: false, retryable, message };
+    }
+  };
+
+  const handleSessionOtpTerminal = (message: string) => {
+    setError(message);
+    setPhase('failed');
+  };
+
+  const sessionOmari = session ? isOmariRail(session.paymentMethod, session.requiresPin) : false;
+  const sessionNeedsOtp = Boolean(session && sessionOmari && !session.otpSubmitted);
+  const sessionInnBucks = session ? isInnBucksRail(session.paymentMethod) : false;
+  const sessionRailLabel = session
+    ? RAILS.find((r) => r.key === session.paymentMethod)?.label || selectedRail?.label || 'phone'
+    : selectedRail?.label || 'phone';
 
   return (
     <div className="modal-backdrop up-backdrop" onClick={phase === 'form' ? onClose : undefined}>
@@ -309,8 +371,34 @@ export default function UpgradeModal({
         {phase === 'awaiting' && session && (
           <div className="up-stage">
             <div className="pay-radar" aria-hidden><i /><i /><i /></div>
-            <h4>Check your {selectedRail?.label} phone</h4>
-            <p>Approve the payment request to activate {session.name}. Keep this window open.</p>
+            <h4>
+              {sessionNeedsOtp
+                ? "Enter the O'mari SMS code"
+                : sessionInnBucks
+                  ? 'Approve in the InnBucks app'
+                  : `Check your ${sessionRailLabel} phone`}
+            </h4>
+            <p>
+              {sessionNeedsOtp
+                ? session.instructions ||
+                  "Enter the 6-digit code sent to the customer's phone by SMS to complete the payment."
+                : sessionOmari && session.otpSubmitted
+                  ? `Code accepted. Waiting for O'mari to confirm and activate ${session.name}. Keep this window open.`
+                  : sessionInnBucks
+                    ? `Use the InnBucks code or QR to approve ${session.name}. Keep this window open.`
+                    : `Approve the payment request to activate ${session.name}. Keep this window open.`}
+            </p>
+            <PaymentRailAuth
+              rail={session.paymentMethod}
+              resetKey={session.intentId || session.reference}
+              authorizationCode={session.authorizationCode}
+              qrImage={session.qrImage}
+              requiresPin={session.requiresPin}
+              instructions={session.instructions}
+              otpSubmitted={session.otpSubmitted}
+              onAuthorize={authorizeSessionOtp}
+              onTerminalFailure={handleSessionOtpTerminal}
+            />
             <div className="up-ref">
               <span>Reference</span>
               <strong>{session.reference}</strong>
@@ -321,8 +409,10 @@ export default function UpgradeModal({
                 <strong>{session.invoiceNumber}</strong>
               </div>
             )}
-            {session.instructions && <p className="up-instructions">{session.instructions}</p>}
-            {session.redirectUrl && (
+            {session.instructions && !sessionNeedsOtp && !sessionInnBucks && (
+              <p className="up-instructions">{session.instructions}</p>
+            )}
+            {session.redirectUrl && !sessionOmari && (
               <button
                 className="btn"
                 type="button"
@@ -357,6 +447,11 @@ export default function UpgradeModal({
               {phase === 'success' ? '✓' : '!'}
             </div>
             <h4>{phase === 'success' ? 'Payment received' : 'Payment was unsuccessful'}</h4>
+            {phase === 'failed' && error && (
+              <div className="banner error" role="alert">
+                {error}
+              </div>
+            )}
             <p>
               {phase === 'success'
                 ? `${session.name} is now active. The receipt and your Preyone invoice PDF were sent to ${session.clientEmail || email}.`
@@ -368,7 +463,15 @@ export default function UpgradeModal({
             </div>
             <div className="up-actions">
               {phase === 'failed' && (
-                <button className="btn primary" type="button" onClick={() => { setPhase('form'); setSession(null); }}>
+                <button
+                  className="btn primary"
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setPhase('form');
+                    setSession(null);
+                  }}
+                >
                   Try again
                 </button>
               )}

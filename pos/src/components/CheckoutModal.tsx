@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, type CheckoutResult, type PosPaymentStatus } from '../api';
 import { cashChange, cashQuickAmounts } from '../utils/cashAmounts';
 import { formatMoney } from '../utils/money';
+import { isOmariRail, mergeRailMeta, pickRailMeta, type RailMetaFields, type RailMetaSource } from '../utils/railAuth';
 import Modal from './Modal';
 import Icon from './Icon';
+import PaymentRailAuth, { type RailAuthResult } from './PaymentRailAuth';
 
 interface PaymentPart {
   amount: number;
@@ -49,6 +51,15 @@ const STATE_LABEL: Record<string, string> = {
   FAILED: 'Not completed',
 };
 
+type PendingRequest = RailMetaFields & {
+  intentId: string;
+  statusToken: string;
+  referenceNumber: string;
+  amount: number;
+  method: string;
+  phone: string;
+};
+
 export default function CheckoutModal({
   total,
   currency = 'USD',
@@ -79,14 +90,7 @@ export default function CheckoutModal({
 
   // Live mobile-money request state.
   const [starting, setStarting] = useState(false);
-  const [pending, setPending] = useState<{
-    intentId: string;
-    statusToken: string;
-    referenceNumber: string;
-    amount: number;
-    method: string;
-    phone: string;
-  } | null>(null);
+  const [pending, setPending] = useState<PendingRequest | null>(null);
   const [status, setStatus] = useState<PosPaymentStatus | null>(null);
   const [intentError, setIntentError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -135,6 +139,7 @@ export default function CheckoutModal({
   // ── Live request lifecycle ────────────────────────────────────────────
   const applyStatus = (s: PosPaymentStatus) => {
     setStatus(s);
+    setPending((p) => (p && p.intentId === s.intentId ? { ...p, ...mergeRailMeta(p, s) } : p));
     if (s.state === 'SUCCESS' && pending) {
       const confirmed: PaymentPart = {
         amount: pending.amount,
@@ -206,6 +211,7 @@ export default function CheckoutModal({
         shiftId: shiftId || undefined,
         customerName: customerName.trim() || undefined,
       });
+      const createdMeta = pickRailMeta(created);
       setPending({
         intentId: created.intentId,
         statusToken: created.statusToken,
@@ -213,6 +219,8 @@ export default function CheckoutModal({
         amount: created.amount,
         method: created.method,
         phone: customerAccount.trim(),
+        ...createdMeta,
+        requiresPin: createdMeta.requiresPin || rail.key === 'omari',
       });
     } catch (e) {
       // A duplicate-charge refusal carries the live intent: adopt it instead of
@@ -220,14 +228,18 @@ export default function CheckoutModal({
       const apiErr = e instanceof ApiError ? e : null;
       const liveIntentId = apiErr?.payload?.intentId;
       if (apiErr?.code === 'PAYMENT_PENDING' && typeof liveIntentId === 'string') {
+        const payload = apiErr.payload || {};
+        const liveMeta = pickRailMeta(payload as unknown as RailMetaSource);
         setPending({
           intentId: liveIntentId,
-          statusToken: typeof apiErr.payload?.statusToken === 'string' ? apiErr.payload.statusToken : '',
+          statusToken: typeof payload.statusToken === 'string' ? payload.statusToken : '',
           referenceNumber:
-            typeof apiErr.payload?.referenceNumber === 'string' ? apiErr.payload.referenceNumber : '',
+            typeof payload.referenceNumber === 'string' ? payload.referenceNumber : '',
           amount: Math.round(amount * 100) / 100,
           method: rail.key,
           phone: customerAccount.trim(),
+          ...liveMeta,
+          requiresPin: liveMeta.requiresPin || rail.key === 'omari',
         });
       } else {
         setIntentError(e instanceof Error ? e.message : 'Could not start the payment request');
@@ -235,6 +247,50 @@ export default function CheckoutModal({
     } finally {
       setStarting(false);
     }
+  };
+
+  const authorizePendingOtp = async (otp: string): Promise<RailAuthResult> => {
+    if (!pending) return { ok: false, retryable: false, message: 'No payment request is active.' };
+    const active = pending;
+    try {
+      const res = await api.pesepayAuthorize({
+        intentId: active.intentId,
+        otp,
+        token: active.statusToken,
+      });
+      setPending((p) =>
+        p && p.intentId === active.intentId
+          ? { ...p, otpSubmitted: true, referenceNumber: res.referenceNumber || p.referenceNumber }
+          : p
+      );
+      setStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              otpSubmitted: true,
+              state: prev.state === 'PENDING' ? 'PROCESSING' : prev.state,
+              label: "Waiting for O'mari to confirm",
+            }
+          : prev
+      );
+      return { ok: true, status: res.status, message: res.message };
+    } catch (e) {
+      const message =
+        e instanceof Error && e.message
+          ? e.message
+          : 'We could not authorize that payment. Please try again.';
+      const apiErr = e instanceof ApiError ? e : null;
+      if (!apiErr) return { ok: false, retryable: true, message };
+      const retryable =
+        apiErr.status === 503 || apiErr.payload?.retryable === true || apiErr.status >= 500;
+      return { ok: false, retryable, message };
+    }
+  };
+
+  const handleOtpTerminalFailure = (message: string) => {
+    setPending(null);
+    setStatus(null);
+    setIntentError(message);
   };
 
   const cancelRequest = async () => {
@@ -264,13 +320,37 @@ export default function CheckoutModal({
     }
   };
 
-  const stateClass = status?.state === 'SUCCESS'
-    ? 'ok'
-    : status?.state === 'FAILED'
-      ? 'bad'
-      : status?.state === 'PROCESSING'
-        ? 'live'
-        : 'warn';
+  const stateClass = pending && isOmariRail(pending.method, pending.requiresPin) && !pending.otpSubmitted
+    ? 'live'
+    : status?.state === 'SUCCESS'
+      ? 'ok'
+      : status?.state === 'FAILED'
+        ? 'bad'
+        : status?.state === 'PROCESSING'
+          ? 'live'
+          : 'warn';
+
+  const pendingIsOmari = pending ? isOmariRail(pending.method, pending.requiresPin) : false;
+  const needsOtp = Boolean(pending && pendingIsOmari && !pending.otpSubmitted);
+  const pendingRailLabel = pending ? METHOD_LABELS[pending.method] || pending.method : '';
+  const pendingChipLabel = !pending
+    ? ''
+    : needsOtp
+      ? 'Code needed'
+      : status
+        ? STATE_LABEL[status.state]
+        : 'Sending…';
+  const pendingHint = !pending
+    ? ''
+    : needsOtp
+      ? pending.instructions || "Enter the 6-digit code sent to the customer's phone by SMS."
+      : pendingIsOmari && (pending.otpSubmitted || status?.otpSubmitted)
+        ? "Code accepted. Waiting for O'mari to confirm the payment."
+        : status?.state === 'PROCESSING'
+          ? `Waiting for the customer to approve on ${pendingRailLabel}.`
+          : status?.state === 'FAILED'
+            ? status.failureReason || 'The payment was not completed.'
+            : `Prompt sent. Ask the customer to approve on ${pendingRailLabel}.`;
 
   return (
     <Modal onClose={onCancel} cardClassName="up-card checkout-glass" ariaLabel="Take payment">
@@ -432,21 +512,24 @@ export default function CheckoutModal({
         {pending && (
           <div className={`pay-track ${stateClass}`} aria-live="polite">
             <div className="pay-track-head">
-              <span className={`pay-chip ${stateClass}`}>
-                {status ? STATE_LABEL[status.state] : 'Sending…'}
-              </span>
+              <span className={`pay-chip ${stateClass}`}>{pendingChipLabel}</span>
               <span className="pay-track-amount">{money(pending.amount)}</span>
             </div>
             <div className="pay-track-ref">
               Reference <span className="mono">{status?.referenceNumber || pending.referenceNumber}</span>
             </div>
-            <div className="pay-track-hint">
-              {status?.state === 'PROCESSING'
-                ? `Waiting for the customer to approve on ${METHOD_LABELS[pending.method]}.`
-                : status?.state === 'FAILED'
-                  ? status.failureReason || 'The payment was not completed.'
-                  : `Prompt sent. Ask the customer to approve on ${METHOD_LABELS[pending.method]}.`}
-            </div>
+            <PaymentRailAuth
+              rail={pending.method}
+              resetKey={pending.intentId}
+              authorizationCode={pending.authorizationCode}
+              qrImage={pending.qrImage}
+              requiresPin={pending.requiresPin}
+              instructions={pending.instructions}
+              otpSubmitted={pending.otpSubmitted}
+              onAuthorize={authorizePendingOtp}
+              onTerminalFailure={handleOtpTerminalFailure}
+            />
+            <div className="pay-track-hint">{pendingHint}</div>
             <div className="pay-track-meta">
               {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')} elapsed
             </div>

@@ -1148,6 +1148,127 @@ describe('Payments routes', () => {
       );
       expect(failedUpdate).toBe(true);
     });
+
+    it('persists and returns InnBucks authorization code and QR image metadata', async () => {
+      (initiatePesepayPayment as any).mockResolvedValue({
+        success: true,
+        referenceNumber: 'PSE-INN-1',
+        redirectUrl: 'https://payments.pesepay.com/checkout?ref=inn',
+        pollUrl: 'https://payments.pesepay.com/poll?ref=inn',
+        authorizationCode: '328742309',
+        qrCode: 'innbucks://pay/328742309',
+        instructions: 'Open the InnBucks app and enter the code or scan the QR.',
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/pesepay/initiate')
+        .set('Authorization', 'Bearer test-token')
+        .send(validBody);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        authorizationCode: '328742309',
+        requiresPin: false,
+        otpSubmitted: false,
+        instructions: 'Open the InnBucks app and enter the code or scan the QR.',
+      });
+      expect(res.body.qrImage).toMatch(/^data:image\/png;base64,/);
+
+      const update = (pool.query as any).mock.calls.find(
+        (c: any[]) => typeof c[0] === 'string' && /metadata = COALESCE\(metadata/.test(c[0])
+      );
+      expect(update).toBeTruthy();
+      const saved = JSON.parse(update![1][4]);
+      expect(saved.paymentRail).toMatchObject({
+        authorizationCode: '328742309',
+        requiresPin: false,
+        instructions: 'Open the InnBucks app and enter the code or scan the QR.',
+      });
+      expect(saved.paymentRail.qrImage).toMatch(/^data:image\/png;base64,/);
+    });
+
+    it('flags O\'mari initiation as requiring the SMS code with no QR', async () => {
+      (initiatePesepayPayment as any).mockResolvedValue({
+        success: true,
+        referenceNumber: 'PSE-OM-1',
+        requiresPin: true,
+        instructions: 'Enter the 6-digit O\'mari code sent by SMS.',
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/pesepay/initiate')
+        .set('Authorization', 'Bearer test-token')
+        .send({ ...validBody, paymentMethod: 'omari' });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        paymentMethod: 'omari',
+        authorizationCode: null,
+        qrImage: null,
+        requiresPin: true,
+        otpSubmitted: false,
+        instructions: 'Enter the 6-digit O\'mari code sent by SMS.',
+      });
+
+      const update = (pool.query as any).mock.calls.find(
+        (c: any[]) => typeof c[0] === 'string' && /metadata = COALESCE\(metadata/.test(c[0])
+      );
+      expect(JSON.parse(update![1][4]).paymentRail).toMatchObject({
+        authorizationCode: null,
+        qrImage: null,
+        requiresPin: true,
+      });
+    });
+
+    it('hands back the live intent rail metadata on a duplicate invoice request', async () => {
+      (pool.query as any).mockImplementation(async (sql: string) => {
+        if (/FROM companies/.test(sql)) return { rows: [{ id: TENANT }], rowCount: 1 };
+        if (/FROM pos_documents/.test(sql)) {
+          return { rows: [{ id: DOC, total: 100, amount_paid: 0, shift_id: SHIFT }], rowCount: 1 };
+        }
+        if (/FROM pesepay_intents/.test(sql)) {
+          return {
+            rows: [
+              {
+                id: '99999999-9999-4999-8999-999999999999',
+                reference: 'PREYONE-LIVE-1',
+                status: 'pending',
+                created_at: new Date().toISOString(),
+                metadata: {
+                  paymentRail: {
+                    authorizationCode: '998877',
+                    qrImage: 'data:image/png;base64,AAA',
+                    requiresPin: false,
+                    instructions: 'Approve in InnBucks',
+                  },
+                },
+              },
+            ],
+            rowCount: 1,
+          };
+        }
+        return { rows: [], rowCount: 1 };
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/pesepay/initiate')
+        .set('Authorization', 'Bearer test-token')
+        .send(validBody);
+
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({
+        code: 'PAYMENT_PENDING',
+        intentId: '99999999-9999-4999-8999-999999999999',
+        referenceNumber: 'PREYONE-LIVE-1',
+        authorizationCode: '998877',
+        qrImage: 'data:image/png;base64,AAA',
+        requiresPin: false,
+        otpSubmitted: false,
+        instructions: 'Approve in InnBucks',
+      });
+      expect(typeof res.body.statusToken).toBe('string');
+      expect(initiatePesepayPayment as any).not.toHaveBeenCalled();
+    });
   });
 
   describe('POST /api/payments/pesepay/callback', () => {
@@ -1501,6 +1622,257 @@ describe('Payments routes', () => {
       expect(res.body).not.toHaveProperty('purpose');
       expect(res.body).not.toHaveProperty('reason_for_payment');
       expect(res.body).not.toHaveProperty('target_id');
+    });
+
+    it('returns persisted rail metadata and recognizes an accepted O\'mari code', async () => {
+      (pool.query as any).mockImplementation(async (sql: string) =>
+        /FROM pesepay_intents/.test(sql)
+          ? {
+              rows: [
+                {
+                  ...intentRow,
+                  payment_method: 'omari',
+                  last_checked_at: new Date().toISOString(),
+                  check_count: 0,
+                  metadata: {
+                    paymentRail: {
+                      authorizationCode: null,
+                      qrImage: null,
+                      requiresPin: true,
+                      otpSubmitted: true,
+                      instructions: 'Enter the 6-digit code sent by SMS.',
+                    },
+                  },
+                },
+              ],
+              rowCount: 1,
+            }
+          : { rows: [], rowCount: 1 }
+      );
+
+      const res = await request(createApp())
+        .get(`/api/payments/pesepay/status/${INTENT}`)
+        .query({ token: statusToken(INTENT) });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        status: 'PENDING',
+        state: 'PROCESSING',
+        label: 'Waiting for the payer to approve',
+        method: 'omari',
+        requiresPin: true,
+        otpSubmitted: true,
+        authorizationCode: null,
+        qrImage: null,
+        instructions: 'Enter the 6-digit code sent by SMS.',
+      });
+    });
+  });
+
+  describe('POST /api/payments/pesepay/authorize', () => {
+    const INTENT = '33333333-3333-4333-8333-333333333333';
+    const OTHER = '44444444-4444-4444-8444-444444444444';
+
+    const baseIntent = {
+      id: INTENT,
+      reference: 'PREY-OMARI-1',
+      provider_reference: 'PSE-OMARI-1',
+      status: 'pending',
+      payment_method: 'omari',
+    };
+
+    function statusToken(intentId: string, type = 'pesepay-status') {
+      return jwt.sign({ intentId, type }, 'test-jwt-secret', { algorithm: 'HS256', expiresIn: '2h' });
+    }
+
+    function mockIntentDb(intent: Record<string, unknown> = baseIntent) {
+      (pool.query as any).mockImplementation(async (sql: string) => {
+        if (/SELECT id, reference, provider_reference, status, payment_method/.test(sql)) {
+          return { rows: [intent], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 1 };
+      });
+    }
+
+    beforeEach(() => {
+      (pool.query as any).mockReset();
+      (authorizeOmariPayment as any).mockReset();
+    });
+
+    it('requires an intent token before touching the database', async () => {
+      const res = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .send({ intentId: INTENT, otp: '123456' });
+
+      expect(res.status).toBe(401);
+      expect(pool.query as any).not.toHaveBeenCalled();
+    });
+
+    it('rejects wrong intent bindings, legacy tokens and malformed codes', async () => {
+      const wrongIntent = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .send({ intentId: INTENT, otp: '123456', token: statusToken(OTHER) });
+      expect(wrongIntent.status).toBe(403);
+
+      const legacy = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .send({
+          intentId: INTENT,
+          otp: '123456',
+          token: jwt.sign({ intentId: INTENT, type: 'status' }, 'test-jwt-secret', { algorithm: 'HS256' }),
+        });
+      expect(legacy.status).toBe(401);
+
+      const malformed = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .send({ intentId: INTENT, otp: '12ab', token: statusToken(INTENT) });
+      expect(malformed.status).toBe(422);
+
+      expect(pool.query as any).not.toHaveBeenCalled();
+    });
+
+    it('prefers the explicit intent token over the POS ambient session bearer', async () => {
+      mockIntentDb();
+      const ambient = jwt.sign({ id: 'admin-1', type: 'admin-session' }, 'test-jwt-secret', {
+        algorithm: 'HS256',
+        expiresIn: '2h',
+      });
+      (authorizeOmariPayment as any).mockResolvedValue({ success: true, status: 'PENDING' });
+
+      const res = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .set('Authorization', `Bearer ${ambient}`)
+        .send({ intentId: INTENT, otp: '123456', token: statusToken(INTENT) });
+
+      expect(res.status).toBe(200);
+      expect(authorizeOmariPayment as any).toHaveBeenCalledWith('PSE-OMARI-1', '123456');
+    });
+
+    it('spends the code and records otpSubmitted while polling continues', async () => {
+      mockIntentDb();
+      (authorizeOmariPayment as any).mockResolvedValue({
+        success: true,
+        status: 'PENDING',
+        message: 'Authorization accepted.',
+        referenceNumber: 'PSE-OMARI-1',
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .send({ intentId: INTENT, otp: '123456', token: statusToken(INTENT) });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        success: true,
+        status: 'processing',
+        referenceNumber: 'PSE-OMARI-1',
+        message: 'Authorization accepted.',
+      });
+      const update = (pool.query as any).mock.calls.find(
+        ([sql]: [string]) => typeof sql === 'string' && sql.includes("'otpSubmitted', true")
+      );
+      expect(update).toBeTruthy();
+      expect(update![1][0]).toBe(INTENT);
+      expect(update![0]).toContain("COALESCE(metadata->'paymentRail'");
+    });
+
+    it('reports completed when the charge API settles immediately', async () => {
+      mockIntentDb();
+      (authorizeOmariPayment as any).mockResolvedValue({
+        success: true,
+        status: 'SUCCESS',
+        referenceNumber: 'PSE-OMARI-1',
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .send({ intentId: INTENT, otp: '123456', token: statusToken(INTENT) });
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('completed');
+    });
+
+    it('fails the intent terminally when the code is rejected', async () => {
+      mockIntentDb();
+      (authorizeOmariPayment as any).mockResolvedValue({
+        success: false,
+        status: 'AUTHORIZATION_FAILED',
+        error: 'Incorrect code',
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .send({ intentId: INTENT, otp: '000000', token: statusToken(INTENT) });
+
+      expect(res.status).toBe(422);
+      expect(res.body).toMatchObject({ success: false, status: 'failed', error: 'Incorrect code' });
+      const failed = (pool.query as any).mock.calls.find(
+        ([sql]: [string]) =>
+          typeof sql === 'string' && sql.includes("SET status = 'failed'") && sql.includes('failure_reason')
+      );
+      expect(failed).toBeTruthy();
+      expect(failed![1]).toEqual([INTENT, 'Incorrect code']);
+    });
+
+    it('leaves the intent pending and retryable on a transport failure', async () => {
+      mockIntentDb();
+      (authorizeOmariPayment as any).mockResolvedValue({
+        success: false,
+        retryable: true,
+        error: 'We could not reach the payment provider. Please try again.',
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .send({ intentId: INTENT, otp: '123456', token: statusToken(INTENT) });
+
+      expect(res.status).toBe(503);
+      expect(res.body).toMatchObject({
+        success: false,
+        status: 'pending',
+        retryable: true,
+      });
+      const writes = (pool.query as any).mock.calls.filter(([sql]: [string], i: number) => i > 0 && typeof sql === 'string');
+      expect(writes.some(([sql]: [string]) => sql.includes("status = 'failed'") || sql.includes('otpSubmitted'))).toBe(false);
+    });
+
+    it('returns a retryable 503 when the provider reference is not ready yet', async () => {
+      mockIntentDb({ ...baseIntent, provider_reference: null });
+
+      const res = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .send({ intentId: INTENT, otp: '123456', token: statusToken(INTENT) });
+
+      expect(res.status).toBe(503);
+      expect(res.body).toMatchObject({ success: false, status: 'pending', retryable: true });
+      expect(authorizeOmariPayment as any).not.toHaveBeenCalled();
+    });
+
+    it('short-circuits a completed intent without spending the code', async () => {
+      mockIntentDb({ ...baseIntent, status: 'completed' });
+
+      const res = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .send({ intentId: INTENT, otp: '123456', token: statusToken(INTENT) });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ success: true, status: 'completed' });
+      expect(authorizeOmariPayment as any).not.toHaveBeenCalled();
+    });
+
+    it('refuses a failed intent and a non-O\'mari rail', async () => {
+      mockIntentDb({ ...baseIntent, status: 'failed' });
+      const failed = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .send({ intentId: INTENT, otp: '123456', token: statusToken(INTENT) });
+      expect(failed.status).toBe(409);
+
+      mockIntentDb({ ...baseIntent, payment_method: 'innbucks' });
+      const wrongRail = await request(createApp())
+        .post('/api/payments/pesepay/authorize')
+        .send({ intentId: INTENT, otp: '123456', token: statusToken(INTENT) });
+      expect(wrongRail.status).toBe(422);
+      expect(authorizeOmariPayment as any).not.toHaveBeenCalled();
     });
   });
 });

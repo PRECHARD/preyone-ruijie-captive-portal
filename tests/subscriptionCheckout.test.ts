@@ -166,6 +166,96 @@ describe('Subscription checkout routes', () => {
     expect(res.body.clientEmail).toBe('billing@floniel.co.zw');
   });
 
+  it('persists and returns rail metadata for InnBucks and O\'mari checkout', async () => {
+    (pool.query as any).mockImplementation(async (sql: string) => {
+      if (/SELECT plan_type, max_devices/.test(sql)) {
+        return {
+          rows: [
+            {
+              plan_type: 'standard_10',
+              max_devices: 1,
+              subscription_status: 'active',
+              subscription_expires_at: null,
+            },
+          ],
+        };
+      }
+      if (/INSERT INTO pesepay_intents/.test(sql)) return { rows: [{ id: 'intent-sub-1' }], rowCount: 1 };
+      if (/FROM companies/.test(sql)) return { rows: [{ id: TENANT }], rowCount: 1 };
+      return { rows: [], rowCount: 1 };
+    });
+    (initiatePesepayPayment as any).mockResolvedValue({
+      success: true,
+      referenceNumber: 'PSE-INN-9',
+      redirectUrl: 'https://payments.pesepay.com/checkout?ref=inn',
+      pollUrl: 'https://payments.pesepay.com/poll?ref=inn',
+      authorizationCode: '774411',
+      qrCode: 'innbucks://pay/774411',
+      requiresPin: false,
+      instructions: 'Approve in the InnBucks app',
+    });
+
+    const innbucks = await request(createApp())
+      .post('/api/subscription/checkout')
+      .set('Authorization', 'Bearer test-token')
+      .send({
+        tier: 'growth_20',
+        paymentMethod: 'innbucks',
+        fullName: 'Floniel Babyware',
+        email: 'billing@floniel.co.zw',
+        phone: '+263771327202',
+      });
+
+    expect(innbucks.status).toBe(200);
+    expect(innbucks.body).toMatchObject({
+      paymentMethod: 'innbucks',
+      authorizationCode: '774411',
+      requiresPin: false,
+      otpSubmitted: false,
+      instructions: 'Approve in the InnBucks app',
+      intentId: 'intent-sub-1',
+    });
+    expect(innbucks.body.qrImage).toMatch(/^data:image\/png;base64,/);
+    expect(typeof innbucks.body.statusToken).toBe('string');
+
+    const update = (pool.query as any).mock.calls.find(
+      (c: any[]) => typeof c[0] === 'string' && /metadata = COALESCE\(metadata/.test(c[0])
+    );
+    expect(update).toBeTruthy();
+    expect(JSON.parse(update![1][4]).paymentRail).toMatchObject({
+      authorizationCode: '774411',
+      requiresPin: false,
+      instructions: 'Approve in the InnBucks app',
+    });
+
+    (initiatePesepayPayment as any).mockResolvedValue({
+      success: true,
+      referenceNumber: 'PSE-OM-9',
+      requiresPin: true,
+      instructions: 'Enter the SMS code',
+    });
+    const omari = await request(createApp())
+      .post('/api/subscription/checkout')
+      .set('Authorization', 'Bearer test-token')
+      .send({
+        tier: 'growth_20',
+        paymentMethod: 'omari',
+        fullName: 'Floniel Babyware',
+        email: 'billing@floniel.co.zw',
+        phone: '+263771327202',
+      });
+
+    expect(omari.status).toBe(200);
+    expect(omari.body).toMatchObject({
+      paymentMethod: 'omari',
+      authorizationCode: null,
+      qrImage: null,
+      requiresPin: true,
+      otpSubmitted: false,
+      instructions: 'Enter the SMS code',
+    });
+  });
+
   it('derives the tenant from the session company link when present', async () => {
     authState.portalCompanyId = LINKED;
     (pool.query as any).mockImplementation(async (sql: string) => {

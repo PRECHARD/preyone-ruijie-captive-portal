@@ -88,7 +88,15 @@ export interface PosPaymentIntent {
   amount: number;
   currency: string;
   method: string;
-  instructions?: string;
+  instructions?: string | null;
+  /** InnBucks short code returned by the gateway at initiation. */
+  authorizationCode?: string | null;
+  /** Data-URL QR rendered server-side from the gateway's InnBucks payload. */
+  qrImage?: string | null;
+  /** True for O'mari: the payer enters the 6-digit SMS code on the till. */
+  requiresPin?: boolean;
+  /** True once the O'mari SMS code has been accepted for this intent. */
+  otpSubmitted?: boolean;
   shiftId: string | null;
 }
 
@@ -102,6 +110,11 @@ export interface PosPaymentStatus {
   amount: number;
   currency: string;
   method: string;
+  authorizationCode?: string | null;
+  qrImage?: string | null;
+  requiresPin?: boolean;
+  otpSubmitted?: boolean;
+  instructions?: string | null;
   createdAt: string;
   completedAt: string | null;
   attachedDocumentId: string | null;
@@ -208,6 +221,10 @@ export interface CheckoutSession {
   redirectUrl?: string;
   pollUrl?: string;
   instructions?: string;
+  authorizationCode?: string | null;
+  qrImage?: string | null;
+  requiresPin?: boolean;
+  otpSubmitted?: boolean;
   tenantId: string;
 }
 
@@ -552,6 +569,10 @@ export const api = {
       currencyCode: string;
       paymentMethod: string;
       instructions?: string;
+      authorizationCode?: string | null;
+      qrImage?: string | null;
+      requiresPin?: boolean;
+      otpSubmitted?: boolean;
     }>('/payments/pesepay/initiate', {
       method: 'POST',
       body: JSON.stringify({ ...payload, targetType: 'invoice' }),
@@ -566,11 +587,33 @@ export const api = {
       amount?: number;
       currency?: string;
       completedAt?: string | null;
+      authorizationCode?: string | null;
+      qrImage?: string | null;
+      requiresPin?: boolean;
+      otpSubmitted?: boolean;
+      instructions?: string | null;
     }>(`/payments/pesepay/status/${encodeURIComponent(intentId)}?token=${encodeURIComponent(token)}`),
   documentPaymentCancel: (intentId: string, token: string) =>
     root<{ status: 'PENDING' | 'SUCCESS' | 'FAILED' }>('/payments/pesepay/cancel', {
       method: 'POST',
       body: JSON.stringify({ intentId, token }),
+    }),
+
+  /**
+   * Spend the O'mari 6-digit SMS code for any pesepay intent (till sale,
+   * document payment or subscription upgrade). The signed status token is in
+   * the body so the ambient POS session bearer never shadows it.
+   */
+  pesepayAuthorize: (payload: { intentId: string; otp: string; token: string }) =>
+    root<{
+      success: boolean;
+      status: 'processing' | 'completed' | string;
+      referenceNumber?: string;
+      message?: string;
+      retryable?: boolean;
+    }>('/payments/pesepay/authorize', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   // Tenant company profile (Manager/CEO only server-side).
@@ -635,9 +678,16 @@ export const api = {
     email?: string;
   }) => root<CheckoutSession>('/subscription/checkout', { method: 'POST', body: JSON.stringify(payload) }),
   checkoutStatus: (intentId: string, token: string) =>
-    root<{ status: 'PENDING' | 'SUCCESS' | 'FAILED' }>(
-      `/payments/pesepay/status/${intentId}?token=${encodeURIComponent(token)}`
-    ),
+    root<{
+      status: 'PENDING' | 'SUCCESS' | 'FAILED';
+      state?: 'PENDING' | 'PROCESSING' | 'SUCCESS' | 'FAILED';
+      label?: string;
+      authorizationCode?: string | null;
+      qrImage?: string | null;
+      requiresPin?: boolean;
+      otpSubmitted?: boolean;
+      instructions?: string | null;
+    }>(`/payments/pesepay/status/${intentId}?token=${encodeURIComponent(token)}`),
   checkoutCancel: (intentId: string, token: string) =>
     root<{ status: 'PENDING' | 'SUCCESS' | 'FAILED' }>('/payments/pesepay/cancel', {
       method: 'POST',

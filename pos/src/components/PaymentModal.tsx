@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type PosDocument } from '../api';
+import { api, ApiError, type PosDocument } from '../api';
 import { cashChange, cashQuickAmounts } from '../utils/cashAmounts';
 import { formatMoney } from '../utils/money';
+import {
+  isInnBucksRail,
+  isOmariRail,
+  mergeRailMeta,
+  pickRailMeta,
+  type RailMetaFields,
+  type RailMetaSource,
+} from '../utils/railAuth';
 import Icon from './Icon';
 import Modal from './Modal';
+import PaymentRailAuth, { type RailAuthResult } from './PaymentRailAuth';
 
 // Same verified Preyone Payment rails the till offers (see CheckoutModal).
 // PayGo is intentionally absent (ZiG-only, not offered in the POS).
@@ -21,6 +30,24 @@ const OTHERS = [
 ];
 
 type Phase = 'form' | 'waiting' | 'done';
+
+type DocumentPaymentIntent = RailMetaFields & {
+  id: string;
+  token: string;
+  reference: string;
+  method: string;
+  amount: number;
+};
+
+function initialWaitingText(method: string): string {
+  if (isOmariRail(method)) {
+    return "Enter the 6-digit code sent to the customer's phone by SMS to complete the payment.";
+  }
+  if (isInnBucksRail(method)) {
+    return 'Use the code or scan the QR in the InnBucks app to approve the payment.';
+  }
+  return 'Prompt sent. Ask the customer to approve on their phone.';
+}
 
 export default function PaymentModal({
   doc,
@@ -43,7 +70,7 @@ export default function PaymentModal({
   const [error, setError] = useState('');
 
   const [phase, setPhase] = useState<Phase>('form');
-  const [intent, setIntent] = useState<{ id: string; token: string; reference: string } | null>(null);
+  const [intent, setIntent] = useState<DocumentPaymentIntent | null>(null);
   const [statusText, setStatusText] = useState('Sending request…');
   const [statusState, setStatusState] = useState<'PENDING' | 'PROCESSING' | 'SUCCESS' | 'FAILED'>('PENDING');
   const [elapsed, setElapsed] = useState(0);
@@ -72,6 +99,7 @@ export default function PaymentModal({
       const state = s.state || s.status;
       setStatusState(state);
       setStatusText(s.failureReason || s.label || (state === 'SUCCESS' ? 'Payment confirmed' : 'Waiting for approval'));
+      setIntent((prev) => (prev && prev.id === intentId ? { ...prev, ...mergeRailMeta(prev, s) } : prev));
       if (s.status === 'SUCCESS') {
         setPhase('done');
         await finish();
@@ -107,11 +135,12 @@ export default function PaymentModal({
       setError(`Enter the customer's ${rail.label} number.`);
       return;
     }
+    const requestAmount = Math.round(applied * 100) / 100;
     setBusy(true);
     setError('');
     try {
       const created = await api.documentPaymentIntent({
-        amount: Math.round(applied * 100) / 100,
+        amount: requestAmount,
         paymentMethod: rail.key,
         targetId: doc.id,
         currencyCode: (doc.currency || 'USD').toUpperCase(),
@@ -123,15 +152,87 @@ export default function PaymentModal({
         setError('The payment provider did not return a trackable reference.');
         return;
       }
-      setIntent({ id: created.intentId, token: created.statusToken, reference: created.referenceNumber });
+      const createdMeta = pickRailMeta(created);
+      setIntent({
+        id: created.intentId,
+        token: created.statusToken,
+        reference: created.referenceNumber,
+        method: rail.key,
+        amount: created.amount || requestAmount,
+        ...createdMeta,
+        requiresPin: createdMeta.requiresPin || rail.key === 'omari',
+      });
       setStatusState('PENDING');
-      setStatusText('Prompt sent. Ask the customer to approve.');
+      setStatusText(initialWaitingText(rail.key));
       setPhase('waiting');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not start the payment request');
+      // A duplicate request for the same invoice/amount hands back the live
+      // intent and its rail metadata: adopt it instead of pushing a second
+      // prompt to the payer.
+      const apiErr = e instanceof ApiError ? e : null;
+      const liveIntentId = apiErr?.payload?.intentId;
+      if (apiErr?.code === 'PAYMENT_PENDING' && typeof liveIntentId === 'string') {
+        const payload = apiErr.payload || {};
+        const token = typeof payload.statusToken === 'string' ? payload.statusToken : '';
+        if (!token) {
+          setError('A payment request for this invoice is already waiting. Try again in a moment.');
+          return;
+        }
+        const liveMeta = pickRailMeta(payload as unknown as RailMetaSource);
+        setIntent({
+          id: liveIntentId,
+          token,
+          reference: typeof payload.referenceNumber === 'string' ? payload.referenceNumber : '',
+          method: rail.key,
+          amount: requestAmount,
+          ...liveMeta,
+          requiresPin: liveMeta.requiresPin || rail.key === 'omari',
+        });
+        setStatusState('PENDING');
+        setStatusText(initialWaitingText(rail.key));
+        setPhase('waiting');
+      } else {
+        setError(e instanceof Error ? e.message : 'Could not start the payment request');
+      }
     } finally {
       setBusy(false);
     }
+  };
+
+  const authorizeDocumentOtp = async (otp: string): Promise<RailAuthResult> => {
+    if (!intent) return { ok: false, retryable: false, message: 'No payment request is active.' };
+    const active = intent;
+    try {
+      const res = await api.pesepayAuthorize({
+        intentId: active.id,
+        otp,
+        token: active.token,
+      });
+      setIntent((prev) =>
+        prev && prev.id === active.id
+          ? { ...prev, otpSubmitted: true, reference: res.referenceNumber || prev.reference }
+          : prev
+      );
+      setStatusState('PROCESSING');
+      setStatusText("Code accepted. Waiting for O'mari to confirm the payment.");
+      return { ok: true, status: res.status, message: res.message };
+    } catch (e) {
+      const message =
+        e instanceof Error && e.message
+          ? e.message
+          : 'We could not authorize that payment. Please try again.';
+      const apiErr = e instanceof ApiError ? e : null;
+      if (!apiErr) return { ok: false, retryable: true, message };
+      const retryable =
+        apiErr.status === 503 || apiErr.payload?.retryable === true || apiErr.status >= 500;
+      return { ok: false, retryable, message };
+    }
+  };
+
+  const handleOtpTerminalFailure = (message: string) => {
+    setIntent(null);
+    setPhase('form');
+    setError(message);
   };
 
   const submitManual = async () => {
@@ -160,14 +261,30 @@ export default function PaymentModal({
     setPhase('form');
   };
 
-  const stateClass =
-    statusState === 'SUCCESS' ? 'ok' : statusState === 'FAILED' ? 'bad' : statusState === 'PROCESSING' ? 'live' : 'warn';
-  const statusLabel =
-    statusState === 'PROCESSING'
+  const intentIsOmari = intent ? isOmariRail(intent.method, intent.requiresPin) : false;
+  const intentNeedsOtp = Boolean(intent && intentIsOmari && !intent.otpSubmitted);
+  const stateClass = intentNeedsOtp
+    ? 'live'
+    : statusState === 'SUCCESS'
+      ? 'ok'
+      : statusState === 'FAILED'
+        ? 'bad'
+        : statusState === 'PROCESSING'
+          ? 'live'
+          : 'warn';
+  const statusLabel = intentNeedsOtp
+    ? 'Code needed'
+    : statusState === 'PROCESSING'
       ? 'Awaiting approval'
       : statusState === 'SUCCESS'
         ? 'Confirmed'
         : 'Request sent';
+  const waitingText = intentIsOmari
+    ? intentNeedsOtp
+      ? intent?.instructions ||
+        "The customer receives a 6-digit code by SMS. Enter it above to authorize the payment."
+      : "Code accepted. Waiting for O'mari to confirm the payment."
+    : statusText;
   const elapsedLabel = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
   const docKind = doc.doc_type === 'quotation' ? 'Quotation' : 'Invoice';
 
@@ -363,9 +480,9 @@ export default function PaymentModal({
         <>
           <div className="up-summary">
             <span>
-              {rail?.label || methodLabel} · {doc.doc_number}
+              {RAILS.find((r) => r.key === intent.method)?.label || methodLabel} · {doc.doc_number}
             </span>
-            <strong>{money(applied)}</strong>
+            <strong>{money(intent.amount)}</strong>
           </div>
           <div className="up-stage" aria-live="polite">
             <span className={`pay-chip ${stateClass}`}>{statusLabel}</span>
@@ -374,8 +491,19 @@ export default function PaymentModal({
               <i />
               <i />
             </div>
-            <h4>Waiting for confirmation</h4>
-            <p>{statusText}</p>
+            <h4>{intentNeedsOtp ? "Enter the O'mari SMS code" : 'Waiting for confirmation'}</h4>
+            <p>{waitingText}</p>
+            <PaymentRailAuth
+              rail={intent.method}
+              resetKey={intent.id}
+              authorizationCode={intent.authorizationCode}
+              qrImage={intent.qrImage}
+              requiresPin={intent.requiresPin}
+              instructions={intent.instructions}
+              otpSubmitted={intent.otpSubmitted}
+              onAuthorize={authorizeDocumentOtp}
+              onTerminalFailure={handleOtpTerminalFailure}
+            />
             <div className="up-ref">
               <span>Reference</span>
               <strong>{intent.reference}</strong>

@@ -31,6 +31,12 @@ import {
   normalizeGatewayCurrency,
 } from '../services/pesepayService';
 import { reconcilePesepayIntentById, signPesepayStatusToken } from './payments';
+import {
+  buildPaymentRailMeta,
+  paymentRailResponse,
+  readPaymentRailMeta,
+  withOmariPinFlag,
+} from '../utils/paymentRailMeta';
 
 /**
  * Preyone POS module — additive only.
@@ -684,7 +690,7 @@ router.post('/payments/intent', async (req, res) => {
 
   // Duplicate-charge guard.
   const live = await pool.query(
-    `SELECT id, reference FROM pesepay_intents
+    `SELECT id, reference, metadata FROM pesepay_intents
       WHERE tenant_id = $1 AND purpose = 'pos_sale' AND payment_method = $2
         AND ABS(amount - $3) < 0.01 AND status = 'pending'
         AND created_at > NOW() - interval '5 minutes'
@@ -693,12 +699,15 @@ router.post('/payments/intent', async (req, res) => {
   );
   if (live.rows.length > 0) {
     const row = live.rows[0];
+    const liveMeta = withOmariPinFlag(readPaymentRailMeta(row.metadata), method);
     res.status(409).json({
       error: 'A payment request for this amount is already waiting for approval.',
       code: 'PAYMENT_PENDING',
       intentId: row.id,
       referenceNumber: row.reference,
       statusToken: signPesepayStatusToken(row.id, row.reference),
+      ...paymentRailResponse(liveMeta),
+      instructions: liveMeta.instructions,
     });
     return;
   }
@@ -736,9 +745,19 @@ router.post('/payments/intent', async (req, res) => {
     return;
   }
 
+  const railMeta = await buildPaymentRailMeta(method, gateway);
   await pool.query(
-    `UPDATE pesepay_intents SET provider_reference = $2, redirect_url = $3, poll_url = $4 WHERE id = $1`,
-    [intentId, gateway.referenceNumber || null, gateway.redirectUrl || null, gateway.pollUrl || null]
+    `UPDATE pesepay_intents
+        SET provider_reference = $2, redirect_url = $3, poll_url = $4,
+            metadata = COALESCE(metadata, '{}'::jsonb) || $5::jsonb
+      WHERE id = $1`,
+    [
+      intentId,
+      gateway.referenceNumber || null,
+      gateway.redirectUrl || null,
+      gateway.pollUrl || null,
+      JSON.stringify({ paymentRail: railMeta }),
+    ]
   );
 
   res.status(201).json({
@@ -750,7 +769,8 @@ router.post('/payments/intent', async (req, res) => {
     amount,
     currency,
     method,
-    instructions: gateway.instructions,
+    instructions: gateway.instructions ?? railMeta.instructions ?? undefined,
+    ...paymentRailResponse(railMeta),
     shiftId,
   });
 });
@@ -765,7 +785,7 @@ router.get('/payments/:intentId/status', async (req, res) => {
     pool.query(
       `SELECT id, reference, provider_reference, amount, currency, payment_method, purpose,
               status, created_at, completed_at, failure_reason, last_checked_at, check_count,
-              target_id, shift_id
+              target_id, shift_id, metadata
          FROM pesepay_intents
         WHERE id = $1 AND tenant_id = $2`,
       [intentId, tenantId(req)]
@@ -787,6 +807,14 @@ router.get('/payments/:intentId/status', async (req, res) => {
     }
   }
 
+  const railMeta = withOmariPinFlag(
+    readPaymentRailMeta((intent as { metadata?: unknown }).metadata),
+    String(intent.payment_method || '')
+  );
+  const awaitingOmariCode =
+    String(intent.payment_method || '').toLowerCase().includes('omari') && !railMeta.otpSubmitted;
+  const processing =
+    !awaitingOmariCode && (intent.check_count > 0 || railMeta.otpSubmitted === true);
   res.json({
     intentId: intent.id,
     status:
@@ -796,7 +824,7 @@ router.get('/payments/:intentId/status', async (req, res) => {
         ? 'SUCCESS'
         : intent.status === 'failed'
           ? 'FAILED'
-          : intent.check_count > 0
+          : processing
             ? 'PROCESSING'
             : 'PENDING',
     label:
@@ -804,14 +832,18 @@ router.get('/payments/:intentId/status', async (req, res) => {
         ? 'Payment confirmed'
         : intent.status === 'failed'
           ? 'Payment not completed'
-          : intent.check_count > 0
-            ? 'Waiting for the payer to approve'
-            : 'Payment request sent',
+          : awaitingOmariCode
+            ? "Waiting for the O'mari SMS code"
+            : processing
+              ? 'Waiting for the payer to approve'
+              : 'Payment request sent',
     failureReason: intent.failure_reason || null,
     referenceNumber: intent.provider_reference || intent.reference,
     amount: Number(intent.amount),
     currency: intent.currency,
     method: intent.payment_method,
+    ...paymentRailResponse(railMeta),
+    instructions: railMeta.instructions,
     createdAt: intent.created_at,
     completedAt: intent.completed_at,
     attachedDocumentId: intent.target_id,
