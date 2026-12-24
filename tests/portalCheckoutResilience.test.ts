@@ -32,6 +32,7 @@ vi.mock('../src/services/pesepayService', async (importOriginal) => {
     ...actual,
     initiateEcoCashPayment: vi.fn(),
     initiatePesepayPayment: vi.fn(),
+    authorizeOmariPayment: vi.fn(),
     decryptResponse: vi.fn(),
     verifyPaymentStatus: vi.fn(),
   };
@@ -108,14 +109,15 @@ describe('portal checkout rails (POST /api/payments/initiate)', () => {
     process.env.PESEPAY_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef';
   });
 
-  it('initiates InnBucks through the multi-rail gateway and returns its authorization code', async () => {
+  it('initiates InnBucks through the multi-rail gateway and returns its code and QR image', async () => {
     queueExistingUserPayment('pay-inn');
     (initiatePesepayPayment as any).mockResolvedValue({
       success: true,
       referenceNumber: 'PSP-INN-1',
       redirectUrl: 'https://pay.example/innbucks',
       instructions: 'Approve in the InnBucks app',
-      authorizationCode: '482913',
+      authorizationCode: '328742309',
+      qrCode: 'INNBUCKS-QR-PAYLOAD',
     });
 
     const res = await request(createApp())
@@ -130,7 +132,9 @@ describe('portal checkout rails (POST /api/payments/initiate)', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.paymentRail).toBe('innbucks');
-    expect(res.body.authorizationCode).toBe('482913');
+    expect(res.body.authorizationCode).toBe('328742309');
+    expect(res.body.qrImage).toMatch(/^data:image\/png;base64,/);
+    expect(res.body.requiresPin).toBe(false);
     expect(res.body.pesepayReference).toBe('PSP-INN-1');
     expect(res.body.redirectUrl).toBe('https://pay.example/innbucks');
     expect(initiateEcoCashPayment as any).not.toHaveBeenCalled();
@@ -148,12 +152,12 @@ describe('portal checkout rails (POST /api/payments/initiate)', () => {
     expect(insert[1][5]).toBe('InnBucks (Pesepay)');
   });
 
-  it('initiates O\'mari through the multi-rail gateway without any page PIN step', async () => {
+  it('initiates O\'mari and flags that the SMS code must be entered on the page', async () => {
     queueExistingUserPayment('pay-om');
     (initiatePesepayPayment as any).mockResolvedValue({
       success: true,
       referenceNumber: 'PSP-OM-1',
-      instructions: 'Enter the PIN in the O\'mari prompt on your phone',
+      status: 'PENDING',
     });
 
     const res = await request(createApp())
@@ -170,7 +174,8 @@ describe('portal checkout rails (POST /api/payments/initiate)', () => {
     expect(res.body.paymentRail).toBe('omari');
     expect(res.body.pesepayReference).toBe('PSP-OM-1');
     expect(res.body.authorizationCode).toBeNull();
-    expect(res.body.requiresPin).toBe(false);
+    expect(res.body.requiresPin).toBe(true);
+    expect(res.body.message).toMatch(/6-digit/i);
     expect(initiateEcoCashPayment as any).not.toHaveBeenCalled();
     expect(initiatePesepayPayment as any).toHaveBeenCalledWith(
       expect.objectContaining({ paymentMethod: 'omari', phone: '263771327202' })
@@ -204,6 +209,8 @@ describe('portal checkout rails (POST /api/payments/initiate)', () => {
     expect(res.body.pesepayPollUrl).toBe('https://pay.pesepay.com/poll');
     expect(res.body.pesepayReference).toBe('PSE-1');
     expect(res.body.authorizationCode).toBeNull();
+    expect(res.body.requiresPin).toBe(false);
+    expect(res.body.qrImage).toBeNull();
     expect(initiatePesepayPayment as any).not.toHaveBeenCalled();
     const insert = (pool.query as any).mock.calls.find((c: any[]) =>
       String(c[0]).includes('INSERT INTO payments')
@@ -383,9 +390,29 @@ describe('portal checkout resilience (static contract)', () => {
     expect(portalJs).toContain('pay-success-wrap');
     expect(portalJs).toContain('pay-success-code');
     expect(portalJs).toContain('Connect now');
-    // The dead PIN-on-page flow (no such backend endpoint) must stay gone.
-    expect(portalJs).not.toContain('/api/payments/authorize');
-    expect(portalJs).not.toContain('showAuthPin');
+  });
+
+  it('collects the O\'mari SMS code on the page and posts it to the authorize endpoint', () => {
+    expect(portalJs).toContain('showAuthPin');
+    expect(portalJs).toContain('/api/payments/authorize');
+    expect(portalJs).toContain('omari-auth-pin');
+    expect(portalJs).toContain('omari-auth-submit');
+    expect(portalJs).toContain('pay-auth-pin');
+    expect(portalJs).toContain('paymentId: authorization.paymentId');
+    expect(portalJs).toContain('otp: otp');
+    expect(modalCss).toContain('.pay-auth__pin input');
+    expect(modalCss).toContain('.pay-auth__qr');
+    expect(portalCss).toContain('.pay-auth__pin input');
+    expect(portalCss).toContain('.pay-auth__qr');
+  });
+
+  it('keeps InnBucks as a display-only code/QR approval card (no OTP submission)', () => {
+    expect(portalJs).toContain('showAuthCode');
+    expect(portalJs).toContain('InnBucks Authorization Code');
+    expect(portalJs).toContain('pay-auth-qr');
+    expect(portalJs).toContain('qrImage: result.qrImage');
+    expect(portalJs).toContain('requiresPin: result.requiresPin === true');
+    expect(portalJs).toContain('resumeSnapshot.requiresPin');
   });
 
   it('polls resiliently: timeout, backoff and reconnect re-checks', () => {
@@ -405,8 +432,8 @@ describe('portal checkout resilience (static contract)', () => {
   });
 
   it('ships bumped portal asset versions for the checkout changes', () => {
-    expect(indexHtml).toContain('/js/portal.js?v=38');
-    expect(indexHtml).toContain('/css/portal.css?v=55');
+    expect(indexHtml).toContain('/js/portal.js?v=39');
+    expect(indexHtml).toContain('/css/portal.css?v=56');
   });
 
   it('renders a fixed +263 prefix chip with a designed placeholder on phone fields', () => {

@@ -4,6 +4,7 @@ import {
   decryptResponse,
   initiateEcoCashPayment,
   initiatePesepayPayment,
+  authorizeOmariPayment,
   verifyPaymentStatus,
   normalizePesepayCurrency,
   normalizeGatewayCurrency,
@@ -378,6 +379,167 @@ describe('initiatePesepayPayment', () => {
 
     expect(result.success).toBe(false);
     expect(result.referenceNumber).toBeUndefined();
+  });
+
+  it('maps InnBucks transactionMetadata.code and qrCode for the waiting card', async () => {
+    mockRequest.mockResolvedValue(
+      ok({
+        referenceNumber: '20261224-1',
+        transactionStatus: 'PENDING',
+        transactionMetadata: { code: '328742309', qrCode: '<qr-payload>' },
+      })
+    );
+
+    const result = await initiatePesepayPayment({ ...base, paymentMethod: 'innbucks' });
+
+    expect(result.success).toBe(true);
+    expect(result.status).toBe('PENDING');
+    expect(result.authorizationCode).toBe('328742309');
+    expect(result.qrCode).toBe('<qr-payload>');
+    // InnBucks approval happens in the app; no on-page OTP submission.
+    expect(result.requiresPin).toBeUndefined();
+  });
+
+  it('flags O\'mari as needing the SMS code entered on the page', async () => {
+    mockRequest.mockResolvedValue(
+      ok({
+        referenceNumber: '20261224-2',
+        transactionStatus: 'PENDING',
+        transactionMetadata: { otpReference: '9GBS' },
+      })
+    );
+
+    const result = await initiatePesepayPayment({ ...base, paymentMethod: 'omari' });
+
+    expect(result.success).toBe(true);
+    expect(result.status).toBe('PENDING');
+    expect(result.requiresPin).toBe(true);
+    // The generic `code` key is only trusted for InnBucks.
+    expect(result.authorizationCode).toBeUndefined();
+  });
+
+  it('does not surface a generic metadata code for non-InnBucks rails', async () => {
+    mockRequest.mockResolvedValue(
+      ok({
+        referenceNumber: '20261224-3',
+        transactionStatus: 'PENDING',
+        transactionMetadata: { code: 'SOMETHING-ELSE' },
+      })
+    );
+
+    const result = await initiatePesepayPayment(base); // ecocash
+
+    expect(result.authorizationCode).toBeUndefined();
+    expect(result.requiresPin).toBeUndefined();
+  });
+
+  it('fails fast when the provider returns a terminal failure status at initiation', async () => {
+    mockRequest.mockResolvedValue(
+      ok({
+        referenceNumber: '20261224-4',
+        transactionStatus: 'FAILED',
+        paymentProviderMessage: 'Could not send the SMS code',
+      })
+    );
+
+    const result = await initiatePesepayPayment({ ...base, paymentMethod: 'omari' });
+
+    expect(result.success).toBe(false);
+    expect(result.status).toBe('FAILED');
+    expect(result.error).toBe('Could not send the SMS code');
+  });
+});
+
+describe('authorizeOmariPayment', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.PESEPAY_OMARI_CHARGE_URL = 'https://api.pesepay.com/api/omari/v1/payments/charge';
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    delete process.env.PESEPAY_OMARI_CHARGE_URL;
+  });
+
+  it('posts the OTP and reference as plain JSON without encryption', async () => {
+    mockRequest.mockResolvedValue(
+      ok({ referenceNumber: 'OM-1', transactionStatus: 'SUCCESS' })
+    );
+
+    const result = await authorizeOmariPayment('OM-1', '123456');
+
+    expect(result.success).toBe(true);
+    expect(result.status).toBe('SUCCESS');
+    const call = mockRequest.mock.calls[0][0];
+    expect(call).toMatchObject({
+      url: 'https://api.pesepay.com/api/omari/v1/payments/charge',
+      method: 'POST',
+    });
+    expect(JSON.parse(call.body as string)).toEqual({
+      otp: '123456',
+      referenceNumber: 'OM-1',
+    });
+    // Plain JSON, not the payments-engine envelope, and no integration key.
+    expect(call.body).not.toContain('payload');
+    expect(JSON.stringify(call.headers || {})).not.toContain('test-key');
+  });
+
+  it('returns a non-retryable failure when the provider rejects the OTP', async () => {
+    mockRequest.mockResolvedValue(
+      ok({ transactionStatus: 'AUTHORIZATION_FAILED', message: 'Incorrect code' })
+    );
+
+    const result = await authorizeOmariPayment('OM-1', '000000');
+
+    expect(result.success).toBe(false);
+    expect(result.retryable).toBeUndefined();
+    expect(result.error).toBe('Incorrect code');
+    expect(result.status).toBe('AUTHORIZATION_FAILED');
+  });
+
+  it('treats an explicit success:false body as a rejection', async () => {
+    mockRequest.mockResolvedValue(ok({ success: false, message: 'Code expired' }));
+
+    const result = await authorizeOmariPayment('OM-1', '123456');
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Code expired');
+  });
+
+  it('surfaces provider messages on HTTP errors', async () => {
+    mockRequest.mockResolvedValue({
+      status: 400,
+      headers: {},
+      json: { message: 'Invalid OTP' },
+      body: '{"message":"Invalid OTP"}',
+    });
+
+    const result = await authorizeOmariPayment('OM-1', '123456');
+
+    expect(result.success).toBe(false);
+    expect(result.retryable).toBeUndefined();
+    expect(result.error).toBe('Invalid OTP');
+  });
+
+  it('keeps a transport error retryable and never leaks it', async () => {
+    mockRequest.mockRejectedValue(new Error('socket hang up'));
+
+    const result = await authorizeOmariPayment('OM-1', '123456');
+
+    expect(result.success).toBe(false);
+    expect(result.retryable).toBe(true);
+    expect(result.error).toMatch(/could not reach/i);
+    expect(result.error).not.toContain('socket hang up');
+    expect(result.detail).toContain('socket hang up');
+  });
+
+  it('validates the OTP shape before calling the provider', async () => {
+    const short = await authorizeOmariPayment('OM-1', '1234');
+    const alpha = await authorizeOmariPayment('OM-1', 'abcdef');
+
+    expect(short.success).toBe(false);
+    expect(alpha.success).toBe(false);
+    expect(mockRequest).not.toHaveBeenCalled();
   });
 });
 

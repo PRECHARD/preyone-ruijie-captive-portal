@@ -36,6 +36,11 @@ const PESEPAY_V2_URL = 'https://api.pesepay.com/api/payments-engine/v2/payments/
 export const PESEPAY_SUCCESS_STATUSES = ['SUCCESS', 'COMPLETED', 'PAID', 'APPROVED'];
 export const PESEPAY_FAILED_STATUSES = [
   'FAILED',
+  'TERMINATED',
+  'TIME_OUT',
+  'TIMEOUT',
+  'CLOSED',
+  'CLOSED_PERIOD_ELAPSED',
   'CANCELLED',
   'CANCELED',
   'DECLINED',
@@ -43,7 +48,15 @@ export const PESEPAY_FAILED_STATUSES = [
   'EXPIRED',
   'ERROR',
   'UNPAID',
+  'INSUFFICIENT_FUNDS',
+  'AUTHORIZATION_FAILED',
+  'SERVICE_UNAVAILABLE',
+  'REVERSED',
 ];
+
+// Official in-progress statuses (Pesepay Transaction Statuses reference): a
+// payment carrying one of these is still awaiting the customer, not settled.
+const PESEPAY_PENDING_STATUSES = ['INITIATED', 'PROCESSING', 'PENDING', 'PARTIALLY_PAID'];
 
 export function isPesepayConfigured(): boolean {
   return Boolean(
@@ -523,13 +536,32 @@ export interface PesepayGatewayResponse {
   status?: string;
   statusDescription?: string;
   instructions?: string;
-  /** InnBucks-style authorization code, when the provider returns one. */
+  /**
+   * Short authorization code the customer enters in their own wallet app.
+   * InnBucks returns it as `transactionMetadata.code` (e.g. "328742309").
+   */
   authorizationCode?: string;
-  /** True when the provider expects the customer to enter a PIN on their own handset prompt. */
+  /**
+   * InnBucks QR payload from `transactionMetadata.qrCode`. The server encodes
+   * it into a scannable image before returning the checkout response.
+   */
+  qrCode?: string;
+  /**
+   * True when the customer must enter the code sent to their phone in our UI
+   * (O'mari SMS OTP). The code is spent via POST /api/payments/authorize.
+   */
   requiresPin?: boolean;
   error?: string;
   /** Server-side diagnostic. Logged, never returned to the customer. */
   detail?: string;
+}
+
+function firstString(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  }
+  return undefined;
 }
 
 export async function initiatePesepayPayment(
@@ -616,22 +648,105 @@ export async function initiatePesepayPayment(
       return { success: false, error: 'No payment response received from provider' };
     }
 
+    // Pesepay returns per-method display metadata under transactionMetadata:
+    //   InnBucks -> { code: "328742309", qrCode: "..." }
+    //   O'mari   -> { otpReference: "9GBS" } (OTP was sent by SMS)
+    // The v2 response has been observed under both camelCase and snake_case, so
+    // accept each variant rather than silently dropping the customer's code.
+    const metadata = (result.transactionMetadata ||
+      result.transaction_metadata ||
+      result.paymentMetadata ||
+      result.metadata ||
+      {}) as Record<string, unknown>;
+
+    const authorizationCode = firstString(
+      result.authorizationCode,
+      result.authorization_code,
+      result.paymentAuthorizationCode,
+      result.payment_authorization_code,
+      result.authCode,
+      // InnBucks short code: only read the generic `code` key for this rail so
+      // another method's status/error metadata can never be shown as a code.
+      rail === 'innbucks' ? metadata.code : undefined,
+      metadata.authorizationCode,
+      metadata.authorization_code,
+      metadata.paymentAuthorizationCode,
+      metadata.payment_authorization_code
+    );
+
+    const qrCode = firstString(
+      rail === 'innbucks' ? result.qrCode : undefined,
+      rail === 'innbucks' ? result.qr_code : undefined,
+      rail === 'innbucks' ? metadata.qrCode : undefined,
+      rail === 'innbucks' ? metadata.qr_code : undefined
+    );
+
+    const otpReference = firstString(
+      result.otpReference,
+      result.otp_reference,
+      metadata.otpReference,
+      metadata.otp_reference
+    );
+
+    const instructions = firstString(
+      result.instructions,
+      result.paymentInstructions,
+      result.payment_instructions,
+      result.customerInstruction,
+      metadata.instructions,
+      metadata.paymentInstructions,
+      metadata.payment_instructions
+    );
+
+    const status = firstString(
+      result.transactionStatus,
+      result.transaction_status,
+      result.status
+    );
+
+    // A terminal failure on step 1 (e.g. O'mari could not send the SMS code)
+    // must fail the checkout immediately instead of showing an input for a
+    // code that will never arrive.
+    const normalizedStatus = String(status || '').toUpperCase();
+    const providerMessage = firstString(
+      result.paymentProviderMessage,
+      result.message,
+      result.error,
+      result.description
+    );
+    if (result.success === false || PESEPAY_FAILED_STATUSES.includes(normalizedStatus)) {
+      return {
+        success: false,
+        status,
+        error: providerMessage || 'The payment provider could not start this payment. Please try again.',
+      };
+    }
+
+    // O'mari's seamless flow always needs a second server call to spend the
+    // SMS code, whether or not the provider echoed otpReference. Other rails
+    // only flag it when the provider explicitly asks for on-page entry.
+    const requiresPin =
+      rail === 'omari' ||
+      Boolean(otpReference) ||
+      result.requiresPin === true ||
+      result.requires_pin === true;
+
     return {
       success: true,
-      referenceNumber: result.referenceNumber || result.reference,
+      referenceNumber: firstString(
+        result.referenceNumber,
+        result.reference,
+        result.reference_number,
+        metadata.referenceNumber
+      ),
       redirectUrl: result.redirectUrl,
       pollUrl: result.pollUrl,
-      status: result.transactionStatus || result.status,
+      status,
       statusDescription: result.transactionStatusDescription,
-      instructions: result.instructions,
-      // Some rails (InnBucks) hand back a short authorization code the customer
-      // types into their banking app; phone-prompt rails (O'mari) may flag that
-      // a PIN prompt was sent to the handset. Both are pure display metadata:
-      // the PIN itself is entered on the customer's own device, never here.
-      authorizationCode:
-        result.authorizationCode || result.authorization_code || result.authCode || undefined,
-      requiresPin:
-        result.requiresPin === true || result.requires_pin === true ? true : undefined,
+      instructions,
+      authorizationCode,
+      qrCode,
+      requiresPin: requiresPin || undefined,
     };
   } catch (error: unknown) {
     console.error('Pesepay gateway initiation error:', error);
@@ -641,6 +756,123 @@ export async function initiatePesepayPayment(
       success: false,
       error: 'We could not reach the payment provider. Please try again.',
       detail,
+    };
+  }
+}
+
+export interface OmariAuthorizationResponse {
+  success: boolean;
+  status?: string;
+  message?: string;
+  referenceNumber?: string;
+  providerReference?: string;
+  error?: string;
+  /** True when the provider could not be reached, so the payment is still live. */
+  retryable?: boolean;
+  /** Server-side diagnostic. Logged, never returned to the customer. */
+  detail?: string;
+}
+
+/**
+ * Second leg of the O'mari (PZW216) seamless flow: spend the six-digit OTP that
+ * Pesepay sent to the payer by SMS. This endpoint is deliberately NOT encrypted
+ * and does not take the integration key — it is the plain JSON O'mari charge
+ * API documented by Pesepay:
+ *
+ *   POST https://api.pesepay.com/api/omari/v1/payments/charge
+ *   { "otp": "123456", "referenceNumber": "..." }
+ *
+ * A rejected OTP is terminal: the customer must start a new payment, which is
+ * why this function never retries on its own. The OTP is never logged.
+ */
+export async function authorizeOmariPayment(
+  referenceNumber: string,
+  otp: string
+): Promise<OmariAuthorizationResponse> {
+  try {
+    if (!referenceNumber || !otp) {
+      return { success: false, error: 'A payment reference and authorization code are required.' };
+    }
+    if (!/^\d{6}$/.test(otp)) {
+      return { success: false, error: 'Enter the 6-digit authorization code sent to your phone.' };
+    }
+
+    const url =
+      process.env.PESEPAY_OMARI_CHARGE_URL ||
+      'https://api.pesepay.com/api/omari/v1/payments/charge';
+
+    const response = await lenientRequest({
+      url,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ otp, referenceNumber }),
+      timeoutMs: 30000,
+    });
+
+    const raw = response.json || {};
+    let data = raw;
+    if (raw?.payload) {
+      const key = process.env.PESEPAY_ENCRYPTION_KEY || '';
+      const decrypted = key ? decryptResponse(raw.payload, key) : null;
+      if (decrypted) data = decrypted;
+    }
+
+    const status = firstString(
+      data.transactionStatus,
+      data.transaction_status,
+      data.status
+    );
+    const providerMessage = firstString(
+      data.paymentProviderMessage,
+      data.message,
+      data.error,
+      data.description
+    );
+    const normalizedStatus = String(status || '').toUpperCase();
+
+    if (response.status >= 400) {
+      // Log the provider response only — the request body carries the OTP.
+      console.error('Omari charge API error:', response.status, data);
+      return {
+        success: false,
+        status: normalizedStatus || status,
+        error: providerMessage || 'The authorization code was not accepted. Please start a new payment to receive a new code.',
+        detail: `HTTP ${response.status}`,
+      };
+    }
+
+    const explicitlyRejected = data.success === false;
+    const knownFailure = PESEPAY_FAILED_STATUSES.includes(normalizedStatus);
+    // Any status we do not recognise as paid or in-progress is treated as a
+    // rejection: the docs call a rejected OTP terminal, so we must not tell the
+    // customer it was accepted and leave them waiting on a dead payment.
+    const unknownTerminalStatus =
+      Boolean(normalizedStatus) &&
+      !PESEPAY_SUCCESS_STATUSES.includes(normalizedStatus) &&
+      !PESEPAY_PENDING_STATUSES.includes(normalizedStatus);
+
+    if (explicitlyRejected || knownFailure || unknownTerminalStatus) {
+      return {
+        success: false,
+        status: normalizedStatus || status,
+        error: providerMessage || 'The authorization code was not accepted. Please start a new payment to receive a new code.',
+      };
+    }
+
+    return {
+      success: true,
+      status: normalizedStatus || status || 'PENDING',
+      message: providerMessage || 'Authorization accepted. Waiting for the payment to complete.',
+      referenceNumber: firstString(data.referenceNumber, data.reference, referenceNumber),
+      providerReference: firstString(data.paymentProviderReference, data.providerReference),
+    };
+  } catch (error: unknown) {
+    console.error('Omari authorization error:', error);
+    return {
+      success: false,
+      retryable: true,
+      error: 'We could not reach the payment provider. Please try again.',
+      detail: error instanceof Error ? error.message : 'Unknown error',
     };
   }
 }

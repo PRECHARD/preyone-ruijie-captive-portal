@@ -4211,6 +4211,17 @@ body.modal-open {
   margin-bottom: 0.55rem;
 }
 
+.pay-auth__qr {
+  display: block;
+  width: 168px;
+  height: 168px;
+  margin: 0 auto 0.7rem;
+  padding: 0.45rem;
+  border-radius: 12px;
+  background: #fff;
+  object-fit: contain;
+}
+
 .pay-auth__code-row {
   display: flex;
   align-items: center;
@@ -4276,7 +4287,7 @@ body.modal-open {
   margin-bottom: 0.45rem;
 }
 
-.pay-auth__pin input[type="password"] {
+.pay-auth__pin input {
   width: 100%;
   padding: 0.8rem 0.95rem;
   border-radius: 10px;
@@ -4291,11 +4302,11 @@ body.modal-open {
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.pay-auth__pin input[type="password"]:hover {
+.pay-auth__pin input:hover {
   border-color: rgba(0, 212, 255, 0.42);
 }
 
-.pay-auth__pin input[type="password"]:focus {
+.pay-auth__pin input:focus {
   outline: none;
   border-color: #00ccff;
   box-shadow: 0 0 0 2px rgba(0, 204, 255, 0.16), 0 0 20px rgba(0, 204, 255, 0.14);

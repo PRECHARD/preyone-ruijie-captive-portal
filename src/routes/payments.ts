@@ -3,12 +3,14 @@ import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import rateLimit from 'express-rate-limit';
 import { v4 as uuidv4 } from 'uuid';
 import jwt from 'jsonwebtoken';
+import QRCode from 'qrcode';
 import { pool } from '../db/pool';
 import type { PoolClient } from 'pg';
 import { requireAdminAuth } from '../middleware/adminAuth';
 import {
   initiateEcoCashPayment,
   initiatePesepayPayment,
+  authorizeOmariPayment,
   decryptResponse,
   isPesepayConfigured,
   verifyPaymentStatus,
@@ -828,6 +830,7 @@ paymentsRouter.post('/initiate', async (req: Request, res: Response) => {
       redirectUrl?: string | null;
       instructions?: string | null;
       authorizationCode?: string | null;
+      qrCode?: string | null;
       requiresPin?: boolean;
       error?: string;
       detail?: string;
@@ -876,7 +879,10 @@ paymentsRouter.post('/initiate', async (req: Request, res: Response) => {
         redirectUrl: result.redirectUrl ?? null,
         instructions: result.instructions ?? null,
         authorizationCode: result.authorizationCode ?? null,
-        requiresPin: result.requiresPin === true,
+        qrCode: result.qrCode ?? null,
+        // O'mari always needs its SMS code spent via POST /authorize; a Pin
+        // flag from the provider for another rail is honoured too.
+        requiresPin: result.requiresPin === true || rail === 'omari',
         error: result.error,
         detail: result.detail,
       };
@@ -907,6 +913,26 @@ paymentsRouter.post('/initiate', async (req: Request, res: Response) => {
       [paymentId, gw.transactionId ?? null, gw.pollUrl]
     );
 
+    // InnBucks returns a QR payload alongside its short code; render it to a
+    // scannable image so the waiting card can show both. Best-effort only: a
+    // QR failure must never block the short code or the payment.
+    let qrImage: string | null = null;
+    if (rail === 'innbucks' && gw.qrCode) {
+      const rawQr = String(gw.qrCode).trim();
+      if (/^data:image\//i.test(rawQr) || /^https?:\/\//i.test(rawQr)) {
+        qrImage = rawQr;
+      } else if (/^(iVBORw0KGgo|\/9j\/|R0lGOD)/.test(rawQr)) {
+        const mime = rawQr.startsWith('iVBOR') ? 'image/png' : rawQr.startsWith('/9j/') ? 'image/jpeg' : 'image/gif';
+        qrImage = `data:${mime};base64,${rawQr}`;
+      } else {
+        try {
+          qrImage = await QRCode.toDataURL(rawQr, { errorCorrectionLevel: 'M', margin: 1, width: 240 });
+        } catch (err) {
+          console.warn('InnBucks QR render failed:', err instanceof Error ? err.message : err);
+        }
+      }
+    }
+
     res.status(200).json({
       paymentId,
       reference: merchantReference,
@@ -919,18 +945,22 @@ paymentsRouter.post('/initiate', async (req: Request, res: Response) => {
       amount,
       phone: normalizedPhone,
       // Additive rail metadata. EcoCash answers null/false here exactly as
-      // before; InnBucks may carry an authorization code to display, and
-      // O'mari a flag that its PIN prompt went to the customer's handset.
+      // before; InnBucks carries the short authorization code (and QR image)
+      // its waiting card displays, and O'mari requires the SMS code to be
+      // entered on the checkout and posted to /api/payments/authorize.
       paymentRail: rail,
       redirectUrl: gw.redirectUrl ?? null,
       instructions: gw.instructions ?? null,
       authorizationCode: gw.authorizationCode ?? null,
+      qrImage,
       requiresPin: gw.requiresPin === true,
       message:
         rail === 'innbucks'
-          ? gw.instructions || 'Open your InnBucks app and approve the payment request.'
+          ? gw.instructions || (gw.authorizationCode
+              ? 'Open your InnBucks app and enter the authorization code above to approve the payment.'
+              : 'Open your InnBucks app and approve the payment request.')
           : rail === 'omari'
-            ? gw.instructions || 'Approve the O\'mari request on your phone to complete the payment.'
+            ? 'We sent a 6-digit authorization code to your phone by SMS. Enter it below to complete the payment.'
             : 'Approve the EcoCash request on your phone to complete the payment.',
     });
   } catch (err) {
@@ -940,6 +970,135 @@ paymentsRouter.post('/initiate', async (req: Request, res: Response) => {
       [paymentId, message]
     );
     res.status(502).json({ error: message, status: 'failed', paymentId, statusToken: jwt.sign({ paymentId, type: 'status' }, getJwtSecret(), { algorithm: 'HS256', expiresIn: '2h' }) });
+  }
+});
+
+/**
+ * POST /api/payments/authorize
+ *
+ * Second leg of the O'mari seamless flow. /initiate requested the SMS code and
+ * returned a signed status token plus Pesepay's referenceNumber; this endpoint
+ * spends that code through the plain-JSON Omari charge API. A wrong code is
+ * terminal, so the payment row is marked failed and the portal starts a fresh
+ * payment on Try Again. Once accepted, the normal webhook / status-poll
+ * reconciliation mints the voucher exactly once.
+ */
+const paymentAuthorizeLimiter = rateLimit({
+  windowMs: 60_000,
+  // Hotspot guests share one NAT IP, so keep this generous enough for a busy
+  // shop while still damping scripted attempts. The signed status token and
+  // single-use code are the real authorization boundary.
+  max: 30,
+  message: { error: 'Too many authorization attempts, please wait a moment.' },
+});
+
+paymentsRouter.post('/authorize', paymentAuthorizeLimiter, async (req: Request, res: Response) => {
+  const paymentId = String(req.body?.paymentId || req.body?.transaction_id || '').trim();
+  const otp = String(req.body?.otp ?? req.body?.pin ?? '').trim();
+  const queryToken = req.query.token as string | undefined;
+  const bodyToken = req.body?.token as string | undefined;
+  const authHeader = req.headers.authorization;
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const token = bearerToken || bodyToken || queryToken;
+
+  if (!token) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  if (!paymentId) {
+    res.status(422).json({ error: 'Payment id is required' });
+    return;
+  }
+
+  let decoded: any;
+  try {
+    decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
+  } catch {
+    res.status(401).json({ error: 'Invalid or expired token' });
+    return;
+  }
+  if (decoded.paymentId !== paymentId) {
+    res.status(403).json({ error: 'Token does not match this payment' });
+    return;
+  }
+
+  if (!/^\d{6}$/.test(otp)) {
+    res.status(422).json({ error: 'Enter the 6-digit authorization code sent to your phone by SMS.' });
+    return;
+  }
+
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, status, voucher_code, payment_method, pesepay_reference
+         FROM payments
+        WHERE id::text = $1`,
+      [paymentId]
+    );
+    if (rows.length === 0) {
+      res.status(404).json({ error: 'Payment not found' });
+      return;
+    }
+
+    const pay = rows[0];
+    if (pay.status === 'completed' && pay.voucher_code) {
+      res.status(200).json({
+        success: true,
+        status: 'completed',
+        voucherCode: pay.voucher_code,
+      });
+      return;
+    }
+    if (pay.status !== 'pending') {
+      res.status(409).json({ error: 'This payment can no longer be authorized. Please start a new payment.' });
+      return;
+    }
+    // Stored labels are "O'mari (Pesepay)" or plain "omari": strip punctuation
+    // before matching so the apostrophe never breaks the rail check.
+    const methodKey = String(pay.payment_method || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (!methodKey.includes('omari')) {
+      res.status(422).json({ error: "This payment method does not use an O'mari authorization code." });
+      return;
+    }
+    if (!pay.pesepay_reference) {
+      res.status(409).json({ error: 'The payment reference is not ready yet. Please try again.' });
+      return;
+    }
+
+    const auth = await authorizeOmariPayment(String(pay.pesepay_reference), otp);
+    if (!auth.success) {
+      if (auth.detail) {
+        console.error(`Payment ${paymentId} O'mari authorization detail: ${auth.detail}`);
+      }
+      if (auth.retryable) {
+        // Transport failure: we do not know whether the code was spent, so the
+        // row stays pending and the customer may retry the same code.
+        res.status(503).json({
+          success: false,
+          status: 'pending',
+          retryable: true,
+          error: auth.error || 'We could not reach the payment provider. Please try again.',
+        });
+        return;
+      }
+      const message =
+        auth.error || 'The authorization code was not accepted. Please start a new payment to receive a new code.';
+      await pool.query(
+        `UPDATE payments SET status = 'failed', error_message = $2 WHERE id = $1 AND status = 'pending'`,
+        [paymentId, message]
+      );
+      res.status(422).json({ success: false, status: 'failed', error: message });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      status: 'processing',
+      referenceNumber: auth.referenceNumber ?? pay.pesepay_reference,
+      message: auth.message || 'Authorization accepted. Waiting for the payment to complete.',
+    });
+  } catch (err) {
+    console.error("O'mari authorization failed", err);
+    res.status(500).json({ error: 'We could not authorize that payment. Please try again.' });
   }
 });
 

@@ -254,6 +254,7 @@
           <div class="pay-auth" id="pay-auth" style="display:none">
             <div class="pay-auth__code" id="pay-auth-code" style="display:none">
               <span class="pay-auth__eyebrow">InnBucks Authorization Code</span>
+              <img class="pay-auth__qr" id="pay-auth-qr" alt="InnBucks payment QR code" style="display:none" />
               <div class="pay-auth__code-row">
                 <code class="pay-auth__code-value" id="pay-auth-code-value"></code>
                 <button type="button" class="pay-auth__copy" id="pay-auth-copy">Copy</button>
@@ -261,6 +262,13 @@
               <p class="pay-auth__hint" id="pay-auth-hint"></p>
               <p class="pay-auth__ref" id="pay-auth-ref"></p>
               <a class="pay-auth__open" id="pay-auth-open" style="display:none" target="_blank" rel="noopener">Open approval page</a>
+            </div>
+            <div class="pay-auth__pin" id="pay-auth-pin" style="display:none">
+              <span class="pay-auth__eyebrow">O'mari Authorization Code</span>
+              <label for="omari-auth-pin">Enter the 6-digit code sent to your phone by SMS</label>
+              <input type="text" id="omari-auth-pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code" />
+              <div class="field-error" id="omari-auth-pin-error"></div>
+              <button type="button" class="pay-auth__submit" id="omari-auth-submit">Authorize Payment</button>
             </div>
             <div class="pay-auth__status" id="pay-auth-status" role="status" aria-live="polite"></div>
             <div class="pay-auth__feedback" id="pay-auth-feedback" role="status" aria-live="polite"></div>
@@ -316,6 +324,11 @@
     const authHint = form.querySelector('#pay-auth-hint');
     const authRef = form.querySelector('#pay-auth-ref');
     const authOpen = form.querySelector('#pay-auth-open');
+    const authQr = form.querySelector('#pay-auth-qr');
+    const authPinPanel = form.querySelector('#pay-auth-pin');
+    const authPinInput = form.querySelector('#omari-auth-pin');
+    const authPinError = form.querySelector('#omari-auth-pin-error');
+    const authSubmit = form.querySelector('#omari-auth-submit');
     const authStatus = form.querySelector('#pay-auth-status');
     const authFeedback = form.querySelector('#pay-auth-feedback');
     const waitHelpEl = form.querySelector('#pay-wait-help');
@@ -355,10 +368,10 @@
       innbucks: {
         label: 'InnBucks Phone Number',
         shortName: 'InnBucks',
-        subtext: 'Enter your registered InnBucks phone number to generate your authorization code.',
+        subtext: 'Enter your registered InnBucks phone number, then approve the payment in your InnBucks app.',
         placeholder: '77 132 7202',
-        notice: 'A payment request will be sent to your phone. Approve it with your InnBucks PIN.',
-        sent: 'A payment request has been sent to your phone. Approve it with your InnBucks PIN. (Keep this page open)',
+        notice: 'We will show a short authorization code to enter in your InnBucks app or USSD menu.',
+        sent: 'Waiting for InnBucks approval. Approve the payment in your InnBucks app. (Keep this page open)',
         currency: 'USD',
         requiresPhone: false,
         requiresIdentifier: true,
@@ -366,10 +379,10 @@
       omari: {
         label: "O'mari Phone Number",
         shortName: "O'mari",
-        subtext: "Enter your registered O'mari phone number to receive the payment authorization PIN.",
+        subtext: "Enter your registered O'mari phone number and we'll text you a 6-digit authorization code.",
         placeholder: '77 132 7202',
-        notice: "A payment request will be sent to your phone. Approve it with your O'mari PIN.",
-        sent: "A payment request has been sent to your phone. Approve it with your O'mari PIN. (Keep this page open)",
+        notice: "We'll send a 6-digit code by SMS. Enter it on the next step to complete the payment.",
+        sent: "Enter the 6-digit code sent to your phone by SMS to complete the payment. (Keep this page open)",
         currency: 'USD',
         requiresPhone: true,
         requiresIdentifier: true,
@@ -464,7 +477,19 @@
       if (!authPanel) return;
       authPanel.style.display = 'none';
       authCodeCard.style.display = 'none';
+      if (authPinPanel) authPinPanel.style.display = 'none';
       if (authOpen) authOpen.style.display = 'none';
+      if (authQr) { authQr.removeAttribute('src'); authQr.style.display = 'none'; }
+      if (authPinInput) {
+        authPinInput.value = '';
+        authPinInput.classList.remove('invalid');
+        authPinInput.removeAttribute('aria-invalid');
+      }
+      if (authPinError) authPinError.textContent = '';
+      if (authSubmit) {
+        authSubmit.disabled = false;
+        authSubmit.textContent = 'Authorize Payment';
+      }
       authStatus.textContent = '';
       authFeedback.textContent = '';
     }
@@ -507,10 +532,20 @@
       resultEl.style.display = 'none';
       authPanel.style.display = 'block';
       authCodeCard.style.display = 'block';
+      if (authPinPanel) authPinPanel.style.display = 'none';
       var code = data.authorizationCode || '';
       authCodeValue.textContent = code;
       authCodeValue.style.display = code ? '' : 'none';
       authCodeCopy.style.display = code ? '' : 'none';
+      if (authQr) {
+        if (data.qrImage) {
+          authQr.src = data.qrImage;
+          authQr.style.display = 'block';
+        } else {
+          authQr.removeAttribute('src');
+          authQr.style.display = 'none';
+        }
+      }
       authHint.textContent = data.instructions || (code
         ? 'Open your InnBucks app and enter this code to authorize the payment.'
         : 'Open your InnBucks app and approve the payment request.');
@@ -526,6 +561,46 @@
         }
       }
       authStatus.textContent = 'Waiting for InnBucks to confirm the payment\u2026 Keep this page open.';
+    }
+
+    // O'mari seamless flow: /initiate triggers an SMS code to the customer's
+    // phone; the customer types that 6-digit code here, and we POST it to
+    // /api/payments/authorize (which spends it via the O'mari charge API).
+    function showAuthPin(data) {
+      activeAuthorization = {
+        paymentId: data.paymentId || data.transaction_id,
+        statusToken: data.statusToken,
+        referenceNumber: data.referenceNumber || null,
+      };
+      hideCheckoutFields();
+      statusEl.style.display = 'none';
+      resultEl.style.display = 'none';
+      if (authCodeCard) authCodeCard.style.display = 'none';
+      if (authQr) { authQr.removeAttribute('src'); authQr.style.display = 'none'; }
+      authPanel.style.display = 'block';
+      authPinPanel.style.display = 'block';
+      authStatus.textContent = data.message || data.instructions || 'Enter the 6-digit code sent to your phone by SMS to complete the payment.';
+      authPinError.textContent = '';
+      authPinInput.value = '';
+      authPinInput.classList.remove('invalid');
+      authPinInput.removeAttribute('aria-invalid');
+      authSubmit.disabled = false;
+      authSubmit.textContent = 'Authorize Payment';
+      setTimeout(function () { authPinInput.focus(); }, 50);
+    }
+
+    function currentWaitingMessage() {
+      var railKey = (currentPending && currentPending.rail) || getRailKey();
+      if (railKey === 'omari') {
+        if (authPinPanel && authPinPanel.style.display !== 'none') {
+          return 'Enter the 6-digit code sent to your phone by SMS to complete the payment. (Keep this page open)';
+        }
+        return 'Code accepted. Waiting for O\'mari to confirm the payment\u2026 Keep this page open.';
+      }
+      if (railKey === 'innbucks') {
+        return 'Waiting for InnBucks to confirm the payment\u2026 Keep this page open.';
+      }
+      return 'Waiting for payment confirmation\u2026 Approve the prompt on your phone. (Keep this page open)';
     }
 
     // Query string for the (existing, unchanged) success/connect page. Built
@@ -736,7 +811,7 @@
           '<path d="M12 17h.01" stroke="#FF2400" stroke-width="2" stroke-linecap="round"/>' +
         '</svg>',
         '<p class="payment-fail-title">Payment was not successful.</p>',
-        typeof detail === 'string' && detail ? '<p class="payment-fail-detail">' + detail + '</p>' : '',
+        typeof detail === 'string' && detail ? '<p class="payment-fail-detail">' + escapeHtml(detail) + '</p>' : '',
         '<div class="payment-fail-actions">' +
           '<button type="button" class="payment-btn payment-btn--try">Try Again</button>' +
           '<button type="button" class="payment-btn payment-btn--close">Close</button>' +
@@ -866,11 +941,19 @@
 
     function showWaitHelp() {
       if (!paymentInFlight || !waitHelpEl) return;
-      var cfg = railConfig[getRailKey()] || railConfig.ecocash;
+      var railKey = (currentPending && currentPending.rail) || getRailKey();
+      var cfg = railConfig[railKey] || railConfig.ecocash;
       if (waitHelpBodyEl) {
-        waitHelpBodyEl.textContent = cfg.shortName === 'InnBucks'
-          ? 'Open your InnBucks app and approve the payment (enter the authorization code above if one is shown). Approvals travel over your mobile signal, not this Wi-Fi.'
-          : 'Approvals travel over your mobile signal, not this Wi-Fi. Keep mobile signal on, watch for the ' + (cfg.shortName || 'payment') + ' prompt on your phone, then return to this page \u2014 your payment is saved here even if this page reloads.';
+        if (railKey === 'omari') {
+          var pinVisible = authPinPanel && authPinPanel.style.display !== 'none';
+          waitHelpBodyEl.textContent = pinVisible
+            ? 'Enter the 6-digit code we sent to your phone by SMS in the box above, then keep this page open. Codes travel over mobile signal, not this Wi-Fi.'
+            : 'Your code was accepted. Keep this page open and your voucher will appear here as soon as O\'mari confirms the payment.';
+        } else if (railKey === 'innbucks') {
+          waitHelpBodyEl.textContent = 'Open your InnBucks app and approve the payment (enter the authorization code above if one is shown). Approvals travel over your mobile signal, not this Wi-Fi.';
+        } else {
+          waitHelpBodyEl.textContent = 'Approvals travel over your mobile signal, not this Wi-Fi. Keep mobile signal on, watch for the ' + (cfg.shortName || 'payment') + ' prompt on your phone, then return to this page \u2014 your payment is saved here even if this page reloads.';
+        }
       }
       updateWaitHelpLink();
       waitHelpEl.style.display = 'block';
@@ -1028,6 +1111,86 @@
       copyText(authCodeValue.textContent || '', authFeedback, 'Authorization code copied!');
     });
 
+    authPinInput.addEventListener('input', function () {
+      authPinError.textContent = '';
+      authPinInput.classList.remove('invalid');
+      authPinInput.removeAttribute('aria-invalid');
+    });
+
+    authPinInput.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        authSubmit.click();
+      }
+    });
+
+    // Spend the O'mari SMS code through the Omari charge API. A rejected code
+    // is terminal (start a fresh payment to get a new code); a transport error
+    // is retryable with the same code because the provider never answered.
+    authSubmit.addEventListener('click', async function () {
+      if (!activeAuthorization || authSubmit.disabled) return;
+      var otp = authPinInput.value.replace(/\s+/g, '');
+      if (!/^\d{6}$/.test(otp)) {
+        authPinError.textContent = 'Enter the 6-digit code sent to your phone by SMS.';
+        authPinInput.classList.add('invalid');
+        authPinInput.setAttribute('aria-invalid', 'true');
+        authPinInput.focus();
+        return;
+      }
+
+      authSubmit.disabled = true;
+      authSubmit.textContent = 'Authorizing\u2026';
+      authPinError.textContent = '';
+      authStatus.textContent = 'Checking your authorization code\u2026';
+
+      var authorization = activeAuthorization;
+      try {
+        var response = await fetch('/api/payments/authorize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            paymentId: authorization.paymentId,
+            otp: otp,
+            token: authorization.statusToken,
+          }),
+        });
+        var data = {};
+        try { data = await response.json(); } catch (e) { data = {}; }
+        if (data.retryable) {
+          authSubmit.disabled = false;
+          authSubmit.textContent = 'Authorize Payment';
+          authStatus.textContent = data.error || 'We could not reach the payment provider. Please try again.';
+          return;
+        }
+        if (!response.ok || data.success === false) {
+          showPaymentFailure(data.error || 'The authorization code was not accepted. Please start a new payment to receive a new code.');
+          return;
+        }
+        if (data.status === 'completed' && data.voucherCode) {
+          showPaymentSuccess(data);
+          return;
+        }
+
+        authSubmit.textContent = 'Code accepted';
+        if (authPinPanel) authPinPanel.style.display = 'none';
+        var waiting = data.message || 'Code accepted. Waiting for O\'mari to confirm the payment\u2026 Keep this page open.';
+        authStatus.textContent = waiting;
+        if (currentPending) {
+          currentPending.otpSubmitted = true;
+          saveStoredPendingPayment(currentPending);
+        }
+        setLoading(true, 'Waiting for approval\u2026');
+        pollPaymentStatus(authorization.paymentId, authorization.statusToken, {
+          referenceNumber: authorization.referenceNumber,
+          waitingMessage: waiting,
+        });
+      } catch (err) {
+        authSubmit.disabled = false;
+        authSubmit.textContent = 'Authorize Payment';
+        authStatus.textContent = 'We could not reach the payment provider. Please try again.';
+      }
+    });
+
     // "Check again" restarts the poll window from now: the prompt may have
     // arrived late on a weak signal, and the server snapshot is the truth.
     if (checkNowBtn) {
@@ -1037,14 +1200,10 @@
         setLoading(true, 'Checking payment\u2026');
         pollPaymentStatus(currentPending.paymentId, currentPending.statusToken, {
           startedAt: Date.now(),
+          waitingMessage: currentWaitingMessage(),
         });
       });
     }
-
-    // (Mobile-money PINs are entered on the customer's own handset prompt,
-    // never on this page — there is intentionally no PIN form or endpoint.)
-
-    // (PIN entry happens on the handset; see note above.)
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1127,8 +1286,11 @@
           rail: railKey,
           phone: phone.replace(/[\s-]/g, ''),
           authorizationCode: result.authorizationCode || null,
+          qrImage: result.qrImage || null,
           instructions: result.instructions || null,
           redirectUrl: result.redirectUrl || null,
+          requiresPin: result.requiresPin === true,
+          otpSubmitted: false,
           startedAt: Date.now(),
           packageData: Object.assign({}, packageData),
         });
@@ -1142,18 +1304,23 @@
           return;
         }
 
-        // EcoCash/O'mari send the prompt straight to the customer's phone.
-        // A PIN, when one is required, is entered in that handset prompt —
-        // never on this page — so both rails simply wait here and poll.
+        if (railKey === 'omari' || result.requiresPin === true) {
+          // O'mari sends the 6-digit code by SMS; the customer enters it on
+          // this page and we spend it via /api/payments/authorize. Poll in the
+          // background meanwhile so an expired/declined payment still surfaces.
+          setLoading(true, 'Waiting for code\u2026');
+          showAuthPin(result);
+          pollPaymentStatus(result.paymentId, result.statusToken, {
+            waitingMessage: result.message || result.instructions || 'Enter the 6-digit code sent to your phone by SMS to complete the payment.',
+          });
+          return;
+        }
+
+        // EcoCash sends the prompt straight to the customer's phone, where it
+        // is approved with their handset PIN — we simply wait and poll.
         hideCheckoutFields();
         setLoading(true, 'Waiting for approval\u2026');
-        if (railKey === 'omari') {
-          setStatus(result.instructions || result.message || (result.requiresPin
-            ? 'O\'mari sent a PIN to your phone. Enter it in the O\'mari prompt on your phone \u2014 not on this page \u2014 then keep this page open.'
-            : cfg.sent));
-        } else {
-          setStatus(cfg.sent);
-        }
+        setStatus(cfg.sent);
         pollPaymentStatus(result.paymentId, result.statusToken, {});
       } catch (err) {
         console.error('Payment error:', err);
@@ -1186,11 +1353,27 @@
         hideCheckoutFields();
         setLoading(true, 'Checking payment\u2026');
         setStatus('Waiting for payment confirmation\u2026');
-        if (resumeSnapshot.rail === 'innbucks' || resumeSnapshot.authorizationCode || resumeSnapshot.redirectUrl) {
+        if (resumeSnapshot.rail === 'omari' || resumeSnapshot.requiresPin) {
+          showAuthPin({
+            paymentId: resumeSnapshot.paymentId,
+            statusToken: resumeSnapshot.statusToken,
+            instructions: resumeSnapshot.instructions || '',
+            message: resumeSnapshot.instructions || '',
+            referenceNumber: resumeSnapshot.reference || null,
+          });
+          if (resumeSnapshot.otpSubmitted) {
+            // The code was already accepted before the reload: don't ask for it
+            // again, just keep waiting for the confirmation/voucher.
+            if (authPinPanel) authPinPanel.style.display = 'none';
+            if (authSubmit) authSubmit.textContent = 'Code accepted';
+            authStatus.textContent = 'Code accepted. Waiting for O\'mari to confirm the payment\u2026 Keep this page open.';
+          }
+        } else if (resumeSnapshot.rail === 'innbucks' || resumeSnapshot.authorizationCode || resumeSnapshot.redirectUrl) {
           showAuthCode({
             paymentId: resumeSnapshot.paymentId,
             statusToken: resumeSnapshot.statusToken,
             authorizationCode: resumeSnapshot.authorizationCode || '',
+            qrImage: resumeSnapshot.qrImage || '',
             instructions: resumeSnapshot.instructions || '',
             redirectUrl: resumeSnapshot.redirectUrl || null,
             referenceNumber: resumeSnapshot.reference || null,
@@ -1198,6 +1381,7 @@
         }
         pollPaymentStatus(resumeSnapshot.paymentId, resumeSnapshot.statusToken, {
           startedAt: resumeSnapshot.startedAt || Date.now(),
+          waitingMessage: currentWaitingMessage(),
         });
       }
       pendingReturn = null;

@@ -33,6 +33,7 @@ vi.mock('../src/services/pesepayService', async (importOriginal) => {
     ...actual,
     initiateEcoCashPayment: vi.fn(),
     initiatePesepayPayment: vi.fn(),
+    authorizeOmariPayment: vi.fn(),
     decryptResponse: vi.fn(),
     verifyPaymentStatus: vi.fn(),
   };
@@ -88,6 +89,7 @@ import { paymentsRouter, reconcilePendingPaymentsOnce } from '../src/routes/paym
 import {
   initiateEcoCashPayment,
   initiatePesepayPayment,
+  authorizeOmariPayment,
   decryptResponse,
   verifyPaymentStatus,
 } from '../src/services/pesepayService';
@@ -304,6 +306,185 @@ describe('Payments routes', () => {
       expect(res.status).toBe(502);
       expect(res.body.status).toBe('failed');
       expect(res.body.error).toBe('Insufficient funds');
+    });
+  });
+
+  describe('POST /api/payments/authorize', () => {
+    const statusToken = (paymentId: string) =>
+      jwt.sign({ paymentId, type: 'status' }, process.env.JWT_SECRET as string, {
+        algorithm: 'HS256',
+      });
+
+    const omariRow = {
+      id: 'pay-omari',
+      status: 'pending',
+      voucher_code: null,
+      payment_method: "O'mari (Pesepay)",
+      pesepay_reference: 'PSE-OMARI-1',
+    };
+
+    beforeEach(() => {
+      (pool.query as any).mockReset();
+      (authorizeOmariPayment as any).mockReset();
+    });
+
+    it('requires a status token', async () => {
+      const res = await request(createApp())
+        .post('/api/payments/authorize')
+        .send({ paymentId: 'pay-omari', otp: '123456' });
+
+      expect(res.status).toBe(401);
+      expect(pool.query as any).not.toHaveBeenCalled();
+    });
+
+    it('rejects a token issued for another payment before touching the DB', async () => {
+      const res = await request(createApp())
+        .post('/api/payments/authorize')
+        .send({
+          paymentId: 'pay-omari',
+          otp: '123456',
+          token: statusToken('pay-other'),
+        });
+
+      expect(res.status).toBe(403);
+      expect(pool.query as any).not.toHaveBeenCalled();
+    });
+
+    it('rejects a non-numeric or non-6-digit OTP before touching the DB', async () => {
+      for (const otp of ['abcd', '1234', '1234567', '']) {
+        const res = await request(createApp())
+          .post('/api/payments/authorize')
+          .send({ paymentId: 'pay-omari', otp, token: statusToken('pay-omari') });
+
+        expect(res.status).toBe(422);
+      }
+      expect(pool.query as any).not.toHaveBeenCalled();
+    });
+
+    it('spends the OTP and returns processing for a pending O\'mari payment', async () => {
+      (pool.query as any).mockResolvedValueOnce({ rows: [omariRow] });
+      (authorizeOmariPayment as any).mockResolvedValue({
+        success: true,
+        status: 'SUCCESS',
+        message: 'Authorization accepted.',
+        referenceNumber: 'PSE-OMARI-1',
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/authorize')
+        .send({
+          paymentId: 'pay-omari',
+          otp: '123456',
+          token: statusToken('pay-omari'),
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.status).toBe('processing');
+      expect(authorizeOmariPayment as any).toHaveBeenCalledWith('PSE-OMARI-1', '123456');
+    });
+
+    it('accepts the transaction_id/pin aliases and bearer token', async () => {
+      (pool.query as any).mockResolvedValueOnce({ rows: [omariRow] });
+      (authorizeOmariPayment as any).mockResolvedValue({ success: true, status: 'PENDING' });
+
+      const res = await request(createApp())
+        .post('/api/payments/authorize')
+        .set('Authorization', `Bearer ${statusToken('pay-omari')}`)
+        .send({ transaction_id: 'pay-omari', pin: '123456' });
+
+      expect(res.status).toBe(200);
+      expect(authorizeOmariPayment as any).toHaveBeenCalledWith('PSE-OMARI-1', '123456');
+    });
+
+    it('marks the payment failed when the provider rejects the OTP', async () => {
+      (pool.query as any).mockResolvedValue({ rows: [omariRow] });
+      (authorizeOmariPayment as any).mockResolvedValue({
+        success: false,
+        status: 'AUTHORIZATION_FAILED',
+        error: 'Incorrect code',
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/authorize')
+        .send({
+          paymentId: 'pay-omari',
+          otp: '000000',
+          token: statusToken('pay-omari'),
+        });
+
+      expect(res.status).toBe(422);
+      expect(res.body.success).toBe(false);
+      expect(res.body.error).toBe('Incorrect code');
+      const failed = (pool.query as any).mock.calls.some(
+        ([sql, params]: [string, any[]]) =>
+          typeof sql === 'string' &&
+          sql.includes("SET status = 'failed'") &&
+          params?.[0] === 'pay-omari' &&
+          params?.[1] === 'Incorrect code'
+      );
+      expect(failed).toBe(true);
+    });
+
+    it('leaves the payment pending on a retryable transport failure', async () => {
+      (pool.query as any).mockResolvedValueOnce({ rows: [omariRow] });
+      (authorizeOmariPayment as any).mockResolvedValue({
+        success: false,
+        retryable: true,
+        error: 'We could not reach the payment provider. Please try again.',
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/authorize')
+        .send({ paymentId: 'pay-omari', otp: '123456', token: statusToken('pay-omari') });
+
+      expect(res.status).toBe(503);
+      expect(res.body.retryable).toBe(true);
+      const failed = (pool.query as any).mock.calls.some(
+        ([sql]: [string]) => typeof sql === 'string' && sql.includes("SET status = 'failed'")
+      );
+      expect(failed).toBe(false);
+    });
+
+    it('short-circuits a completed payment with its voucher code', async () => {
+      (pool.query as any).mockResolvedValueOnce({
+        rows: [{ ...omariRow, status: 'completed', voucher_code: 'CT-DONE' }],
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/authorize')
+        .send({ paymentId: 'pay-omari', otp: '123456', token: statusToken('pay-omari') });
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('completed');
+      expect(res.body.voucherCode).toBe('CT-DONE');
+      expect(authorizeOmariPayment as any).not.toHaveBeenCalled();
+    });
+
+    it('rejects a non-O\'mari payment', async () => {
+      (pool.query as any).mockResolvedValueOnce({
+        rows: [{ ...omariRow, payment_method: 'InnBucks (Pesepay)' }],
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/authorize')
+        .send({ paymentId: 'pay-omari', otp: '123456', token: statusToken('pay-omari') });
+
+      expect(res.status).toBe(422);
+      expect(authorizeOmariPayment as any).not.toHaveBeenCalled();
+    });
+
+    it('rejects a payment that has no Pesepay reference yet', async () => {
+      (pool.query as any).mockResolvedValueOnce({
+        rows: [{ ...omariRow, pesepay_reference: null }],
+      });
+
+      const res = await request(createApp())
+        .post('/api/payments/authorize')
+        .send({ paymentId: 'pay-omari', otp: '123456', token: statusToken('pay-omari') });
+
+      expect(res.status).toBe(409);
+      expect(authorizeOmariPayment as any).not.toHaveBeenCalled();
     });
   });
 
