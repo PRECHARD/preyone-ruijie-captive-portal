@@ -197,16 +197,21 @@ async function liveUsageByMac(): Promise<Map<string, number>> {
 // minute, so the PWA's 15s polling and even a guessing script cost at most
 // one upstream pair per minute.
 let voucherCache: { at: number; byCode: Map<string, RuijieVoucher> } | null = null;
-const VOUCHER_CACHE_MS = 60_000;
+const VOUCHER_CACHE_MS = 30_000;
+const USAGE_ROSTER_MAX_AGE_MS = 120_000;
 
-async function ruijieVoucherByCode(rawCode: string): Promise<RuijieVoucher | null> {
+async function ruijieVoucherByCode(
+  rawCode: string,
+  opts: { maxAgeMs?: number } = {}
+): Promise<RuijieVoucher | null> {
   const code = rawCode.trim().toLowerCase();
   if (!code || !isRuijieCloudConfigured()) return null;
+  const maxAgeMs = opts.maxAgeMs ?? USAGE_ROSTER_MAX_AGE_MS;
   if (!voucherCache || Date.now() - voucherCache.at >= VOUCHER_CACHE_MS) {
     try {
       // Shared, cross-worker snapshot (TTL 120s, serve-stale) — never pull
       // the whole roster from this polling endpoint.
-      const { vouchers: all } = await getRuijieRoster();
+      const { vouchers: all } = await getRuijieRoster({ maxAgeMs });
       const byCode = new Map<string, RuijieVoucher>();
       for (const v of all) {
         const key = (v.voucherCode || v.codeNo || '').trim().toLowerCase();
@@ -223,6 +228,15 @@ async function ruijieVoucherByCode(rawCode: string): Promise<RuijieVoucher | nul
     }
   }
   return voucherCache.byCode.get(code) ?? null;
+}
+
+/**
+ * Drop the local voucher-by-code map so the next lookup rebuilds it from the
+ * (possibly just-invalidated) shared roster. Used after a renewal/reset so the
+ * customer's /data poll sees fresh counters immediately. No Ruijie call here.
+ */
+export function invalidateUsageVoucherCache(): void {
+  voucherCache = null;
 }
 
 // Test-only: both module caches outlive a single request by design.
@@ -461,7 +475,16 @@ usageRouter.get('/', usageLimiter, async (req: Request, res: Response) => {
     // configured / unreachable / the code is unknown there). Consulted first:
     // it is the number the gateway enforces and the only one that exists
     // without a local MAC binding.
-    const rv = await ruijieVoucherByCode(row.code);
+    // If this voucher was renewed moments ago, prefer a fresh roster so the
+    // reset quota/counters show up on the next /data poll. Still ONE shared,
+    // coalesced refresh (quota-guarded, 5 pages+token = 6 calls) ? never a
+    // per-device pull. 60s maxAge keeps us inside the Ruijie minute budget.
+    const renewedAtMs = row.last_renewed_at ? new Date(row.last_renewed_at).getTime() : NaN;
+    const renewedRecently = Number.isFinite(renewedAtMs) && (Date.now() - renewedAtMs) < 2 * 60 * 1000;
+    if (renewedRecently) invalidateUsageVoucherCache();
+    const rv = await ruijieVoucherByCode(row.code, {
+      maxAgeMs: renewedRecently ? 60_000 : USAGE_ROSTER_MAX_AGE_MS,
+    });
 
     // Admin-console cancellation/expiry can beat the local status sweep. If
     // Ruijie itself says the voucher is disabled, or that it has expired while

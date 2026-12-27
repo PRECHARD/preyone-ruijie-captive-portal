@@ -1,4 +1,6 @@
 import { Router, Request, Response } from 'express';
+import { invalidateRuijieRoster } from '../services/ruijieRoster';
+import { invalidateUsageVoucherCache } from './usage';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
@@ -1386,6 +1388,12 @@ adminRouter.post('/vouchers/:id/renew', requirePermission(PERMISSIONS.COMPANY_AD
     }
 
     await client.query('COMMIT');
+
+    // Renewal changed DB state and reset Ruijie counters; drop cached roster/
+    // usage maps so the next /data poll sees the fresh quota immediately.
+    // No Ruijie call here ? the next read does ONE coalesced refresh.
+    invalidateUsageVoucherCache();
+    void invalidateRuijieRoster().catch(() => undefined);
 
     await recordAuditLog(
       req.adminUser!.id,

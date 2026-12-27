@@ -2457,6 +2457,29 @@
 
         $('lastUpdated').textContent = 'Updated ' + fmtClock(Date.now()) + ' · refreshes every 15s';
 
+        // A renewal updates the local DB instantly but the Ruijie counters may
+        // lag until the next shared roster refresh. Detect the transition from
+        // the DB-backed renewal fields (no extra Ruijie calls) and announce it.
+        if (!quiet) {
+          var renewalKey = 'renewal:' + String(j.voucherCode || '').toLowerCase() + ':' + renewalCount + ':' + String(j.lastRenewedAt || '');
+          var prevMeta = (voucherMeta()[String(j.voucherCode || '').toLowerCase()] || null);
+          var prevCount = prevMeta ? Number(prevMeta.renewalCount || 0) : null;
+          var prevRenewedAt = prevMeta ? String(prevMeta.lastRenewedAt || '') : '';
+          var renewedNow = renewalCount > 0 && prevCount !== null && (
+            renewalCount > prevCount ||
+            (String(j.lastRenewedAt || '') !== '' && String(j.lastRenewedAt || '') !== prevRenewedAt)
+          );
+          if (renewedNow && !seen(renewalKey)) {
+            var holderLabel = j && j.holderName ? String(j.holderName).trim() : '';
+            var pkgLabel = j && j.packageTier ? String(j.packageTier) : 'your voucher';
+            var renewBody = (holderLabel ? holderLabel + ', ' : '') +
+              pkgLabel + ' has been renewed. Your quota and validity have been reset.' +
+              (j.totalMB != null ? ' Bundle: ' + fmtMB(j.totalMB) + '.' : '') +
+              (j.expiresAt ? ' Valid until ' + fmtWhen(j.expiresAt) + '.' : '');
+            notify(renewalKey, 'VOUCHER RENEWED', renewBody, 'warn');
+          }
+        }
+
         // ── Advisory + threshold alerting ──
         if (exhausted) {
           setAlert('over', 'BUNDLE EXHAUSTED',

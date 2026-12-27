@@ -236,6 +236,23 @@ export async function getRuijieRoster(options: GetRuijieRosterOptions = {}): Pro
   }
 }
 
+/**
+ * Mark the shared roster stale after a mutation (renewal/reset) so the next
+ * read performs ONE coalesced refresh. No Ruijie call is made here; the quota
+ * guard still applies to the eventual refresh.
+ */
+export async function invalidateRuijieRoster(): Promise<void> {
+  memory = null;
+  try {
+    await pool.query(
+      `UPDATE ruijie_roster_cache SET fetched_at = to_timestamp(0) WHERE id = 1`
+    );
+  } catch {
+    // Best-effort: memory is already cleared for this worker, and other
+    // workers will refresh once their own snapshot ages out.
+  }
+}
+
 /** Test-only: drop the process-local snapshot and any in-flight pull. */
 export function __resetRuijieRosterForTests(): void {
   memory = null;
