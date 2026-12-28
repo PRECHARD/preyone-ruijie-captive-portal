@@ -1593,6 +1593,38 @@ adminRouter.post('/vouchers/:id/speed', requirePermission(PERMISSIONS.COMPANY_AD
 // Record a pending voucher sale as paid. The sale only counts as collected
 // revenue once marked paid. Also drops a PWA notice so the /data portal can
 // tell the client their payment was received.
+// Mark all pending-payment sales in a voucher batch as paid (COMPANY_ADMIN only).
+adminRouter.post('/vouchers/batch/:batchId/mark-paid', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const { batchId } = req.params;
+  if (!batchId) { res.status(400).json({ error: 'batchId required' }); return; }
+  const { rows: sales } = await pool.query(
+    `SELECT s.id, s.voucher_id, s.voucher_code, s.amount, s.currency, s.payment_method, s.payment_reference, s.payment_note
+       FROM sales s JOIN vouchers v ON v.id = s.voucher_id
+      WHERE v.batch_id = $1 AND s.payment_status = 'pending_payment' AND s.voided_at IS NULL
+      ORDER BY s.sold_at ASC`,
+    [batchId]
+  );
+  if (sales.length === 0) { res.status(404).json({ error: 'No pending-payment sales found for this batch' }); return; }
+  const now = new Date().toISOString();
+  const pm = (req.body?.paymentMethod && String(req.body.paymentMethod).trim()) || null;
+  const pr = (req.body?.paymentReference && String(req.body.paymentReference).trim()) || null;
+  const pn = (req.body?.paymentNote && String(req.body.paymentNote).trim()) || null;
+  const marked: any[] = [];
+  for (const sale of sales as any[]) {
+    const { rows: updatedRows } = await pool.query(
+      `UPDATE sales SET payment_status='paid', paid_at=NOW(), paid_by=$2, paid_by_name=$3, payment_method=COALESCE($4,payment_method), payment_reference=COALESCE($5,payment_reference), payment_note=COALESCE($6,payment_note) WHERE id=$1 RETURNING id, voucher_code, amount, currency, payment_status, paid_at, payment_method, payment_reference, payment_note`,
+      [sale.id, req.adminUser!.id, req.adminUser!.fullName, pm, pr, pn]
+    );
+    const updated = updatedRows[0];
+    await pool.query(`UPDATE voucher_payment_notices SET acknowledged_at=NOW() WHERE sale_id=$1 AND kind='pending_payment_reminder' AND acknowledged_at IS NULL`, [sale.id]).catch(() => {});
+    const msg = `Payment received for voucher ${String(updated?.voucher_code || sale.voucher_code || '').toUpperCase()}${updated?.amount != null ? ` ($${Number(updated.amount).toFixed(2)} ${updated.currency || 'USD'})` : ''}. Thank you.`;
+    await pool.query(`INSERT INTO voucher_payment_notices (voucher_code,sale_id,kind,amount,message) VALUES ($1,$2,'payment_received',$3,$4)`, [sale.voucher_code, sale.id, updated?.amount ?? sale.amount ?? null, msg]).catch(() => {});
+    await pool.query(`INSERT INTO system_audit_log (id, actor_id, actor_name, action, entity_type, entity_id, ip_address, detail) VALUES (gen_random_uuid(), $1,$2,'voucher_payment_received','voucher',$3,$4,$5)`, [req.adminUser!.id, req.adminUser!.fullName, sale.voucher_id, req.ip, JSON.stringify({ voucherCode: sale.voucher_code, saleId: sale.id, batchId, amount: updated?.amount ?? sale.amount ?? null, currency: updated?.currency ?? sale.currency ?? 'USD', paidAt: now, source: 'batch_mark_paid' })]).catch(() => {});
+    marked.push(updated);
+  }
+  res.json({ success: true, batchId, count: marked.length, sales: marked });
+});
+
 adminRouter.post('/vouchers/:id/mark-paid', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const paymentMethod = typeof body.paymentMethod === 'string' && body.paymentMethod.trim() ? body.paymentMethod.trim().slice(0, 64) : 'Cash';
@@ -1883,7 +1915,7 @@ adminRouter.get('/pending-payments', requirePermission(PERMISSIONS.COMPANY_ADMIN
   const { rows } = await pool.query(
     `SELECT s.id, s.voucher_id, s.voucher_code, s.amount, s.currency, s.payment_status, s.payment_method,
             s.payment_reference, s.payment_note, s.sold_at, s.sold_by_name, s.paid_at,
-            v.package_tier, v.holder_name, v.holder_phone, v.is_disabled, v.expires_at,
+            v.package_tier, v.holder_name, v.holder_phone, v.is_disabled, v.expires_at, v.batch_id,
             vs.status AS voucher_status
        FROM sales s
        LEFT JOIN vouchers v ON v.id = s.voucher_id

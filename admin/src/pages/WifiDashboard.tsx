@@ -274,6 +274,22 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
       .catch(() => {});
   }, []);
 
+  const markPendingBatchPaid = async (batchId: string) => {
+    if (!batchId || markingPaidId) return;
+    setMarkingPaidId('batch:' + batchId);
+    try {
+      const r: any = await api.post(`/vouchers/batch/${batchId}/mark-paid`, {});
+      showToast({ type: 'success', title: 'Batch payment recorded', message: `${r?.count || 0} voucher(s) in batch marked as paid.` });
+      const p = await api.get<any>('/pending-payments').catch(() => null);
+      if (p && typeof p === 'object') setPendingPayments(p);
+      load();
+    } catch (err: any) {
+      showToast({ type: 'error', title: 'Could not record batch payment', message: err?.message || 'Failed to mark batch as paid.' });
+    } finally {
+      setMarkingPaidId(null);
+    }
+  };
+
   const markPendingPaid = async (voucherId: string) => {
     if (!voucherId || markingPaidId) return;
     setMarkingPaidId(voucherId);
@@ -953,9 +969,16 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
                             <td>{p.sold_at ? new Date(p.sold_at).toLocaleString() : '-'}</td>
                             <td>{p.sold_by_name || '-'}</td>
                             <td>
-                              <button className="btn-primary" style={{ padding: '4px 10px', fontSize: 12 }} disabled={markingPaidId === p.voucher_id} onClick={() => markPendingPaid(p.voucher_id)}>
-                                {markingPaidId === p.voucher_id ? 'Recording...' : 'Mark Paid'}
-                              </button>
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <button className="btn-primary" style={{ padding: '4px 10px', fontSize: 12 }} disabled={markingPaidId === p.voucher_id} onClick={() => markPendingPaid(p.voucher_id)}>
+                                  {markingPaidId === p.voucher_id ? 'Recording...' : 'Mark Paid'}
+                                </button>
+                                {p.batch_id ? (
+                                  <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: 12 }} disabled={markingPaidId === ('batch:' + p.batch_id)} onClick={() => markPendingBatchPaid(p.batch_id)}>
+                                    {markingPaidId === ('batch:' + p.batch_id) ? 'Recording...' : 'Mark Batch Paid'}
+                                  </button>
+                                ) : null}
+                              </div>
                             </td>
                           </tr>
                         ))}
