@@ -197,6 +197,21 @@ export default function MySales() {
     [filteredSales]
   );
 
+  // Remaining pending balance for each credit batch, so the ledger can show the
+  // exact amount owed for the whole batch next to each voucher.
+  const pendingBatchTotals = useMemo(() => {
+    const map = new Map<string, { count: number; total: number }>();
+    for (const s of saleList) {
+      if (s.voided_at || s.payment_status !== 'pending_payment' || !s.batch_id) continue;
+      const key = String(s.batch_id);
+      const entry = map.get(key) || { count: 0, total: 0 };
+      entry.count += 1;
+      entry.total += saleAmount(s);
+      map.set(key, entry);
+    }
+    return map;
+  }, [saleList]);
+
   const packageBreakdown = useMemo(() => {
     const map: Record<string, { count: number; total: number }> = {};
     liveSales.forEach((s: any) => {
@@ -286,6 +301,13 @@ export default function MySales() {
           <span className="glass-stat__meta">
             {sales?.currency || 'USD'} · collected lifetime
             {sales?.pendingCount ? ` · $${money(sales.pendingAmount).toFixed(2)} pending` : ''}
+          </span>
+        </div>
+        <div className="glass-stat">
+          <span className="glass-stat__label">Pending Payments</span>
+          <span className="glass-stat__value" style={{ color: '#fcd34d' }}>${money(sales?.pendingAmount).toFixed(2)}</span>
+          <span className="glass-stat__meta">
+            {sales?.pendingCount || 0} credit voucher(s) awaiting payment
           </span>
         </div>
         <div className="glass-stat">
@@ -463,7 +485,22 @@ export default function MySales() {
             ) : (
               <Table
                 columns={[
-                  { key: 'code', label: 'Code', width: '120px', render: (r: any) => <span className="code-cell">{r.code || r.voucher_code}</span> },
+                  { key: 'code', label: 'Code', width: '150px', render: (r: any) => {
+                    const bt = r.batch_id ? pendingBatchTotals.get(String(r.batch_id)) : null;
+                    return (
+                      <div>
+                        <span className="code-cell">{r.code || r.voucher_code}</span>
+                        {r.payment_status === 'pending_payment' && r.batch_id && (
+                          <div style={{ fontSize: 10, color: '#fcd34d', marginTop: 2, lineHeight: 1.5 }}>
+                            Batch {String(r.batch_id).slice(0, 8)} · {bt?.count || 1} pending · ${money(bt?.total ?? saleAmount(r)).toFixed(2)} owed
+                          </div>
+                        )}
+                        {r.payment_status === 'pending_payment' && r.payment_note && (
+                          <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>Note: {r.payment_note}</div>
+                        )}
+                      </div>
+                    );
+                  } },
                   { key: 'sale_type', label: 'Type', width: '90px', render: (r: any) =>
                     r.voided_at
                       ? <Badge variant="rejected">Voided</Badge>

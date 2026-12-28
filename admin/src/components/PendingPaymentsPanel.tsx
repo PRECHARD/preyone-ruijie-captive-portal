@@ -21,6 +21,12 @@ interface PendingSale {
   batch_id?: string | null;
   batch_index?: number | null;
   batch_count?: number | null;
+  /** Totals across all remaining pending sales in the same batch. */
+  batch_pending_total?: number | null;
+  batch_pending_count?: number | null;
+  voucher_price_amount?: number | null;
+  /** Full face value of the batch (price x batch_count) when known. */
+  batch_expected_total?: number | null;
 }
 
 interface PendingResponse {
@@ -44,9 +50,12 @@ function shortBatch(id?: string | null): string {
 export default function PendingPaymentsPanel({
   onChanged,
   refreshToken,
+  heading = 'card',
 }: {
   onChanged?: () => void;
   refreshToken?: number;
+  /** 'section' uses the page-level section-head UI (same as Voucher List / Approvals). */
+  heading?: 'section' | 'card';
 }) {
   const [data, setData] = useState<PendingResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -149,18 +158,19 @@ export default function PendingPaymentsPanel({
     });
   };
 
-  const openBatch = (batchId: string, rows: PendingSale[]) => {
+  const openBatch = (batchId: string, rows: PendingSale[], amountLabel?: string, count?: number) => {
     const methods = new Set(rows.map((r) => String(r.payment_method || 'Cash')));
     const sameMethod = methods.size === 1 ? [...methods][0] : 'Cash';
     setMethod(COLLECT_METHODS.includes(sameMethod) ? sameMethod : 'Cash');
     setReference('');
     setNote('');
     setFormError('');
+    const total = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
     setModal({
       mode: 'batch',
       batchId,
-      batchCount: rows.length,
-      amountLabel: money(rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)),
+      batchCount: count ?? rows.length,
+      amountLabel: amountLabel || money(total),
       defaultMethod: sameMethod,
     });
   };
@@ -219,8 +229,10 @@ export default function PendingPaymentsPanel({
   }
 
   const currency = pending.find((p) => p.currency)?.currency || 'USD';
+  const batchCount = new Set(pending.map((p) => p.batch_id).filter(Boolean)).size;
+  const isSection = heading === 'section';
 
-  return (
+  const card = (
     <div
       className="card"
       style={{
@@ -240,18 +252,26 @@ export default function PendingPaymentsPanel({
           borderBottom: '1px solid var(--border)',
         }}
       >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 999, background: '#f59e0b', boxShadow: '0 0 10px rgba(245,158,11,0.7)' }} />
-            Pending Payments
-            <span style={{ fontSize: 11, fontWeight: 700, color: '#fcd34d', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)', borderRadius: 999, padding: '2px 8px' }}>
-              {data.count}
-            </span>
+        {isSection ? (
+          <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+            <span style={{ color: '#fcd34d', fontWeight: 700 }}>{money(data.totalAmount, currency)} owed</span>
+            {' · '}{data.count} pending voucher(s){batchCount ? ` · ${batchCount} batch${batchCount === 1 ? '' : 'es'}` : ''}
+            {' · '}issued on credit, not counted as collected revenue until marked paid
           </div>
-          <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
-            {money(data.totalAmount, currency)} owed · issued on credit, not counted as collected revenue until marked paid
+        ) : (
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
+              <span style={{ width: 8, height: 8, borderRadius: 999, background: '#f59e0b', boxShadow: '0 0 10px rgba(245,158,11,0.7)' }} />
+              Pending Payments
+              <span style={{ fontSize: 11, fontWeight: 700, color: '#fcd34d', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)', borderRadius: 999, padding: '2px 8px' }}>
+                {data.count}
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
+              {money(data.totalAmount, currency)} owed · issued on credit, not counted as collected revenue until marked paid
+            </div>
           </div>
-        </div>
+        )}
         <button type="button" className="btn-sm" onClick={() => { void load(); }} disabled={loading}>
           {loading ? 'Refreshing…' : 'Refresh'}
         </button>
@@ -280,15 +300,27 @@ export default function PendingPaymentsPanel({
               const rowKey = String(p.id || p.sale_id || p.voucher_id);
               const isFirstInBatch = !!batchId && firstRowByBatch.get(batchId) === rowKey;
               const inBatch = batchId ? batchCounts.get(batchId) || 0 : 0;
-              const showBatchAction = isFirstInBatch && (inBatch > 1 || Number(p.batch_count || 0) > 1);
               const batchRows = batchId ? pending.filter((x) => x.batch_id === batchId) : [];
+              const batchPendingTotal = p.batch_pending_total != null
+                ? Number(p.batch_pending_total)
+                : batchRows.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+              const batchPendingCount = p.batch_pending_count != null ? Number(p.batch_pending_count) : inBatch;
+              const batchExpectedTotal = p.batch_expected_total != null ? Number(p.batch_expected_total) : null;
+              const showBatchAction = isFirstInBatch && (batchPendingCount > 1 || Number(p.batch_count || 0) > 1);
               return (
                 <tr key={p.id || p.sale_id || p.voucher_id}>
                   <td>
                     <span className="code-cell">{String(p.voucher_code || '').toLowerCase()}</span>
                     {batchId && (
-                      <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>
-                        Batch {shortBatch(batchId)}{p.batch_count ? ` · ${inBatch}/${p.batch_count}` : ''}
+                      <div
+                        title={`Batch ${batchId}`}
+                        style={{ fontSize: 10, color: '#fcd34d', marginTop: 2, lineHeight: 1.5 }}
+                      >
+                        Batch {shortBatch(batchId)} · {batchPendingCount}/{p.batch_count || batchPendingCount} pending
+                        {' · '}{money(batchPendingTotal, p.currency)} owed
+                        {batchExpectedTotal != null && batchExpectedTotal > batchPendingTotal
+                          ? ` of ${money(batchExpectedTotal, p.currency)}`
+                          : ''}
                       </div>
                     )}
                   </td>
@@ -326,10 +358,10 @@ export default function PendingPaymentsPanel({
                           className="btn-secondary"
                           style={{ padding: '4px 10px', fontSize: 12 }}
                           disabled={submitting}
-                          title={`Mark all ${inBatch || Number(p.batch_count || 0)} pending voucher(s) in this batch as paid`}
-                          onClick={() => openBatch(batchId, batchRows)}
+                          title={`Mark all ${batchPendingCount} pending voucher(s) in this batch as paid — total ${money(batchPendingTotal, p.currency)}`}
+                          onClick={() => openBatch(batchId, batchRows, money(batchPendingTotal, p.currency), batchPendingCount)}
                         >
-                          Mark Batch Paid ({inBatch || Number(p.batch_count || 0)})
+                          Mark Batch Paid ({batchPendingCount}) · {money(batchPendingTotal, p.currency)}
                         </button>
                       )}
                     </div>
@@ -410,6 +442,23 @@ export default function PendingPaymentsPanel({
           </div>
         )}
       </Modal>
+    </div>
+  );
+
+  if (!isSection) return card;
+
+  return (
+    <div style={{ marginTop: '2rem' }}>
+      <div className="section-head">
+        <h2 className="section-head-title">Pending Payments</h2>
+        <p className="section-head-desc">
+          Vouchers issued on credit awaiting collection
+          {' · '}{data.count} pending
+          {batchCount ? ` · ${batchCount} batch${batchCount === 1 ? '' : 'es'}` : ''}
+          {' · '}{money(data.totalAmount, currency)} owed
+        </p>
+      </div>
+      {card}
     </div>
   );
 }

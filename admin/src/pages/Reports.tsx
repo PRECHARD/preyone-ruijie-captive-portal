@@ -275,6 +275,20 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
 
   if (loading) return <Spinner />;
 
+  // Pending credit sales + per-batch remaining totals for the Staff Sales tab.
+  const staffAllSales: any[] = staffSales?.allSales || [];
+  const staffPendingSales = staffAllSales.filter((s: any) => !s.voided_at && s.payment_status === 'pending_payment');
+  const staffPendingTotal = staffPendingSales.reduce((sum: number, s: any) => sum + (Number(s.amount ?? s.price_amount) || 0), 0);
+  const staffPendingBatches = new Map<string, { count: number; total: number }>();
+  for (const s of staffPendingSales) {
+    if (!s.batch_id) continue;
+    const key = String(s.batch_id);
+    const entry = staffPendingBatches.get(key) || { count: 0, total: 0 };
+    entry.count += 1;
+    entry.total += Number(s.amount ?? s.price_amount) || 0;
+    staffPendingBatches.set(key, entry);
+  }
+
   // ── Live EcoCash ledger derivations (Revenue tab) ──
   const revenueSummary = revenue?.summary || {};
   const ledgerStatus = (s: any) => String(s || '').toLowerCase();
@@ -456,6 +470,30 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
               {exporting === 'all-staff' ? 'Exporting…' : 'Export All Staff Sales (Excel)'}
             </button>
           </div>
+          {staffPendingSales.length > 0 && (
+            <div
+              className="card"
+              style={{
+                marginBottom: 20,
+                border: '1px solid rgba(245,158,11,0.35)',
+                background: 'linear-gradient(135deg, rgba(245,158,11,0.06), rgba(10,15,29,0.2))',
+              }}
+            >
+              <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: '#fcd34d' }}>Pending Payments</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 2 }}>
+                    {staffPendingSales.length} credit voucher(s) awaiting payment
+                    {staffPendingBatches.size ? ` · ${staffPendingBatches.size} batch${staffPendingBatches.size === 1 ? '' : 'es'}` : ''}
+                    {' · '}not counted as collected revenue until marked paid
+                  </div>
+                </div>
+                <div style={{ fontSize: 20, fontWeight: 800, color: '#fcd34d' }}>
+                  ${staffPendingTotal.toFixed(2)} USD owed
+                </div>
+              </div>
+            </div>
+          )}
           {staffSales.staffSummary?.length > 0 && (
             <div className="card" style={{ marginBottom: 20 }}>
               <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', fontWeight: 600, fontSize: 13 }}>Staff Performance</div>
@@ -515,7 +553,20 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
                             )}
                           </div>
                         </td>
-                        <td><span className="code-cell">{s.code || s.voucher_code}</span></td>
+                        <td>
+                          <span className="code-cell">{s.code || s.voucher_code}</span>
+                          {s.payment_status === 'pending_payment' && s.batch_id && (() => {
+                            const bt = staffPendingBatches.get(String(s.batch_id));
+                            return (
+                              <div style={{ fontSize: 10, color: '#fcd34d', marginTop: 2 }}>
+                                Batch {String(s.batch_id).slice(0, 8)} · {bt?.count || 1} pending · ${Number(bt?.total ?? s.amount ?? 0).toFixed(2)} owed
+                              </div>
+                            );
+                          })()}
+                          {s.payment_status === 'pending_payment' && s.payment_note && (
+                            <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>Note: {s.payment_note}</div>
+                          )}
+                        </td>
                         <td>{s.package_tier || '—'}</td>
                         <td><span className="money money--sm">${Number(s.amount ?? s.price_amount ?? 0).toFixed(2)} USD</span></td>
                         <td>{s.sold_by_name || s.sold_by || '—'}</td>

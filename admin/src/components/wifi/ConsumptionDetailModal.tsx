@@ -5,7 +5,7 @@ import { api } from '../../api/client';
 import Modal from '../Modal';
 import { drawVoucherCanvas } from '../../utils/voucherCard';
 import { formatVoucherExpiry, parseVoucherDate } from '../../utils/voucherExpiry';
-import { shareVoucherJpeg } from '../../utils/voucherShare';
+import { shareVoucherJpeg, voucherUsageUrl } from '../../utils/voucherShare';
 import type { ConsumptionStatus, VoucherConsumptionRow } from '../../types/wifi';
 import './voucherConsumption.css';
 
@@ -259,6 +259,7 @@ export default function ConsumptionDetailModal({ code, row, onClose }: Props) {
         duration_min: v?.duration_min,
       })}`,
       'Connect: https://wifi.preyone.com',
+      `Check usage: ${voucherUsageUrl(code)}`,
       '',
       '_Thank you for choosing Preyone_',
     ].join('\n');

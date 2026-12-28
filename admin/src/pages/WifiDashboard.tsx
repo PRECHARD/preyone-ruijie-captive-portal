@@ -921,7 +921,7 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
               </div>
 
 
-              <PendingPaymentsPanel onChanged={load} />
+              <PendingPaymentsPanel heading="card" onChanged={load} />
               <div className="un-panel">
                 <SectionTitle title="Voucher Usage" sub="Users connected using the vouchers we sold · device · package" />
                 {data.voucherUsage.length === 0 ? (

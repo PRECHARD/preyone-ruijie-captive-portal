@@ -314,6 +314,8 @@ describe('Vouchers Manage actions (company.admin gate)', () => {
     const waUrl = decodeURIComponent(String(openSpy.mock.calls[0][0]));
     expect(waUrl).toContain('*Preyone Voucher*');
     expect(waUrl).toContain('prec-oldcode');
+    expect(waUrl).toContain('Connect: https://wifi.preyone.com');
+    expect(waUrl).toContain('Check usage: https://wifi.preyone.com/data?voucher=prec-oldcode');
     vi.unstubAllGlobals();
   });
 

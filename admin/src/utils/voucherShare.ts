@@ -70,23 +70,36 @@ export function voucherJpegName(code: string): string {
   return `voucher-${safe || 'preyone'}.jpg`;
 }
 
+export const VOUCHER_PORTAL_URL = 'https://wifi.preyone.com';
+export const DATA_USAGE_PORTAL_URL = 'https://wifi.preyone.com/data';
+
+/**
+ * Deep link into the /data usage PWA with the voucher PIN pre-filled so an
+ * installed PWA opens straight onto that voucher's usage page.
+ */
+export function voucherUsageUrl(code: string | null | undefined): string {
+  const pin = String(code || '').trim().toLowerCase();
+  return pin ? `${DATA_USAGE_PORTAL_URL}?voucher=${encodeURIComponent(pin)}` : DATA_USAGE_PORTAL_URL;
+}
+
 /**
  * Fallback message body when a caller passes no `text` override.
  *
- * Kept to the PIN alone when the voucher carries no validity information at
- * all, so existing callers see byte-identical output; when it does, the
- * customer also gets the expiry (formatted through the shared resolver, so it
- * can never read "01/01/1970").
+ * Includes the connect URL and the per-voucher data-usage deep link (PIN
+ * already on the URL) so customers can open the PWA directly on their voucher.
+ * The expiry is formatted through the shared resolver, so it can never read
+ * "01/01/1970".
  */
 function defaultShareText(code: string, data?: VoucherCardData): string {
   const pin = `Voucher PIN: ${String(code).trim().toLowerCase()}`;
-  if (!data) return pin;
+  const footer = `Connect: ${VOUCHER_PORTAL_URL}\nCheck usage: ${voucherUsageUrl(code)}`;
+  if (!data) return `${pin}\n${footer}`;
   const knowsExpiry =
     (data.expires_at != null && data.expires_at !== '') ||
     (data.created_at != null && data.created_at !== '') ||
     Number(data.duration_min) > 0;
-  if (!knowsExpiry) return pin;
-  return `${pin}\nValid until: ${formatVoucherExpiry(data)}`;
+  if (!knowsExpiry) return `${pin}\n${footer}`;
+  return `${pin}\nValid until: ${formatVoucherExpiry(data)}\n${footer}`;
 }
 
 /** Save a Blob to the device via a temporary object URL. */

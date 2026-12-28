@@ -1971,7 +1971,15 @@ adminRouter.get('/pending-payments', requirePermission(PERMISSIONS.COMPANY_ADMIN
       `SELECT s.id, s.id AS sale_id, s.voucher_id, s.voucher_code, s.amount, s.currency, s.payment_status, s.payment_method,
               s.payment_reference, s.payment_note, s.sold_at, s.sold_by_name, s.paid_at,
               v.package_tier, v.holder_name, v.holder_phone, v.is_disabled, v.expires_at, v.batch_id,
-              v.batch_index, v.batch_count, vs.status AS voucher_status
+              v.batch_index, v.batch_count,
+              CASE WHEN v.batch_id IS NULL THEN s.amount
+                   ELSE SUM(s.amount) OVER (PARTITION BY v.batch_id) END::float AS batch_pending_total,
+              CASE WHEN v.batch_id IS NULL THEN 1
+                   ELSE COUNT(*) OVER (PARTITION BY v.batch_id) END::int AS batch_pending_count,
+              v.price_amount::float AS voucher_price_amount,
+              CASE WHEN v.batch_id IS NULL THEN v.price_amount
+                   ELSE v.price_amount * COALESCE(v.batch_count, 1) END::float AS batch_expected_total,
+              vs.status AS voucher_status
          FROM sales s
          LEFT JOIN vouchers v ON v.id = s.voucher_id
          LEFT JOIN voucher_status vs ON vs.id = v.id
@@ -2387,6 +2395,9 @@ adminRouter.get('/my-sales', async (req: Request, res: Response) => {
             v.holder_phone,
             v.created_at AS voucher_created_at,
             v.expires_at,
+            v.batch_id,
+            v.batch_index,
+            v.batch_count,
             a.full_name AS sold_by_name
        FROM sales s
        LEFT JOIN vouchers v ON v.id = s.voucher_id
@@ -2718,6 +2729,7 @@ adminRouter.get('/staff-sales', requirePermission(PERMISSIONS.COMPANY_ADMIN), as
            s.sold_at, s.sold_at AS created_at, s.payment_method, s.payment_reference,
            s.handover_status, s.voided_at, s.payment_status, s.paid_at, s.payment_note,
            v.used_count, v.max_uses, v.created_at AS voucher_created_at,
+           v.batch_id, v.batch_index, v.batch_count,
            s.sold_by, a.full_name AS sold_by_name, a.role AS sold_by_role
     FROM sales s
     LEFT JOIN vouchers v ON v.id = s.voucher_id

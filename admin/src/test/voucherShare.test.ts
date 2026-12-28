@@ -206,13 +206,17 @@ describe('shareVoucherJpeg - default text', () => {
     expect(text).not.toContain('Invalid Date');
   });
 
-  it('stays PIN-only when the voucher carries no validity information', async () => {
+  it('includes connect + /data usage deep link with the PIN even without validity info', async () => {
     const share = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { share, canShare: vi.fn().mockReturnValue(true) });
 
     await shareVoucherJpeg({ data: { code: 'ebywa6' }, code: 'ebywa6', issuedByName: 'Preyone' });
 
-    expect(String(share.mock.calls[0][0].text)).toBe('Voucher PIN: ebywa6');
+    const text = String(share.mock.calls[0][0].text);
+    expect(text).toContain('Voucher PIN: ebywa6');
+    expect(text).toContain('Connect: https://wifi.preyone.com');
+    expect(text).toContain('Check usage: https://wifi.preyone.com/data?voucher=ebywa6');
+    expect(text).not.toContain('Valid until:');
   });
 });
 

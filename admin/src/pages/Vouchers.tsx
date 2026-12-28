@@ -4,7 +4,7 @@ import { api, paymentsApi } from '../api/client';
 import { showToast } from '../utils/toast';
 import { drawVoucherCanvas, voucherSerial } from '../utils/voucherCard';
 import { formatVoucherExpiry, parseVoucherDate } from '../utils/voucherExpiry';
-import { shareVoucherJpeg } from '../utils/voucherShare';
+import { shareVoucherJpeg, openWhatsAppWithText, voucherUsageUrl } from '../utils/voucherShare';
 import jsPDF from 'jspdf';
 import { playVoucherSound, playAlertSound } from '../utils/sound';
 import { isAdminOnlyTier, packagesForMinting } from '../utils/packages';
@@ -1517,6 +1517,7 @@ const codes = a.voucher_data?.codes;
     `Data: ${v.is_uncapped ? 'Unlimited' : (v.data_limit_gb ?? 'Unlimited') + ' GB'}`,
     `Valid until: ${formatVoucherExpiry(v)}`,
     'Connect: https://wifi.preyone.com',
+    `Check usage: ${voucherUsageUrl(v.code)}`,
     '',
     '_Thank you for choosing Preyone_',
   ].join('\n');
@@ -1641,12 +1642,6 @@ const codes = a.voucher_data?.codes;
           </button>
         </div>
       )}
-
-      {/* Pending credit sales — where payments are recorded when clients pay */}
-      <PendingPaymentsPanel
-        refreshToken={pendingRefreshTick}
-        onChanged={() => setPendingRefreshTick(t => t + 1)}
-      />
 
       {/* Create Voucher Form */}
       <div className="card">
@@ -1950,11 +1945,12 @@ const codes = a.voucher_data?.codes;
               <div className="voucher-card-actions-bar" style={{ marginTop: '0.75rem' }}>
                 <button className="btn-action btn-action--wa" onClick={() => {
                   const msg = bulkResults.map((v: any) => {
+                    const pin = lc(v.code);
                     const tier = v.package_tier || 'Custom';
                     const price = v.price_amount ? ' $' + parseFloat(v.price_amount).toFixed(2) : '';
-                    return 'Code: ' + lc(v.code) + ' | ' + tier + price;
-                  }).join('%0A');
-                  window.open('https://wa.me/?text=' + '*Preyone Bulk Vouchers*%0A%0A' + msg + '%0A%0A_Thank you for choosing Preyone_', '_blank');
+                    return `Code: ${pin} | ${tier}${price}\nConnect: https://wifi.preyone.com\nCheck usage: ${voucherUsageUrl(pin)}`;
+                  }).join('\n\n');
+                  openWhatsAppWithText(`*Preyone Bulk Vouchers*\n\n${msg}\n\n_Thank you for choosing Preyone_`);
                 }}>
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
                   WhatsApp
@@ -2038,6 +2034,13 @@ const codes = a.voucher_data?.codes;
         </div>
       )}
 
+      {/* Pending Payments — placed below Pending Approvals, same section-head UI */}
+      <PendingPaymentsPanel
+        heading="section"
+        refreshToken={pendingRefreshTick}
+        onChanged={() => setPendingRefreshTick(t => t + 1)}
+      />
+
       {/* My Approval Requests */}
       {!isMgmt && (
       <div className="card" style={{ marginTop: '1.5rem' }}>
@@ -2085,11 +2088,12 @@ const codes = a.voucher_data?.codes;
                               <div className="voucher-card-actions-bar" style={{ marginTop: 0 }}>
                                 <button className="btn-action btn-action--wa" onClick={() => {
                                   const msg = codes.map((c: string) => {
+                                    const pin = lc(c);
                                     const tier = a.package_tier || 'Custom';
                                     const price = a.price_amount ? ' $' + Number(a.price_amount).toFixed(2) : '';
-                                    return 'Code: ' + c + ' | ' + tier + price;
-                                  }).join('%0A');
-                                  window.open('https://wa.me/?text=' + '*Preyone Vouchers*%0A%0A' + msg + '%0A%0A_Thank you for choosing Preyone_', '_blank');
+                                    return `Code: ${pin} | ${tier}${price}\nConnect: https://wifi.preyone.com\nCheck usage: ${voucherUsageUrl(pin)}`;
+                                  }).join('\n\n');
+                                  openWhatsAppWithText(`*Preyone Vouchers*\n\n${msg}\n\n_Thank you for choosing Preyone_`);
                                 }}>
                                   <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
                                   WhatsApp
@@ -2551,7 +2555,7 @@ const codes = a.voucher_data?.codes;
                     </span>
                     <span className="vd-tile__meta">
                       {v.payment_note ? `Note: ${v.payment_note} · ` : ''}
-                      Record payment in the Pending Payments panel at the top of the Vouchers page.
+                      Record payment in the Pending Payments section below Pending Approvals.
                     </span>
                   </div>
                 )}

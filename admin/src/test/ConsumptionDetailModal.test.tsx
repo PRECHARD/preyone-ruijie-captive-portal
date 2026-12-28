@@ -179,6 +179,8 @@ describe('ConsumptionDetailModal', () => {
     const expected = new Date(Date.parse('2026-10-01T10:00:00.000Z') + 1440 * 60_000).toLocaleDateString();
     expect(text).toContain('Valid until:');
     expect(text).toContain(expected);
+    expect(text).toContain('Connect: https://wifi.preyone.com');
+    expect(text).toContain('Check usage: https://wifi.preyone.com/data?voucher=ebywa6');
     expect(text).not.toContain('1970');
     expect(text).not.toContain('Invalid Date');
 
