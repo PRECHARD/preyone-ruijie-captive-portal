@@ -9,6 +9,7 @@ import { pool } from '../db/pool';
 import { buildRuijieSuccessUrl, WISPrSessionConfig } from '../utils/redirect';
 import { transformToWISPrProfile } from '../utils/wisprTransformer';
 import { sendPortalAccountCreated, sendPortalSignupConfirmation, sendPortalEmailVerification, sendPortalForgotPassword, sendTransitPasswordSetup } from '../services/notificationService';
+import { notifyPendingVoucherActivated } from '../services/pendingPaymentMonitor';
 import { bindDevice, listDevices, unbindDevice, getDeviceLimit, normalizeMac } from '../services/deviceBinding';
 import { setPreyoneCookie } from '../utils/ssoCookie';
 import { formatZimPhone } from '../utils/phone';
@@ -208,6 +209,15 @@ authRouter.post('/signup', signupLimiter, signupValidators, async (req: Request,
       } catch (err) {
         console.warn('[auth] device bind on signup failed (non-fatal):', err instanceof Error ? err.message : err);
       }
+    }
+
+    // If this pending-payment (credit) voucher was just activated/in use, notify admins (non-blocking).
+    if (v.used_count === 0) {
+      void notifyPendingVoucherActivated({
+        voucherId: v.id,
+        voucherCode: canonicalCode,
+        activatedAt: new Date(),
+      });
     }
 
     // Send confirmation email (non-blocking)

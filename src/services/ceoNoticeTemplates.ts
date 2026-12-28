@@ -792,6 +792,81 @@ export function buildPendingPaymentsDigestEmail(payload: {
   return { subject, text, html };
 }
 
+export function buildPendingPaymentActivatedEmail(payload: {
+  voucherCode: string;
+  packageTier?: string | null;
+  amount?: number | null;
+  currency?: string | null;
+  holderName?: string | null;
+  holderPhone?: string | null;
+  soldAt?: string | Date | null;
+  soldByName?: string | null;
+  activatedAt?: string | Date | null;
+  paymentNote?: string | null;
+}): { subject: string; text: string; html: string } {
+  const voucherCode = String(payload.voucherCode || '').toUpperCase();
+  const packageTier = String(payload.packageTier || 'Package');
+  const currency = String(payload.currency || 'USD');
+  const amount = Number(payload.amount || 0);
+  const amountStr = money(amount, currency);
+  const activatedAt = when(payload.activatedAt || new Date());
+  const soldAt = when(payload.soldAt);
+  const holder = [payload.holderName, payload.holderPhone].filter(Boolean).join(' ? ') || '?';
+  const soldBy = payload.soldByName || '?';
+  const note = payload.paymentNote || '';
+  const ctaUrl = appLink('ultranet/vouchers');
+
+  const subject = `Pending-payment voucher activated - ${voucherCode} (${packageTier})`;
+  const html = buildUltranetEmail({
+    preheader: `Pending payment: ${voucherCode} is now activated and in use. ${amountStr} still owed.`,
+    eyebrow: 'Preyone UltraNet WiFi ? Collections Alert',
+    badge: { label: 'PENDING PAYMENT ? IN USE', tone: 'amber' },
+    title: 'Pending-payment voucher is now active',
+    amount: { label: 'AMOUNT STILL OWED', value: amountStr, tone: 'amber' },
+    afterAmountHtml: `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;border-collapse:separate;border-spacing:0;background:${MAIL.panelSoft};border:1px solid rgba(245,158,11,0.24);border-radius:12px;overflow:hidden">
+        <tr>
+          <td style="padding:14px 16px">
+            <div style="font-size:9.5px;line-height:1.4;letter-spacing:1.7px;text-transform:uppercase;color:#fcd34d;font-weight:700">Voucher activated ? Payment still pending</div>
+            <div style="margin-top:6px;font-size:16px;line-height:1.35;font-weight:700;color:${MAIL.text}">This voucher was sold on credit and is now being used</div>
+            <div style="margin-top:6px;font-size:13px;line-height:1.7;color:${MAIL.muted}">The client has activated the voucher. Collect payment and mark it as received in Admin so revenue is recorded correctly.</div>
+          </td>
+        </tr>
+      </table>`,
+    details: [
+      ['Voucher', voucherCode],
+      ['Package', packageTier],
+      ['Holder', holder],
+      ['Amount owed', amountStr],
+      ['Sold at', soldAt],
+      ['Sold by', soldBy],
+      ['Activated / in use', activatedAt],
+      ['Revenue status', 'Not counted until marked paid'],
+    ],
+    bodyHtml: `<p style="margin:0;font-size:13px;line-height:1.7;color:${MAIL.muted}">A voucher issued as <strong style="color:${MAIL.text}">pending payment (sold on credit)</strong> has been activated and is now in use.${note ? `<br><br><strong style="color:${MAIL.text}">Note:</strong> ${esc(note)}` : ''}</p>`,
+    cta: { label: 'Open Vouchers & Mark Paid', url: ctaUrl },
+    footerNote: 'pending payment activation alert',
+  });
+
+  const text = [
+    subject,
+    '',
+    `Voucher: ${voucherCode}`,
+    `Package: ${packageTier}`,
+    `Holder: ${holder}`,
+    `Amount owed: ${amountStr}`,
+    `Sold at: ${soldAt}`,
+    `Sold by: ${soldBy}`,
+    `Activated / in use: ${activatedAt}`,
+    'Revenue status: not counted until marked paid',
+    note ? `Note: ${note}` : '',
+    '',
+    `Open vouchers & mark paid: ${ctaUrl}`,
+  ].filter(Boolean).join('\n');
+
+  return { subject, text, html };
+}
+
 export function buildTestNoticeEmail(kind: 'sale' | 'depletion' | 'fup' = 'sale'): {
   subject: string;
   html: string;

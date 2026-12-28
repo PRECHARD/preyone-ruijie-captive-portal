@@ -2538,6 +2538,8 @@ const SQL = `
         updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS activation_notice_sent_at TIMESTAMPTZ;
+
       INSERT INTO settings (key, value)
       VALUES ('pending_payment_recipients', '')
       ON CONFLICT (key) DO NOTHING;

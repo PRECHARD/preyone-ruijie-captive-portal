@@ -2,7 +2,7 @@
 import { getRuijieRoster } from "./ruijieRoster";
 import { isRuijieCloudConfigured } from "./ruijieCloud";
 import { sendMail } from "./notificationService";
-import { buildPendingPaymentsDigestEmail } from "./ceoNoticeTemplates";
+import { buildPendingPaymentsDigestEmail, buildPendingPaymentActivatedEmail } from "./ceoNoticeTemplates";
 
 const SWEEP_MS = 10 * 60 * 1000;
 let lastSweep = 0;
@@ -148,3 +148,55 @@ export function startPendingPaymentMonitor() {
   setInterval(run, SWEEP_MS);
 }
 
+
+
+export async function notifyPendingVoucherActivated(input: {
+  voucherId: string;
+  voucherCode: string;
+  activatedAt?: Date;
+}): Promise<void> {
+  try {
+    const { rows } = await pool.query(
+      `SELECT s.id AS sale_id, s.amount, s.currency, s.sold_at, s.sold_by_name, s.payment_note, s.activation_notice_sent_at,
+              v.code AS voucher_code, v.package_tier, v.holder_name, v.holder_phone
+         FROM sales s
+         JOIN vouchers v ON v.id = s.voucher_id
+        WHERE s.voucher_id = $1 AND s.payment_status = 'pending_payment' AND s.voided_at IS NULL
+        ORDER BY s.sold_at DESC
+        LIMIT 1`,
+      [input.voucherId]
+    );
+    const sale = (rows as any[])[0];
+    if (!sale || sale.activation_notice_sent_at) return;
+
+    const { subject, text, html } = buildPendingPaymentActivatedEmail({
+      voucherCode: sale.voucher_code || input.voucherCode,
+      packageTier: sale.package_tier || null,
+      amount: Number(sale.amount || 0),
+      currency: sale.currency || 'USD',
+      holderName: sale.holder_name || null,
+      holderPhone: sale.holder_phone || null,
+      soldAt: sale.sold_at || null,
+      soldByName: sale.sold_by_name || null,
+      activatedAt: input.activatedAt || new Date(),
+      paymentNote: sale.payment_note || null,
+    });
+
+    const recipients = await getRecipients();
+    let sent = false;
+    for (const to of recipients) {
+      try {
+        const ok = await sendMail(to, subject, html, undefined, undefined, undefined, undefined, text);
+        sent = sent || ok;
+      } catch (err) {
+        console.error("[pending-payment] activation notice send failed:", err);
+      }
+    }
+
+    if (sent || recipients.length === 0) {
+      await pool.query(`UPDATE sales SET activation_notice_sent_at = NOW() WHERE id = $1 AND activation_notice_sent_at IS NULL`, [sale.sale_id]).catch(() => {});
+    }
+  } catch (err) {
+    console.error("[pending-payment] activation notice error:", err);
+  }
+}
