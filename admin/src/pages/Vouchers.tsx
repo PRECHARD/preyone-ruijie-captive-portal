@@ -209,6 +209,7 @@ export default function Vouchers() {
   const [bulkPrice, setBulkPrice] = useState('');
   const [bulkPayMethod, setBulkPayMethod] = useState('Cash');
   const [bulkPayRef, setBulkPayRef] = useState('');
+  const [bulkPendingPayment, setBulkPendingPayment] = useState(false);
   const [bulkStatus, setBulkStatus] = useState<{ type: string; msg: string } | null>(null);
   const [bulkCreating, setBulkCreating] = useState(false);
   const [bulkResults, setBulkResults] = useState<any>(null);
@@ -980,6 +981,8 @@ const codes = a.voucher_data?.codes;
         packageTier: bulkTier,
         priceAmount: bulkPrice ? parseFloat(bulkPrice) : undefined,
         paymentMethod: bulkPayMethod,
+        pendingPayment: bulkPendingPayment,
+        paymentNote: bulkPendingPayment ? (bulkPayRef.trim() || undefined) : undefined,
         paymentReference: IS_MOBILE_MONEY(bulkPayMethod) ? bulkPayRef.trim() : undefined,
         holderName: hName.trim() || undefined,
         holderPhone: hPhone.trim() || undefined,
@@ -1683,12 +1686,35 @@ const codes = a.voucher_data?.codes;
               </div>
             )}
             {!isRailMethod(vPayMethod) && (
-              <div className="vcb-meta" style={{ minWidth: 220 }}>
+              <div className="vcb-meta" style={{ minWidth: 210 }}>
                 <label>Collection</label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.78rem', color: 'var(--text-secondary)', minHeight: '2.3rem' }}>
-                  <input type="checkbox" checked={vPendingPayment} onChange={e => setVPendingPayment(e.target.checked)} disabled={createDisabled || !selectedPkg} />
-                  Client will pay later (pending)
-                </label>
+                <button
+                  type="button"
+                  onClick={() => setVPendingPayment(v => !v)}
+                  disabled={createDisabled || !selectedPkg}
+                  aria-pressed={vPendingPayment}
+                  style={{
+                    height: '2.3rem',
+                    padding: '0 14px',
+                    borderRadius: 999,
+                    border: vPendingPayment ? '1px solid rgba(245,158,11,0.65)' : '1px solid rgba(0,229,255,0.22)',
+                    background: vPendingPayment ? 'linear-gradient(135deg, rgba(245,158,11,0.22), rgba(245,158,11,0.08))' : 'rgba(0,229,255,0.04)',
+                    color: vPendingPayment ? '#fcd34d' : '#9bdde8',
+                    fontSize: '0.76rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.02em',
+                    cursor: (createDisabled || !selectedPkg) ? 'not-allowed' : 'pointer',
+                    boxShadow: vPendingPayment ? '0 0 0 1px rgba(245,158,11,0.12), 0 0 18px rgba(245,158,11,0.12)' : 'inset 0 0 0 1px rgba(0,229,255,0.04)',
+                    transition: 'all 160ms ease',
+                    whiteSpace: 'nowrap',
+                  }}
+                  title={vPendingPayment ? 'Voucher will be issued now; payment will be collected later.' : 'Mark as pending if the client will pay later.'}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: 999, background: vPendingPayment ? '#f59e0b' : '#34d399', boxShadow: vPendingPayment ? '0 0 10px rgba(245,158,11,0.7)' : '0 0 10px rgba(52,211,153,0.55)' }} />
+                    {vPendingPayment ? 'Pay later (pending)' : 'Payment collected'}
+                  </span>
+                </button>
               </div>
             )}
             <button type="submit" className="btn-primary" disabled={createDisabled}>
@@ -1817,6 +1843,38 @@ const codes = a.voucher_data?.codes;
               <div className="form-field" style={{ maxWidth: 200 }}>
                 <label>Pesepay Reference</label>
                 <input type="text" className="stepper-input" value={bulkPayRef} placeholder="e.g. MP2609... or txn id" onChange={e => setBulkPayRef(e.target.value)} />
+              </div>
+            )}
+            {!isRailMethod(bulkPayMethod) && (
+              <div className="form-field" style={{ minWidth: 210 }}>
+                <label>Collection</label>
+                <button
+                  type="button"
+                  onClick={() => setBulkPendingPayment(v => !v)}
+                  disabled={bulkCreating}
+                  aria-pressed={bulkPendingPayment}
+                  style={{
+                    height: '2.3rem',
+                    padding: '0 14px',
+                    borderRadius: 999,
+                    border: bulkPendingPayment ? '1px solid rgba(245,158,11,0.65)' : '1px solid rgba(0,229,255,0.22)',
+                    background: bulkPendingPayment ? 'linear-gradient(135deg, rgba(245,158,11,0.22), rgba(245,158,11,0.08))' : 'rgba(0,229,255,0.04)',
+                    color: bulkPendingPayment ? '#fcd34d' : '#9bdde8',
+                    fontSize: '0.76rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.02em',
+                    cursor: bulkCreating ? 'not-allowed' : 'pointer',
+                    boxShadow: bulkPendingPayment ? '0 0 0 1px rgba(245,158,11,0.12), 0 0 18px rgba(245,158,11,0.12)' : 'inset 0 0 0 1px rgba(0,229,255,0.04)',
+                    transition: 'all 160ms ease',
+                    whiteSpace: 'nowrap',
+                  }}
+                  title={bulkPendingPayment ? 'Voucher will be issued now; payment will be collected later.' : 'Mark as pending if the client will pay later.'}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: 999, background: bulkPendingPayment ? '#f59e0b' : '#34d399', boxShadow: bulkPendingPayment ? '0 0 10px rgba(245,158,11,0.7)' : '0 0 10px rgba(52,211,153,0.55)' }} />
+                    {bulkPendingPayment ? 'Pay later (pending)' : 'Payment collected'}
+                  </span>
+                </button>
               </div>
             )}
             <button type="submit" className="btn-primary" disabled={bulkCreating || (needsClockIn && !isClockedIn && !bulkTier)} style={{ flexShrink: 0, height: '2.3rem' }}>
