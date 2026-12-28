@@ -57,6 +57,7 @@ import {
   type RuijieVoucherSyncResult,
 } from '../services/ruijieVoucherAdmin';
 import { normalizeHolderName, normalizeHolderPhone, toRuijieHolderFields } from '../services/voucherHolder';
+import { notifyPendingPaymentCreated } from '../services/pendingPaymentMonitor';
 import { sendSupportReply } from '../services/supportMail';
 import {
   appendSupportSent,
@@ -467,6 +468,11 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
         [rows[0].id, rows[0].code, soldBy, req.adminUser!.fullName, priceAmount, 'USD', saleMethod, saleReference, paymentNoteValue]
       );
       pendingSaleId = sale?.rows?.[0]?.id ? String(sale.rows[0].id) : null;
+      if (pendingSaleId) {
+        void notifyPendingPaymentCreated({ saleIds: [pendingSaleId] }).catch((err) => {
+          console.error('[pending-payment] single create notice failed', err);
+        });
+      }
     } else {
       const sale = await pool.query(
         `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference, payment_status)
@@ -1594,44 +1600,85 @@ adminRouter.post('/vouchers/:id/speed', requirePermission(PERMISSIONS.COMPANY_AD
 // revenue once marked paid. Also drops a PWA notice so the /data portal can
 // tell the client their payment was received.
 // Mark all pending-payment sales in a voucher batch as paid (COMPANY_ADMIN only).
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 adminRouter.post('/vouchers/batch/:batchId/mark-paid', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
   const { batchId } = req.params;
-  if (!batchId) { res.status(400).json({ error: 'batchId required' }); return; }
-  const { rows: sales } = await pool.query(
-    `SELECT s.id, s.voucher_id, s.voucher_code, s.amount, s.currency, s.payment_method, s.payment_reference, s.payment_note
-       FROM sales s JOIN vouchers v ON v.id = s.voucher_id
-      WHERE v.batch_id = $1 AND s.payment_status = 'pending_payment' AND s.voided_at IS NULL
-      ORDER BY s.sold_at ASC`,
-    [batchId]
-  );
-  if (sales.length === 0) { res.status(404).json({ error: 'No pending-payment sales found for this batch' }); return; }
+  if (!batchId || !UUID_RE.test(batchId)) { res.status(400).json({ error: 'A valid batchId is required' }); return; }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const pm = typeof body.paymentMethod === 'string' && body.paymentMethod.trim() ? body.paymentMethod.trim().slice(0, 64) : null;
+  const pr = typeof body.paymentReference === 'string' && body.paymentReference.trim() ? body.paymentReference.trim().slice(0, 128) : null;
+  const pn = typeof body.paymentNote === 'string' && body.paymentNote.trim() ? body.paymentNote.trim().slice(0, 240) : null;
   const now = new Date().toISOString();
-  const pm = (req.body?.paymentMethod && String(req.body.paymentMethod).trim()) || null;
-  const pr = (req.body?.paymentReference && String(req.body.paymentReference).trim()) || null;
-  const pn = (req.body?.paymentNote && String(req.body.paymentNote).trim()) || null;
-  const marked: any[] = [];
-  for (const sale of sales as any[]) {
-    const { rows: updatedRows } = await pool.query(
-      `UPDATE sales SET payment_status='paid', paid_at=NOW(), paid_by=$2, paid_by_name=$3, payment_method=COALESCE($4,payment_method), payment_reference=COALESCE($5,payment_reference), payment_note=COALESCE($6,payment_note) WHERE id=$1 RETURNING id, voucher_code, amount, currency, payment_status, paid_at, payment_method, payment_reference, payment_note`,
-      [sale.id, req.adminUser!.id, req.adminUser!.fullName, pm, pr, pn]
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: sales } = await client.query(
+      `SELECT s.id, s.voucher_id, s.voucher_code, s.amount, s.currency, s.payment_method, s.payment_reference, s.payment_note
+         FROM sales s JOIN vouchers v ON v.id = s.voucher_id
+        WHERE v.batch_id = $1 AND s.payment_status = 'pending_payment' AND s.voided_at IS NULL
+        ORDER BY s.sold_at ASC
+        FOR UPDATE OF s`,
+      [batchId]
     );
-    const updated = updatedRows[0];
-    await pool.query(`UPDATE voucher_payment_notices SET acknowledged_at=NOW() WHERE sale_id=$1 AND kind='pending_payment_reminder' AND acknowledged_at IS NULL`, [sale.id]).catch(() => {});
-    const msg = `Payment received for voucher ${String(updated?.voucher_code || sale.voucher_code || '').toUpperCase()}${updated?.amount != null ? ` ($${Number(updated.amount).toFixed(2)} ${updated.currency || 'USD'})` : ''}. Thank you.`;
-    await pool.query(`INSERT INTO voucher_payment_notices (voucher_code,sale_id,kind,amount,message) VALUES ($1,$2,'payment_received',$3,$4)`, [sale.voucher_code, sale.id, updated?.amount ?? sale.amount ?? null, msg]).catch(() => {});
-    await pool.query(`INSERT INTO system_audit_log (id, actor_id, actor_name, action, entity_type, entity_id, ip_address, detail) VALUES (gen_random_uuid(), $1,$2,'voucher_payment_received','voucher',$3,$4,$5)`, [req.adminUser!.id, req.adminUser!.fullName, sale.voucher_id, req.ip, JSON.stringify({ voucherCode: sale.voucher_code, saleId: sale.id, batchId, amount: updated?.amount ?? sale.amount ?? null, currency: updated?.currency ?? sale.currency ?? 'USD', paidAt: now, source: 'batch_mark_paid' })]).catch(() => {});
-    marked.push(updated);
+    if (sales.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ error: 'No pending-payment sales found for this batch' });
+      return;
+    }
+    const marked: any[] = [];
+    for (const sale of sales as any[]) {
+      const { rows: updatedRows } = await client.query(
+        `UPDATE sales SET payment_status='paid', paid_at=NOW(), paid_by=$2, paid_by_name=$3,
+                payment_method=COALESCE($4,payment_method), payment_reference=COALESCE($5,payment_reference),
+                payment_note=COALESCE($6,payment_note)
+          WHERE id=$1
+          RETURNING id, voucher_id, voucher_code, amount, currency, payment_status, paid_at, payment_method, payment_reference, payment_note`,
+        [sale.id, req.adminUser!.id, req.adminUser!.fullName, pm, pr, pn]
+      );
+      const updated = updatedRows[0];
+      const noticeCode = String(updated?.voucher_code || sale.voucher_code || '').trim().toLowerCase();
+      await client.query(`UPDATE voucher_payment_notices SET acknowledged_at=NOW() WHERE sale_id=$1 AND kind='pending_payment_reminder' AND acknowledged_at IS NULL`, [sale.id]);
+      const msg = `Payment received for voucher ${noticeCode.toUpperCase()}${updated?.amount != null ? ` ($${Number(updated.amount).toFixed(2)} ${updated.currency || 'USD'})` : ''}. Thank you.`;
+      await client.query(`INSERT INTO voucher_payment_notices (voucher_code,sale_id,kind,amount,message) VALUES ($1,$2,'payment_received',$3,$4)`, [noticeCode, sale.id, updated?.amount ?? sale.amount ?? null, msg]);
+      await client.query(
+        `INSERT INTO system_audit_log (id, actor_id, actor_name, action, entity_type, entity_id, ip_address, detail) VALUES (gen_random_uuid(), $1,$2,'voucher_payment_received','voucher',$3,$4,$5)`,
+        [req.adminUser!.id, req.adminUser!.fullName, sale.voucher_id, req.ip, JSON.stringify({ voucherCode: sale.voucher_code, saleId: sale.id, batchId, amount: updated?.amount ?? sale.amount ?? null, currency: updated?.currency ?? sale.currency ?? 'USD', paidAt: now, paymentMethod: updated?.payment_method ?? sale.payment_method ?? 'Cash', source: 'batch_mark_paid' })]
+      );
+      marked.push(updated);
+    }
+    await client.query('COMMIT');
+    for (const s of marked) {
+      if (!s?.id) continue;
+      void queueSaleNotice(String(s.id)).catch((err) => {
+        console.error('[pending-payment] paid batch sale notice failed', err);
+      });
+    }
+    res.json({ success: true, batchId, count: marked.length, sales: marked });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
   }
-  res.json({ success: true, batchId, count: marked.length, sales: marked });
 });
 
 adminRouter.post('/vouchers/:id/mark-paid', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
   const body = (req.body ?? {}) as Record<string, unknown>;
-  const paymentMethod = typeof body.paymentMethod === 'string' && body.paymentMethod.trim() ? body.paymentMethod.trim().slice(0, 64) : 'Cash';
+  // null means "keep the method recorded on the sale". Forcing 'Cash' here used
+  // to rewrite a manual EcoCash/transfer credit sale as Cash when the operator
+  // simply clicked Mark Paid.
+  const paymentMethod = typeof body.paymentMethod === 'string' && body.paymentMethod.trim() ? body.paymentMethod.trim().slice(0, 64) : null;
   const paymentReference = typeof body.paymentReference === 'string' && body.paymentReference.trim() ? body.paymentReference.trim().slice(0, 128) : null;
   const paymentNote = typeof body.paymentNote === 'string' && body.paymentNote.trim() ? body.paymentNote.trim().slice(0, 240) : null;
 
-  const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
+  if (!UUID_RE.test(req.params.id)) { res.status(400).json({ error: 'A valid voucher id is required' }); return; }
+  // Deliberately include archived (soft-deleted) vouchers: money owed on a
+  // credit sale must still be collectible even if the voucher was archived.
+  const { rows: voucherRows } = await pool.query(
+    `SELECT id, code FROM vouchers WHERE id = $1`,
+    [req.params.id]
+  );
+  const voucher = voucherRows[0];
   if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
 
   const client = await pool.connect();
@@ -1669,7 +1716,7 @@ adminRouter.post('/vouchers/:id/mark-paid', requirePermission(PERMISSIONS.COMPAN
               paid_at = NOW(),
               paid_by = $2,
               paid_by_name = $3,
-              payment_method = $4,
+              payment_method = COALESCE($4, payment_method),
               payment_reference = COALESCE($5, payment_reference),
               payment_note = COALESCE($6, payment_note)
         WHERE id = $1
@@ -1677,14 +1724,15 @@ adminRouter.post('/vouchers/:id/mark-paid', requirePermission(PERMISSIONS.COMPAN
       [sale.id, req.adminUser!.id, req.adminUser!.fullName, paymentMethod, paymentReference, paymentNote]
     );
 
+    const noticeCode = String(sale.voucher_code || voucher.code || '').trim().toLowerCase();
     await client.query(
       `INSERT INTO voucher_payment_notices (voucher_code, sale_id, kind, amount, message)
        VALUES ($1, $2, 'payment_received', $3, $4)`,
       [
-        String(sale.voucher_code || voucher.code),
+        noticeCode,
         sale.id,
         sale.amount,
-        `Payment received for voucher ${String(sale.voucher_code || voucher.code).toUpperCase()} (${Number(sale.amount).toFixed(2)} ${sale.currency || 'USD'}). Thank you.`,
+        `Payment received for voucher ${noticeCode.toUpperCase()} (${Number(sale.amount).toFixed(2)} ${sale.currency || 'USD'}). Thank you.`,
       ]
     );
 
@@ -1704,8 +1752,14 @@ adminRouter.post('/vouchers/:id/mark-paid', requirePermission(PERMISSIONS.COMPAN
       'voucher_payment_received',
       'voucher',
       voucher.id,
-      `Marked pending payment as paid for ${voucher.code} · ${Number(sale.amount).toFixed(2)} ${sale.currency || 'USD'} · ${paymentMethod}${paymentReference ? ' · ref ' + paymentReference : ''}`
+      `Marked pending payment as paid for ${voucher.code} · ${Number(sale.amount).toFixed(2)} ${sale.currency || 'USD'} · ${updated[0]?.payment_method || paymentMethod || 'Cash'}${paymentReference ? ' · ref ' + paymentReference : ''}`
     );
+
+    // The sale is now collected revenue: emit the normal CEO/ledger sale notice
+    // (best-effort; never fails the payment confirmation).
+    void queueSaleNotice(String(sale.id)).catch((err) => {
+      console.error('[pending-payment] paid sale notice failed', err);
+    });
 
     res.json({
       message: `Payment recorded for voucher ${voucher.code}.`,
@@ -1912,20 +1966,34 @@ adminRouter.delete('/vouchers/:id', requirePermission(PERMISSIONS.COMPANY_ADMIN)
 // (best-effort — the roster-cached lookup never fails the endpoint).
 // Staff are scoped to their own sales; archived/voided vouchers included.
 adminRouter.get('/pending-payments', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (_req: Request, res: Response) => {
-  const { rows } = await pool.query(
-    `SELECT s.id, s.voucher_id, s.voucher_code, s.amount, s.currency, s.payment_status, s.payment_method,
-            s.payment_reference, s.payment_note, s.sold_at, s.sold_by_name, s.paid_at,
-            v.package_tier, v.holder_name, v.holder_phone, v.is_disabled, v.expires_at, v.batch_id,
-            vs.status AS voucher_status
-       FROM sales s
-       LEFT JOIN vouchers v ON v.id = s.voucher_id
-       LEFT JOIN voucher_status vs ON vs.id = v.id
-      WHERE s.payment_status = 'pending_payment' AND s.voided_at IS NULL
-      ORDER BY s.sold_at DESC
-      LIMIT 200`
-  );
-  const totalAmount = rows.reduce((sum, r: any) => sum + (Number(r.amount) || 0), 0);
-  res.json({ pending: rows, count: rows.length, totalAmount });
+  const [rowsRes, aggRes] = await Promise.all([
+    pool.query(
+      `SELECT s.id, s.id AS sale_id, s.voucher_id, s.voucher_code, s.amount, s.currency, s.payment_status, s.payment_method,
+              s.payment_reference, s.payment_note, s.sold_at, s.sold_by_name, s.paid_at,
+              v.package_tier, v.holder_name, v.holder_phone, v.is_disabled, v.expires_at, v.batch_id,
+              v.batch_index, v.batch_count, vs.status AS voucher_status
+         FROM sales s
+         LEFT JOIN vouchers v ON v.id = s.voucher_id
+         LEFT JOIN voucher_status vs ON vs.id = v.id
+        WHERE s.payment_status = 'pending_payment' AND s.voided_at IS NULL
+        ORDER BY s.sold_at DESC
+        LIMIT 500`
+    ),
+    pool.query(
+      `SELECT COUNT(*)::int AS count, COALESCE(SUM(amount), 0)::float AS total_amount
+         FROM sales
+        WHERE payment_status = 'pending_payment' AND voided_at IS NULL`
+    ),
+  ]);
+  const rows = rowsRes.rows;
+  const agg = aggRes.rows[0] || {};
+  const totalAmount = Number(agg.total_amount) || 0;
+  res.json({
+    pending: rows,
+    count: Number(agg.count) || rows.length,
+    totalAmount,
+    truncated: rows.length < (Number(agg.count) || rows.length),
+  });
 });
 
 adminRouter.get('/vouchers/:id/activity', async (req: Request, res: Response) => {
@@ -2308,6 +2376,9 @@ adminRouter.get('/my-sales', async (req: Request, res: Response) => {
             s.sold_at AS created_at,
             s.handover_status,
             s.voided_at,
+            s.payment_status,
+            s.paid_at,
+            s.payment_note,
             v.package_tier,
             v.duration_min,
             v.used_count,
@@ -2325,18 +2396,24 @@ adminRouter.get('/my-sales', async (req: Request, res: Response) => {
     [req.adminUser!.id]
   );
   // Voided sales stay listed (marked) for accountability but never count
-  // toward the seller's totals — the sale was reversed in full.
+  // toward the seller's totals — the sale was reversed in full. Pending-payment
+  // (credit) sales are also listed for visibility, but count as revenue only
+  // once payment_status becomes 'paid'.
   const liveRows = rows.filter((r: any) => !r.voided_at);
-  const totalAmount = liveRows.reduce((sum: number, r: any) => sum + (Number(r.amount) || 0), 0);
-  const totalSales = liveRows.length;
-  const totalNewSales = liveRows.filter((r: any) => r.sale_type !== 'renewal').length;
-  const totalRenewals = liveRows.filter((r: any) => r.sale_type === 'renewal').length;
+  const paidRows = liveRows.filter((r: any) => !r.payment_status || r.payment_status === 'paid');
+  const pendingRows = liveRows.filter((r: any) => r.payment_status === 'pending_payment');
+  const totalAmount = paidRows.reduce((sum: number, r: any) => sum + (Number(r.amount) || 0), 0);
+  const totalSales = paidRows.length;
+  const totalNewSales = paidRows.filter((r: any) => r.sale_type !== 'renewal').length;
+  const totalRenewals = paidRows.filter((r: any) => r.sale_type === 'renewal').length;
   res.json({
     sales: rows,
     totalAmount,
     totalSales,
     totalNewSales,
     totalRenewals,
+    pendingCount: pendingRows.length,
+    pendingAmount: pendingRows.reduce((sum: number, r: any) => sum + (Number(r.amount) || 0), 0),
     currency: rows[0]?.currency || 'USD',
   });
 });
@@ -2400,6 +2477,8 @@ async function sendStyledSalesExcel(
     subtitle: string | null;
     mapRow: (r: any) => (string | number)[];
     fileName: string;
+    /** Total row value; defaults to summing all row price_amount values. */
+    totalAmount?: number;
   }
 ): Promise<void> {
   const { sheetName, columns, subtitle, mapRow, fileName } = opts;
@@ -2514,8 +2593,11 @@ async function sendStyledSalesExcel(
     rowNum++;
   }
 
-  // Total row — red bg, white bold, larger
-  const totalAmount = rows.reduce((s: number, r: any) => s + (parseFloat(r.price_amount) || 0), 0);
+  // Total row — red bg, white bold, larger. Callers can pass a collected-only
+  // amount (excluding pending_payment rows) so credit sales never inflate it.
+  const totalAmount = opts.totalAmount != null
+    ? opts.totalAmount
+    : rows.reduce((s: number, r: any) => s + (parseFloat(r.price_amount) || 0), 0);
   const totalRow = ws.getRow(rowNum);
   totalRow.height = 36;
   totalRow.getCell(1).value = '';
@@ -2556,6 +2638,8 @@ adminRouter.get('/my-sales/export', async (req: Request, res: Response) => {
               s.payment_method,
               s.payment_reference,
               s.handover_status,
+              s.payment_status,
+              s.paid_at,
               v.package_tier,
               v.used_count,
               v.max_uses,
@@ -2575,6 +2659,7 @@ adminRouter.get('/my-sales/export', async (req: Request, res: Response) => {
         { header: 'Package', width: 22 },
         { header: 'Amount (USD)', width: 16 },
         { header: 'Paid Via', width: 14 },
+        { header: 'Payment', width: 16 },
         { header: 'Reference', width: 22 },
         { header: 'Handover', width: 14 },
         { header: 'Uses', width: 12 },
@@ -2587,10 +2672,14 @@ adminRouter.get('/my-sales/export', async (req: Request, res: Response) => {
         r.package_tier || '',
         Number(r.amount || 0).toFixed(2),
         r.payment_method || 'Cash',
+        r.payment_status === 'pending_payment' ? 'Pending payment' : 'Paid',
         r.payment_reference || '',
         r.handover_status || 'pending',
         `${r.used_count || 0}/${r.max_uses || 1}`,
       ],
+      totalAmount: rows
+        .filter((r: any) => !r.voided_at && (!r.payment_status || r.payment_status === 'paid'))
+        .reduce((s: number, r: any) => s + (Number(r.amount) || 0), 0),
       fileName: `Preyone_Sales_${req.adminUser!.fullName.replace(/\s+/g, '_')}.xlsx`,
     });
   } catch (err: any) {
@@ -2617,6 +2706,7 @@ adminRouter.get('/staff-sales', requirePermission(PERMISSIONS.COMPANY_ADMIN), as
            ROUND(COALESCE(SUM(s.amount), 0) * COALESCE(sc.commission_pct, 0) / 100.0, 2)::float AS commission_due
     FROM admin_users a
     INNER JOIN sales s ON s.sold_by = a.id AND s.voided_at IS NULL
+      AND (s.payment_status IS NULL OR s.payment_status = 'paid')
     LEFT JOIN staff_commissions sc ON sc.staff_id = a.id
     WHERE a.role IN ${SELLING_ROLES} AND a.deleted_at IS NULL
     GROUP BY a.id, a.full_name, a.role, sc.commission_pct
@@ -2626,7 +2716,8 @@ adminRouter.get('/staff-sales', requirePermission(PERMISSIONS.COMPANY_ADMIN), as
     SELECT s.id, s.voucher_id, s.voucher_code AS code, v.package_tier,
            s.amount, s.amount AS price_amount, s.currency, s.sale_type,
            s.sold_at, s.sold_at AS created_at, s.payment_method, s.payment_reference,
-           s.handover_status, s.voided_at, v.used_count, v.max_uses, v.created_at AS voucher_created_at,
+           s.handover_status, s.voided_at, s.payment_status, s.paid_at, s.payment_note,
+           v.used_count, v.max_uses, v.created_at AS voucher_created_at,
            s.sold_by, a.full_name AS sold_by_name, a.role AS sold_by_role
     FROM sales s
     LEFT JOIN vouchers v ON v.id = s.voucher_id
@@ -2642,6 +2733,7 @@ adminRouter.get('/staff-sales', requirePermission(PERMISSIONS.COMPANY_ADMIN), as
     FROM sales s
     INNER JOIN admin_users a ON a.id = s.sold_by AND a.deleted_at IS NULL
     WHERE a.role IN ${SELLING_ROLES} AND s.voided_at IS NULL
+      AND (s.payment_status IS NULL OR s.payment_status = 'paid')
     GROUP BY DATE(s.sold_at), a.full_name, a.role
     ORDER BY sale_date DESC, a.full_name ASC
     LIMIT 365
@@ -2666,7 +2758,7 @@ adminRouter.get('/staff-sales/export', requirePermission(PERMISSIONS.COMPANY_ADM
   try {
     const { rows } = await pool.query(
       `SELECT s.id, s.voucher_code AS code, s.amount, s.currency, s.sale_type,
-              s.sold_at, s.payment_method, s.handover_status,
+              s.sold_at, s.payment_method, s.handover_status, s.payment_status,
               v.package_tier, v.used_count, v.max_uses,
               s.sold_by, a.full_name AS sold_by_name
          FROM sales s
@@ -2684,6 +2776,7 @@ adminRouter.get('/staff-sales/export', requirePermission(PERMISSIONS.COMPANY_ADM
         { header: 'Package', width: 22 },
         { header: 'Amount (USD)', width: 16 },
         { header: 'Paid Via', width: 14 },
+        { header: 'Payment', width: 16 },
         { header: 'Handover', width: 14 },
         { header: 'Uses', width: 12 },
         { header: 'Sold By', width: 20 },
@@ -2696,10 +2789,14 @@ adminRouter.get('/staff-sales/export', requirePermission(PERMISSIONS.COMPANY_ADM
         r.package_tier || '',
         Number(r.amount || 0).toFixed(2),
         r.payment_method || 'Cash',
+        r.payment_status === 'pending_payment' ? 'Pending payment' : 'Paid',
         r.handover_status || 'pending',
         `${r.used_count || 0}/${r.max_uses || 1}`,
         r.sold_by_name || '—',
       ],
+      totalAmount: rows
+        .filter((r: any) => !r.payment_status || r.payment_status === 'paid')
+        .reduce((s: number, r: any) => s + (Number(r.amount) || 0), 0),
       fileName: 'Preyone_All_Staff_Sales.xlsx',
     });
   } catch (err: any) {
@@ -2723,7 +2820,7 @@ adminRouter.get('/staff-sales/export/:staffId', requirePermission(PERMISSIONS.CO
     const staffName = staffRows[0].full_name;
     const { rows } = await pool.query(
       `SELECT s.id, s.voucher_code AS code, s.amount, s.currency, s.sale_type,
-              s.sold_at, s.payment_method, s.handover_status,
+              s.sold_at, s.payment_method, s.handover_status, s.payment_status,
               v.package_tier, v.used_count, v.max_uses,
               s.sold_by, a.full_name AS sold_by_name
          FROM sales s
@@ -2742,6 +2839,7 @@ adminRouter.get('/staff-sales/export/:staffId', requirePermission(PERMISSIONS.CO
         { header: 'Package', width: 22 },
         { header: 'Amount (USD)', width: 16 },
         { header: 'Paid Via', width: 14 },
+        { header: 'Payment', width: 16 },
         { header: 'Handover', width: 14 },
         { header: 'Uses', width: 12 },
       ],
@@ -2753,9 +2851,13 @@ adminRouter.get('/staff-sales/export/:staffId', requirePermission(PERMISSIONS.CO
         r.package_tier || '',
         Number(r.amount || 0).toFixed(2),
         r.payment_method || 'Cash',
+        r.payment_status === 'pending_payment' ? 'Pending payment' : 'Paid',
         r.handover_status || 'pending',
         `${r.used_count || 0}/${r.max_uses || 1}`,
       ],
+      totalAmount: rows
+        .filter((r: any) => !r.payment_status || r.payment_status === 'paid')
+        .reduce((s: number, r: any) => s + (Number(r.amount) || 0), 0),
       fileName: `Preyone_Sales_${staffName.replace(/\s+/g, '_')}.xlsx`,
     });
   } catch (err: any) {
@@ -2784,20 +2886,22 @@ adminRouter.get('/dashboard', requirePermission(PERMISSIONS.COMPANY_ADMIN), asyn
     const { rows: totalUsers } = await pool.query(`SELECT COUNT(*)::int AS count FROM users`);
     const { rows: vouchersCreated } = await pool.query(`SELECT COUNT(*)::int AS count FROM vouchers`);
     const { rows: vouchersUsed } = await pool.query(`SELECT COUNT(*)::int AS count FROM vouchers WHERE used_count > 0`);
-    const { rows: totalRevenueR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS total FROM sales WHERE voided_at IS NULL`);
+    const PAID = `(payment_status IS NULL OR payment_status = 'paid')`;
+    const { rows: totalRevenueR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS total FROM sales WHERE voided_at IS NULL AND ${PAID}`);
     const { rows: pendingPayments } = await pool.query(`SELECT COUNT(*)::int AS count, COALESCE(SUM(amount), 0)::float AS total FROM transactions WHERE status = 'pending'`);
+    const { rows: pendingCredit } = await pool.query(`SELECT COUNT(*)::int AS count, COALESCE(SUM(amount), 0)::float AS total FROM sales WHERE payment_status = 'pending_payment' AND voided_at IS NULL`);
     const { rows: activeSessions } = await pool.query(`SELECT COUNT(*)::int AS count FROM users WHERE session_expires_at > NOW()`);
-    const { rows: dailyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= CURRENT_DATE AND voided_at IS NULL`);
-    const { rows: weeklyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= DATE_TRUNC('week', CURRENT_DATE) AND voided_at IS NULL`);
-    const { rows: monthlyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= DATE_TRUNC('month', CURRENT_DATE) AND voided_at IS NULL`);
-    const { rows: dailySales } = await pool.query(`SELECT DATE(sold_at) AS day, COALESCE(SUM(amount),0)::float AS revenue, COUNT(*)::int AS count FROM sales WHERE sold_at >= NOW() - INTERVAL '14 days' AND voided_at IS NULL GROUP BY DATE(sold_at) ORDER BY day`);
+    const { rows: dailyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= CURRENT_DATE AND voided_at IS NULL AND ${PAID}`);
+    const { rows: weeklyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= DATE_TRUNC('week', CURRENT_DATE) AND voided_at IS NULL AND ${PAID}`);
+    const { rows: monthlyR } = await pool.query(`SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE sold_at >= DATE_TRUNC('month', CURRENT_DATE) AND voided_at IS NULL AND ${PAID}`);
+    const { rows: dailySales } = await pool.query(`SELECT DATE(sold_at) AS day, COALESCE(SUM(amount),0)::float AS revenue, COUNT(*)::int AS count FROM sales WHERE sold_at >= NOW() - INTERVAL '14 days' AND voided_at IS NULL AND ${PAID} GROUP BY DATE(sold_at) ORDER BY day`);
     const { rows: dailySignups } = await pool.query(`SELECT DATE(created_at) AS day, COUNT(*)::int AS count FROM users WHERE created_at >= NOW() - INTERVAL '14 days' GROUP BY DATE(created_at) ORDER BY day`);
-    const { rows: byTier } = await pool.query(`SELECT v.package_tier, COUNT(s.id)::int AS count, COALESCE(SUM(s.amount),0)::float AS total FROM sales s JOIN vouchers v ON v.id = s.voucher_id WHERE v.package_tier IS NOT NULL AND s.amount > 0 AND s.voided_at IS NULL GROUP BY v.package_tier ORDER BY total DESC`);
-    const { rows: recentSales } = await pool.query(`SELECT s.voucher_code, s.amount, s.currency, s.sold_by_name, s.sold_at, s.voided_at FROM sales s ORDER BY s.sold_at DESC LIMIT 10`);
+    const { rows: byTier } = await pool.query(`SELECT v.package_tier, COUNT(s.id)::int AS count, COALESCE(SUM(s.amount),0)::float AS total FROM sales s JOIN vouchers v ON v.id = s.voucher_id WHERE v.package_tier IS NOT NULL AND s.amount > 0 AND s.voided_at IS NULL AND (s.payment_status IS NULL OR s.payment_status = 'paid') GROUP BY v.package_tier ORDER BY total DESC`);
+    const { rows: recentSales } = await pool.query(`SELECT s.voucher_code, s.amount, s.currency, s.sold_by_name, s.sold_at, s.voided_at FROM sales s WHERE s.voided_at IS NULL AND (s.payment_status IS NULL OR s.payment_status = 'paid') ORDER BY s.sold_at DESC LIMIT 10`);
     const { rows: [activeVouchers] } = await pool.query(`SELECT COUNT(*)::int AS count FROM vouchers WHERE expires_at > NOW() AND used_count > 0`);
     const { rows: [dataToday] } = await pool.query(`SELECT COALESCE(SUM(data_used_bytes), 0)::bigint AS total_bytes FROM wispr_profiles WHERE session_start >= CURRENT_DATE`);
     const { rows: [fupCount] } = await pool.query(`SELECT COUNT(*)::int AS count FROM wispr_profiles WHERE data_quota_bytes > 0 AND data_used_bytes >= data_quota_bytes AND session_end IS NULL`);
-    const { rows: sales24h } = await pool.query(`SELECT h.hour, COALESCE(s.count, 0)::int AS count, COALESCE(s.revenue, 0)::float AS revenue FROM (SELECT generate_series(DATE_TRUNC('hour', NOW() - INTERVAL '23 hours'), DATE_TRUNC('hour', NOW()), INTERVAL '1 hour') AS hour) h LEFT JOIN (SELECT DATE_TRUNC('hour', sold_at) AS hour, COUNT(*)::int AS count, COALESCE(SUM(amount),0)::float AS revenue FROM sales WHERE sold_at >= NOW() - INTERVAL '24 hours' AND voided_at IS NULL GROUP BY DATE_TRUNC('hour', sold_at)) s ON h.hour = s.hour ORDER BY h.hour`);
+    const { rows: sales24h } = await pool.query(`SELECT h.hour, COALESCE(s.count, 0)::int AS count, COALESCE(s.revenue, 0)::float AS revenue FROM (SELECT generate_series(DATE_TRUNC('hour', NOW() - INTERVAL '23 hours'), DATE_TRUNC('hour', NOW()), INTERVAL '1 hour') AS hour) h LEFT JOIN (SELECT DATE_TRUNC('hour', sold_at) AS hour, COUNT(*)::int AS count, COALESCE(SUM(amount),0)::float AS revenue FROM sales WHERE sold_at >= NOW() - INTERVAL '24 hours' AND voided_at IS NULL AND (payment_status IS NULL OR payment_status = 'paid') GROUP BY DATE_TRUNC('hour', sold_at)) s ON h.hour = s.hour ORDER BY h.hour`);
     const { rows: [apStatus] } = await pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'online')::int AS online FROM ap_devices`);
 
     const daily = dailyR[0] || { amount: 0, count: 0 };
@@ -2812,6 +2916,7 @@ adminRouter.get('/dashboard', requirePermission(PERMISSIONS.COMPANY_ADMIN), asyn
         totalRevenue: totalRevenueR[0]?.total ?? 0,
         activeSessions: activeSessions[0]?.count ?? 0,
         pendingPayments: { count: pendingPayments[0]?.count ?? 0, total: pendingPayments[0]?.total ?? 0 },
+        pendingCreditPayments: { count: pendingCredit[0]?.count ?? 0, total: pendingCredit[0]?.total ?? 0 },
         activeVouchers: activeVouchers?.count ?? 0,
         dataConsumedToday: dataToday?.total_bytes ?? 0,
         fupTriggered: fupCount?.count ?? 0,
@@ -3019,7 +3124,9 @@ adminRouter.get('/revenue', requirePermission(PERMISSIONS.COMPANY_ADMIN), async 
     FROM transactions WHERE status = 'pending'
   `);
   const { rows: salesRev } = await pool.query(`
-    SELECT COALESCE(SUM(amount), 0)::float AS total_sales
+    SELECT COALESCE(SUM(amount) FILTER (WHERE payment_status IS NULL OR payment_status = 'paid'), 0)::float AS total_sales,
+           COUNT(*) FILTER (WHERE payment_status = 'pending_payment')::int AS credit_count,
+           COALESCE(SUM(amount) FILTER (WHERE payment_status = 'pending_payment'), 0)::float AS credit_total
     FROM sales WHERE voided_at IS NULL
   `);
   const { rows: handoverPending } = await pool.query(`
@@ -3061,8 +3168,9 @@ adminRouter.get('/revenue', requirePermission(PERMISSIONS.COMPANY_ADMIN), async 
   res.json({
     totalRevenue: revenue[0].total_revenue + handoverApproved[0].total_approved,
     salesRevenue: salesRev[0].total_sales,
+    creditPending: { count: Number(salesRev[0]?.credit_count) || 0, total: Number(salesRev[0]?.credit_total) || 0 },
     combinedRevenue: revenue[0].total_revenue + handoverApproved[0].total_approved,
-    pendingRevenue: pending[0].total_pending + handoverPending[0].total_pending,
+    pendingRevenue: pending[0].total_pending + handoverPending[0].total_pending + (Number(salesRev[0]?.credit_total) || 0),
     handoverPending: handoverPending[0].total_pending,
     handoverApproved: handoverApproved[0].total_approved,
     ledger,
@@ -3077,27 +3185,40 @@ adminRouter.get('/dashboard/sales', requirePermission(PERMISSIONS.COMPANY_ADMIN)
   const { rows: daily } = await pool.query(`
     SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count
     FROM sales WHERE sold_at >= CURRENT_DATE AND voided_at IS NULL
+      AND (payment_status IS NULL OR payment_status = 'paid')
   `);
   const { rows: weekly } = await pool.query(`
     SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count
     FROM sales WHERE sold_at >= DATE_TRUNC('week', CURRENT_DATE) AND voided_at IS NULL
+      AND (payment_status IS NULL OR payment_status = 'paid')
   `);
   const { rows: monthly } = await pool.query(`
     SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count
     FROM sales WHERE sold_at >= DATE_TRUNC('month', CURRENT_DATE) AND voided_at IS NULL
+      AND (payment_status IS NULL OR payment_status = 'paid')
   `);
   const { rows: total } = await pool.query(`
-    SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales WHERE voided_at IS NULL
+    SELECT COALESCE(SUM(amount), 0)::float AS amount, COUNT(*)::int AS count FROM sales
+    WHERE voided_at IS NULL AND (payment_status IS NULL OR payment_status = 'paid')
   `);
   const { rows: byStaff } = await pool.query(`
     SELECT s.sold_by_name, COUNT(*)::int AS count, COALESCE(SUM(s.amount), 0)::float AS total
-    FROM sales s WHERE s.voided_at IS NULL GROUP BY s.sold_by_name ORDER BY total DESC
+    FROM sales s WHERE s.voided_at IS NULL AND (s.payment_status IS NULL OR s.payment_status = 'paid')
+    GROUP BY s.sold_by_name ORDER BY total DESC
   `);
   const { rows: recent } = await pool.query(`
-    SELECT s.voucher_code, s.amount, s.currency, s.sold_by_name, s.sold_at, s.voided_at
-    FROM sales s ORDER BY s.sold_at DESC LIMIT 50
+    SELECT s.voucher_code, s.amount, s.currency, s.sold_by_name, s.sold_at, s.voided_at, s.payment_status
+    FROM sales s WHERE s.voided_at IS NULL AND (s.payment_status IS NULL OR s.payment_status = 'paid')
+    ORDER BY s.sold_at DESC LIMIT 50
   `);
-  res.json({ daily: daily[0], weekly: weekly[0], monthly: monthly[0], total: total[0], byStaff, recent });
+  const { rows: creditPending } = await pool.query(`
+    SELECT COUNT(*)::int AS count, COALESCE(SUM(amount), 0)::float AS total
+    FROM sales WHERE payment_status = 'pending_payment' AND voided_at IS NULL
+  `);
+  res.json({
+    daily: daily[0], weekly: weekly[0], monthly: monthly[0], total: total[0], byStaff, recent,
+    creditPending: { count: Number(creditPending[0]?.count) || 0, total: Number(creditPending[0]?.total) || 0 },
+  });
 });
 
 // ── Staff Time Tracking ──
@@ -3138,7 +3259,8 @@ adminRouter.post('/clock-out', async (req: Request, res: Response) => {
   const { rows: unhanded } = await pool.query(
     `SELECT COUNT(*)::int AS cnt, COALESCE(SUM(amount), 0)::numeric AS total FROM sales
      WHERE sold_by = $1 AND (handover_status IS NULL OR handover_status = 'pending')
-       AND (payment_method IS NULL OR payment_method = 'Cash') AND voided_at IS NULL`,
+       AND (payment_method IS NULL OR payment_method = 'Cash') AND voided_at IS NULL
+       AND (payment_status IS NULL OR payment_status = 'paid')`,
     [req.adminUser!.id]
   );
   if (unhanded[0].cnt > 0) {
@@ -3539,10 +3661,12 @@ adminRouter.get('/charts', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (
     FROM transactions WHERE status = 'completed' AND created_at >= NOW() - INTERVAL '7 days'
     GROUP BY DATE(created_at) ORDER BY day
   `);
-  // Sales data for last 7 days
+  // Sales data for last 7 days (collected sales only — credit vouchers are
+  // tracked under pending payments until marked paid).
   const { rows: dailySales } = await pool.query(`
     SELECT DATE(sold_at) AS day, COALESCE(SUM(amount), 0)::float AS revenue, COUNT(*)::int AS count
     FROM sales WHERE sold_at >= NOW() - INTERVAL '7 days' AND voided_at IS NULL
+      AND (payment_status IS NULL OR payment_status = 'paid')
     GROUP BY DATE(sold_at) ORDER BY day
   `);
 
@@ -3860,11 +3984,16 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
   const holderNameValue = normalizeHolderName(holderName) ? normalizeHolderName(holderName)!.slice(0, 120) : null;
   const holderPhoneValue = holderPhone && holderPhone.trim() ? holderPhone.trim().slice(0, 32) : null;
   const pendingPaymentValue = pendingPayment === true;
+  const paymentNoteValue = typeof paymentNote === 'string' && paymentNote.trim() ? paymentNote.trim().slice(0, 240) : null;
 
   // Mobile-money rails are payment-first (see POST /vouchers): the batch is
   // minted disabled and enabled + sold only when the single bulk payment
   // (unit price x count) confirms.
   const rail = railForMethod(saleMethod);
+  if (pendingPaymentValue && rail) {
+    res.status(422).json({ error: 'Pending payment is not supported for mobile-money/check-out payments. Use Cash/manual collection for pay-later sales.' });
+    return;
+  }
   if (rail) {
     if (!holderNameValue) { res.status(422).json({ error: 'Holder name is required for mobile-money sales.' }); return; }
     if (!holderPhoneValue || !SALE_PHONE_RE.test(holderPhoneValue.replace(/[\s-]/g, ''))) {
@@ -3929,6 +4058,7 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
   const created: any[] = [];
   const ceoBatchId = crypto.randomUUID();
   const ceoSaleIds: string[] = [];
+  const pendingSaleIds: string[] = [];
   const shelfDays = await loadShelfDays();
 
   const client = await pool.connect();
@@ -3968,10 +4098,11 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
           `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference, payment_status, payment_note)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            RETURNING id`,
-          [rows[0].id, rows[0].code, req.adminUser!.id, req.adminUser!.fullName, priceAmount, 'USD', saleMethod, saleReference, paymentStatus, pendingPaymentValue ? (String((req.body as any).paymentNote || '').trim() || null) : null]
+          [rows[0].id, rows[0].code, req.adminUser!.id, req.adminUser!.fullName, priceAmount, 'USD', saleMethod, saleReference, paymentStatus, pendingPaymentValue ? paymentNoteValue : null]
         );
         // Pending-payment vouchers are tracked as owed (not collected revenue).
         // Don't emit a "sale completed" notice until payment is marked received.
+        if (pendingPaymentValue && sale?.rows?.[0]?.id) pendingSaleIds.push(String(sale.rows[0].id));
         if (!pendingPaymentValue && sale?.rows?.[0]?.id) ceoSaleIds.push(String(sale.rows[0].id));
       }
       created.push(rows[0]);
@@ -4003,6 +4134,12 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
     }
 
     await client.query('COMMIT');
+
+    if (pendingSaleIds.length > 0) {
+      void notifyPendingPaymentCreated({ saleIds: pendingSaleIds, batchId: ceoBatchId }).catch((err) => {
+        console.error('[pending-payment] bulk create notice failed', err);
+      });
+    }
 
     if (rail) {
       const intent = await initiateVoucherSaleIntent({
@@ -4038,8 +4175,14 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
       return;
     }
 
-    await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'bulk_voucher_create', 'voucher', undefined, `Created ${count} vouchers for ${packageTier}`);
-    res.status(201).json({ message: `${count} voucher(s) created`, count, batch_id: ceoBatchId, vouchers: created.map((v: any) => attachVoucherVerifyUrl(v)) });
+    await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'bulk_voucher_create', 'voucher', undefined, `Created ${count} vouchers for ${packageTier}${pendingPaymentValue ? ' · payment pending' : ''}`);
+    res.status(201).json({
+      message: `${count} voucher(s) created`,
+      count,
+      batch_id: ceoBatchId,
+      vouchers: created.map((v: any) => attachVoucherVerifyUrl(v)),
+      ...(pendingPaymentValue ? { payment_pending_collection: true, payment_status: 'pending_payment' } : {}),
+    });
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
@@ -4432,6 +4575,7 @@ adminRouter.get('/cash-handovers/available-sales', async (req: Request, res: Res
      INNER JOIN vouchers v ON v.id = s.voucher_id
      WHERE s.sold_by = $1 AND (s.handover_status IS NULL OR s.handover_status = 'pending')
        AND (s.payment_method IS NULL OR s.payment_method = 'Cash') AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')
      ORDER BY s.sold_at DESC`,
     [req.adminUser!.id]
   );
@@ -4450,7 +4594,8 @@ adminRouter.post('/cash-handovers', async (req: Request, res: Response) => {
   const { rows: sales } = await pool.query(
     `SELECT s.* FROM sales s
      WHERE s.id = ANY($1::uuid[]) AND s.sold_by = $2 AND (s.handover_status IS NULL OR s.handover_status = 'pending')
-       AND (s.payment_method IS NULL OR s.payment_method = 'Cash') AND s.voided_at IS NULL`,
+       AND (s.payment_method IS NULL OR s.payment_method = 'Cash') AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')`,
     [saleIds, req.adminUser!.id]
   );
 
@@ -4567,7 +4712,8 @@ adminRouter.post('/cash-handovers/:id/approve', requirePermission(PERMISSIONS.CO
         `SELECT COUNT(*)::int AS cnt, COALESCE(SUM(amount), 0)::numeric AS total
          FROM sales
          WHERE sold_by = $1 AND (handover_status IS NULL OR handover_status = 'pending')
-           AND (payment_method IS NULL OR payment_method = 'Cash')`,
+           AND (payment_method IS NULL OR payment_method = 'Cash') AND voided_at IS NULL
+           AND (payment_status IS NULL OR payment_status = 'paid')`,
         [existing[0].staff_id]
       );
       remaining = rem[0]?.cnt ?? 0;

@@ -273,6 +273,7 @@ interface SaleRowForNotice {
   currency: string;
   payment_method: string | null;
   sold_at: Date | string;
+  payment_status?: string | null;
 }
 
 async function readSaleForNotice(
@@ -280,7 +281,7 @@ async function readSaleForNotice(
   saleId: string
 ): Promise<SaleRowForNotice | null> {
   const { rows } = await client.query(
-    `SELECT id, voucher_code, amount::float AS amount, currency, payment_method, sold_at
+    `SELECT id, voucher_code, amount::float AS amount, currency, payment_method, sold_at, payment_status
        FROM sales WHERE id = $1`,
     [saleId]
   );
@@ -293,6 +294,9 @@ async function insertSaleNotice(
   settings: CeoNoticeSettings
 ): Promise<string | null> {
   if (!settings.saleAlerts) return null;
+  // Credit sales are not collected revenue yet; their sale notice is queued
+  // only after an admin marks the payment received.
+  if (String(sale.payment_status || 'paid') === 'pending_payment') return null;
   if (!requiresCeoNotice(sale.amount, sale.payment_method, settings.threshold)) return null;
   const soldAt = sale.sold_at instanceof Date ? sale.sold_at : new Date(sale.sold_at);
   if (settings.startAt && soldAt.getTime() < settings.startAt.getTime()) return null;
@@ -564,7 +568,8 @@ async function readLedgerTotals(currency = 'USD'): Promise<CeoSaleNoticePayload[
        COALESCE(SUM(amount) FILTER (WHERE sold_at >= DATE_TRUNC('month', CURRENT_DATE)), 0)::float AS month_amount,
        COUNT(*) FILTER (WHERE sold_at >= DATE_TRUNC('month', CURRENT_DATE))::int AS month_count
      FROM sales
-     WHERE currency = $1 AND voided_at IS NULL`,
+     WHERE currency = $1 AND voided_at IS NULL
+       AND (payment_status IS NULL OR payment_status = 'paid')`,
     [currency]
   );
   const row = rows[0] || {};
@@ -887,7 +892,11 @@ export async function getCeoLedger(query: CeoLedgerQuery): Promise<{
   const page = Math.max(1, Math.trunc(Number(query.page) || 1));
   const pageSize = Math.min(100, Math.max(10, Math.trunc(Number(query.pageSize) || 25)));
   const params: any[] = [query.from, query.to];
-  const where: string[] = ['s.sold_at >= $1::timestamptz', 's.sold_at < $2::timestamptz'];
+  const where: string[] = [
+    's.sold_at >= $1::timestamptz',
+    's.sold_at < $2::timestamptz',
+    `(s.payment_status IS NULL OR s.payment_status = 'paid')`,
+  ];
 
   const status = String(query.status || 'all');
   if (status === 'sent') where.push(`n.status = 'sent'`);
@@ -1033,7 +1042,8 @@ export async function getCeoOverview(from: Date, to: Date): Promise<CeoOverview>
      FROM sales s
      LEFT JOIN ceo_notice_sales ns ON ns.sale_id = s.id
      LEFT JOIN ceo_notices n ON n.id = ns.notice_id
-     WHERE s.sold_at >= $1::timestamptz AND s.sold_at < $2::timestamptz AND s.voided_at IS NULL`,
+     WHERE s.sold_at >= $1::timestamptz AND s.sold_at < $2::timestamptz AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')`,
     [from, to, settings.threshold, startAt]
   );
   const main = rows[0] || {};

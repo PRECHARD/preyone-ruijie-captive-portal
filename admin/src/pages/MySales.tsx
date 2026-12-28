@@ -190,9 +190,10 @@ export default function MySales() {
   }, [saleList, range, search]);
 
   // Voided sales are reversed in full: they stay visible in the ledger
-  // (badged below) but must never count in charts/derivations.
+  // (badged below) but must never count in charts/derivations. Pending-payment
+  // (credit) sales are visible in the ledger but only enter revenue once paid.
   const liveSales = useMemo(
-    () => filteredSales.filter((s: any) => !s.voided_at),
+    () => filteredSales.filter((s: any) => !s.voided_at && s.payment_status !== 'pending_payment'),
     [filteredSales]
   );
 
@@ -255,10 +256,13 @@ export default function MySales() {
         <div>
           <h2 className="page-title">My Sales</h2>
           <p className="page-desc">
-            {sales?.totalSales || 0} sale(s)
+            {sales?.totalSales || 0} paid sale(s)
             {sales?.totalRenewals ? ` · ${sales.totalRenewals} renewal(s)` : ''}
             {' · '}
             {sales?.totalAmount ? <span className="money">${money(sales.totalAmount).toFixed(2)} {sales.currency || 'USD'}</span> : '—'}
+            {sales?.pendingCount ? (
+              <> · <span style={{ color: '#fcd34d' }}>{sales.pendingCount} pending payment (${money(sales.pendingAmount).toFixed(2)})</span></>
+            ) : ''}
           </p>
         </div>
         {tab === 'sales' && filteredSales.length > 0 && (
@@ -279,7 +283,10 @@ export default function MySales() {
         <div className="glass-stat glass-stat--gold">
           <span className="glass-stat__label">Total Revenue</span>
           <span className="glass-stat__value glass-stat__value--gold">${money(sales?.totalAmount).toFixed(2)}</span>
-          <span className="glass-stat__meta">{sales?.currency || 'USD'} · lifetime</span>
+          <span className="glass-stat__meta">
+            {sales?.currency || 'USD'} · collected lifetime
+            {sales?.pendingCount ? ` · $${money(sales.pendingAmount).toFixed(2)} pending` : ''}
+          </span>
         </div>
         <div className="glass-stat">
           <span className="glass-stat__label">Pending Handover</span>
@@ -465,7 +472,12 @@ export default function MySales() {
                       : <Badge variant="approved">New</Badge>
                   },
                   { key: 'package_tier', label: 'Package', width: '100px', render: (r: any) => r.package_tier || '—' },
-                  { key: 'amount', label: 'Amount', width: '110px', render: (r: any) => <span className="money money--sm" style={r.voided_at ? { textDecoration: 'line-through', opacity: 0.6 } : undefined}>{'$' + saleAmount(r).toFixed(2) + ' USD'}</span> },
+                  { key: 'amount', label: 'Amount', width: '110px', render: (r: any) => <span className="money money--sm" style={r.voided_at ? { textDecoration: 'line-through', opacity: 0.6 } : r.payment_status === 'pending_payment' ? { color: '#fcd34d' } : undefined}>{'$' + saleAmount(r).toFixed(2) + ' USD'}</span> },
+                  { key: 'payment_status', label: 'Payment', width: '120px', render: (r: any) =>
+                    r.payment_status === 'pending_payment'
+                      ? <Badge variant="pending">Pending payment</Badge>
+                      : <Badge variant="approved">Paid</Badge>
+                  },
                   { key: 'used_count', label: 'Used', width: '70px', render: (r: any) => `${r.used_count || 0}/${r.max_uses || 1}` },
                   { key: 'payment_method', label: 'Paid Via', width: '110px', render: (r: any) => {
                     const m = r.payment_method || 'Cash';

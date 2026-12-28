@@ -9,6 +9,7 @@ import jsPDF from 'jspdf';
 import { playVoucherSound, playAlertSound } from '../utils/sound';
 import { isAdminOnlyTier, packagesForMinting } from '../utils/packages';
 import PendingApprovals from '../components/PendingApprovals';
+import PendingPaymentsPanel from '../components/PendingPaymentsPanel';
 import Modal from '../components/Modal';
 import './Vouchers.css';
 
@@ -107,6 +108,15 @@ interface Package {
     deleted_at?: string | null;
     voided_at?: string | null;
     void_reason?: string | null;
+    // Latest sale payment state from the list query's `sale` LATERAL join.
+    payment_status?: string | null;
+    sale_id?: string | null;
+    sale_amount?: string | number | null;
+    sale_currency?: string | null;
+    sale_payment_method?: string | null;
+    sale_payment_reference?: string | null;
+    payment_note?: string | null;
+    paid_at?: string | null;
   }
 
 interface ApprovalRequest {
@@ -198,7 +208,9 @@ export default function Vouchers() {
   const [vUses, setVUses] = useState(1);
   const [vPayMethod, setVPayMethod] = useState('Cash');
   const [vPendingPayment, setVPendingPayment] = useState(false);
+  const [vPendingNote, setVPendingNote] = useState('');
   const [vPayRef, setVPayRef] = useState('');
+  const [pendingRefreshTick, setPendingRefreshTick] = useState(0);
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [vStatus, setVStatus] = useState<{ type: string; msg: string } | null>(null);
   const [sharingWa, setSharingWa] = useState(false);
@@ -210,6 +222,7 @@ export default function Vouchers() {
   const [bulkPayMethod, setBulkPayMethod] = useState('Cash');
   const [bulkPayRef, setBulkPayRef] = useState('');
   const [bulkPendingPayment, setBulkPendingPayment] = useState(false);
+  const [bulkPendingNote, setBulkPendingNote] = useState('');
   const [bulkStatus, setBulkStatus] = useState<{ type: string; msg: string } | null>(null);
   const [bulkCreating, setBulkCreating] = useState(false);
   const [bulkResults, setBulkResults] = useState<any>(null);
@@ -410,7 +423,7 @@ export default function Vouchers() {
     sync();
     const interval = setInterval(sync, 10000);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [listStatus]);
+  }, [listStatus, pendingRefreshTick]);
 
   // Poll myApprovals to detect newly-approved items and show card/bulk results
   useEffect(() => {
@@ -522,7 +535,11 @@ const codes = a.voucher_data?.codes;
   // Cash/record-only success landing (rail sales land here only after the
   // payment confirms — see the pending-payment poll below).
   const finishSingleCreate = (data: any) => {
-    setVStatus({ type: 'success', msg: `Voucher "${lc(data.code)}" created successfully.` });
+    const wasPending = data?.payment_status === 'pending_payment' || !!data?.payment_pending_collection;
+    const msg = wasPending
+      ? `Voucher "${lc(data.code)}" created and recorded as PENDING PAYMENT — not counted as collected revenue until marked paid.`
+      : `Voucher "${lc(data.code)}" created successfully.`;
+    setVStatus({ type: 'success', msg });
     setVoucherCardData(data);
     setSelectedPkg(null);
     setVCode('');
@@ -530,9 +547,11 @@ const codes = a.voucher_data?.codes;
     setVUses(1);
     setVPayMethod('Cash');
     setVPendingPayment(false);
+    setVPendingNote('');
     setVPayRef('');
+    if (wasPending) setPendingRefreshTick(t => t + 1);
     api.get<{ vouchers: Voucher[] }>('/vouchers').then(d => setVouchers(d.vouchers)).catch(() => {});
-    showToast({ title: 'Voucher Created', message: `"${lc(data.code)}" created successfully`, type: 'success' });
+    showToast({ title: wasPending ? 'Pending Payment Recorded' : 'Voucher Created', message: `"${lc(data.code)}" ${wasPending ? 'issued on credit — collect payment later' : 'created successfully'}`, type: 'success' });
     playVoucherSound();
   };
 
@@ -550,7 +569,7 @@ const codes = a.voucher_data?.codes;
         priceAmount: parseFloat(vPrice),
         paymentMethod: vPayMethod,
         pendingPayment: vPendingPayment,
-        paymentNote: vPendingPayment ? (vPayRef.trim() || undefined) : undefined,
+        paymentNote: vPendingPayment ? (vPendingNote.trim() || undefined) : undefined,
         paymentReference: IS_MOBILE_MONEY(vPayMethod) ? vPayRef.trim() : undefined,
         holderName: hName.trim() || undefined,
         holderPhone: hPhone.trim() || undefined,
@@ -965,10 +984,18 @@ const codes = a.voucher_data?.codes;
   };
 
   const finishBulkCreate = (data: any) => {
-    setBulkStatus({ type: 'success', msg: data.message });
+    const wasPending = bulkPendingPayment;
+    const msg = wasPending
+      ? `${data.message || 'Bulk vouchers created'} · Recorded as PENDING PAYMENT — not counted as collected revenue until marked paid.`
+      : data.message;
+    setBulkStatus({ type: 'success', msg });
     setBulkResults(data.vouchers);
+    setBulkPendingPayment(false);
+    setBulkPendingNote('');
+    setBulkPayRef('');
+    if (wasPending) setPendingRefreshTick(t => t + 1);
     api.get<{ vouchers: Voucher[] }>('/vouchers').then(d => setVouchers(d.vouchers)).catch(() => {});
-    showToast({ title: 'Bulk Vouchers', message: data.message, type: 'success' });
+    showToast({ title: wasPending ? 'Pending Payments Recorded' : 'Bulk Vouchers', message: msg, type: 'success' });
     playVoucherSound();
   };
 
@@ -982,7 +1009,7 @@ const codes = a.voucher_data?.codes;
         priceAmount: bulkPrice ? parseFloat(bulkPrice) : undefined,
         paymentMethod: bulkPayMethod,
         pendingPayment: bulkPendingPayment,
-        paymentNote: bulkPendingPayment ? (bulkPayRef.trim() || undefined) : undefined,
+        paymentNote: bulkPendingPayment ? (bulkPendingNote.trim() || undefined) : undefined,
         paymentReference: IS_MOBILE_MONEY(bulkPayMethod) ? bulkPayRef.trim() : undefined,
         holderName: hName.trim() || undefined,
         holderPhone: hPhone.trim() || undefined,
@@ -1615,6 +1642,12 @@ const codes = a.voucher_data?.codes;
         </div>
       )}
 
+      {/* Pending credit sales — where payments are recorded when clients pay */}
+      <PendingPaymentsPanel
+        refreshToken={pendingRefreshTick}
+        onChanged={() => setPendingRefreshTick(t => t + 1)}
+      />
+
       {/* Create Voucher Form */}
       <div className="card">
         <form onSubmit={handleCreate} className="voucher-form">
@@ -1675,7 +1708,7 @@ const codes = a.voucher_data?.codes;
             </div>
             <div className="vcb-meta">
               <label>Payment Method</label>
-              <select className="form-select" style={{ height: '2.3rem', padding: '0 0.6rem' }} value={vPayMethod} onChange={e => { setVPayMethod(e.target.value); if (e.target.value === 'Cash') setVPayRef(''); }} disabled={createDisabled || !selectedPkg}>
+              <select className="form-select" style={{ height: '2.3rem', padding: '0 0.6rem' }} value={vPayMethod} onChange={e => { const m = e.target.value; setVPayMethod(m); if (m === 'Cash') setVPayRef(''); if (isRailMethod(m)) setVPendingPayment(false); }} disabled={createDisabled || !selectedPkg}>
                 {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
               </select>
             </div>
@@ -1683,6 +1716,12 @@ const codes = a.voucher_data?.codes;
               <div className="vcb-meta" style={{ minWidth: 150 }}>
                 <label>Pesepay Reference</label>
                 <input type="text" className="stepper-input" value={vPayRef} placeholder="e.g. MP2609... or txn id" onChange={e => setVPayRef(e.target.value)} />
+              </div>
+            )}
+            {vPendingPayment && !isRailMethod(vPayMethod) && (
+              <div className="vcb-meta" style={{ minWidth: 190 }}>
+                <label>Pending Note (optional)</label>
+                <input type="text" className="stepper-input" value={vPendingNote} maxLength={240} placeholder="e.g. Will pay Friday" onChange={e => setVPendingNote(e.target.value)} />
               </div>
             )}
             {!isRailMethod(vPayMethod) && (
@@ -1835,7 +1874,7 @@ const codes = a.voucher_data?.codes;
             </div>
             <div className="form-field" style={{ maxWidth: 190 }}>
               <label>Payment Method</label>
-              <select className="form-select" value={bulkPayMethod} onChange={e => { setBulkPayMethod(e.target.value); if (e.target.value === 'Cash') setBulkPayRef(''); }} disabled={bulkCreating}>
+              <select className="form-select" value={bulkPayMethod} onChange={e => { const m = e.target.value; setBulkPayMethod(m); if (m === 'Cash') setBulkPayRef(''); if (isRailMethod(m)) setBulkPendingPayment(false); }} disabled={bulkCreating}>
                 {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
               </select>
             </div>
@@ -1843,6 +1882,12 @@ const codes = a.voucher_data?.codes;
               <div className="form-field" style={{ maxWidth: 200 }}>
                 <label>Pesepay Reference</label>
                 <input type="text" className="stepper-input" value={bulkPayRef} placeholder="e.g. MP2609... or txn id" onChange={e => setBulkPayRef(e.target.value)} />
+              </div>
+            )}
+            {bulkPendingPayment && !isRailMethod(bulkPayMethod) && (
+              <div className="form-field" style={{ maxWidth: 220 }}>
+                <label>Pending Note (optional)</label>
+                <input type="text" className="stepper-input" value={bulkPendingNote} maxLength={240} placeholder="e.g. Pay on delivery" onChange={e => setBulkPendingNote(e.target.value)} />
               </div>
             )}
             {!isRailMethod(bulkPayMethod) && (
@@ -2201,6 +2246,15 @@ const codes = a.voucher_data?.codes;
                   <td>
                     <span className="cell-badges">
                       <span className={`badge badge--${statusTone(v.deleted_at ? 'Archived' : v.status)}`}>{v.deleted_at ? 'Archived' : (v.status || 'Unknown')}</span>
+                      {v.payment_status === 'pending_payment' && (
+                        <span
+                          className="badge"
+                          style={{ background: 'rgba(245,158,11,0.14)', border: '1px solid rgba(245,158,11,0.45)', color: '#fcd34d' }}
+                          title={`Payment pending${v.payment_note ? ` · ${v.payment_note}` : ''} — record it in the Pending Payments panel`}
+                        >
+                          Payment pending
+                        </span>
+                      )}
                       {isAdminOnlyPackageTier(v.package_tier) && (
                         <span className="badge badge--admin-only" title="This voucher package is only available for admin/CEO issue">
                           Admin only
@@ -2464,6 +2518,9 @@ const codes = a.voucher_data?.codes;
                 </div>
                 <div className="vd-head__meta">
                   <span className={`badge badge--${statusTone(v.deleted_at ? 'Archived' : v.status)}`}>{v.deleted_at ? 'Archived' : (v.status || 'Unknown')}</span>
+                  {v.payment_status === 'pending_payment' && (
+                    <span className="badge" style={{ background: 'rgba(245,158,11,0.14)', border: '1px solid rgba(245,158,11,0.45)', color: '#fcd34d' }}>Payment pending</span>
+                  )}
                   {isAdminOnlyPackageTier(v.package_tier) && (
                     <span className="badge badge--admin-only" title="This voucher package is only available for admin/CEO issue">Admin only</span>
                   )}
@@ -2483,6 +2540,21 @@ const codes = a.voucher_data?.codes;
                   <span className="vd-tile__value">{v.package_tier || 'Custom'}</span>
                   <span className="vd-tile__meta">{v.price_amount ? '$' + parseFloat(v.price_amount).toFixed(2) : 'No price recorded'}</span>
                 </div>
+
+                {v.payment_status === 'pending_payment' && (
+                  <div className="vd-tile" style={{ borderColor: 'rgba(245,158,11,0.4)' }}>
+                    <span className="vd-label">Payment Pending</span>
+                    <span className="vd-tile__value" style={{ color: '#fcd34d' }}>
+                      {v.sale_amount != null
+                        ? '$' + Number(v.sale_amount).toFixed(2)
+                        : (v.price_amount ? '$' + parseFloat(String(v.price_amount)).toFixed(2) : '—')}
+                    </span>
+                    <span className="vd-tile__meta">
+                      {v.payment_note ? `Note: ${v.payment_note} · ` : ''}
+                      Record payment in the Pending Payments panel at the top of the Vouchers page.
+                    </span>
+                  </div>
+                )}
 
                 {v.deleted_at && (
                   <div className="vd-tile">

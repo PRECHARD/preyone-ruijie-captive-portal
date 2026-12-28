@@ -66,7 +66,8 @@ export async function loadRevenueTarget(): Promise<RevenueTargetSnapshot> {
        FROM sales
       WHERE sold_at >= ${cycleStart}
         AND sold_at <  ${cycleEnd}
-        AND voided_at IS NULL`
+        AND voided_at IS NULL
+        AND (payment_status IS NULL OR payment_status = 'paid')`
   );
   const row = rows[0] ?? {};
   const target = Math.max(0, Number(targetRaw) || 0);

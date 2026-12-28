@@ -164,7 +164,7 @@ alertsRouter.get('/pending', async (req: Request, res: Response) => {
     const p = await pool.query(
       `SELECT id, kind, amount, message, created_at
          FROM voucher_payment_notices
-        WHERE voucher_code = $1
+        WHERE LOWER(voucher_code) = $1
           AND acknowledged_at IS NULL
         ORDER BY created_at DESC
         LIMIT 10`,
@@ -226,7 +226,7 @@ alertsRouter.post('/ack', async (req: Request, res: Response) => {
     await pool.query(
       `UPDATE voucher_payment_notices
        SET acknowledged_at = NOW()
-       WHERE id::text = $1 AND voucher_code = $2 AND acknowledged_at IS NULL`,
+       WHERE id::text = $1 AND LOWER(voucher_code) = $2 AND acknowledged_at IS NULL`,
       [id, voucher]
     );
   } catch {

@@ -742,25 +742,35 @@
           if (localStorage.getItem(key) === '1') return;
           localStorage.setItem(key, '1');
 
-          var crit = top.tier >= 95;
+          var kind = top.kind || '';
+          var isPaymentPending = kind === 'payment_pending';
+          var isPaymentReceived = kind === 'payment_received';
+          var isFup = kind === 'fup';
+          var crit = !isPaymentPending && !isPaymentReceived && !isFup && top.tier >= 95;
+          var accent = isPaymentReceived ? '#34d399' : (isPaymentPending || isFup) ? '#f5a623' : crit ? '#ff6b81' : '#f5a623';
+          var accentRgba = isPaymentReceived ? 'rgba(52,211,153,' : (isPaymentPending || isFup) ? 'rgba(245,166,35,' : crit ? 'rgba(239,68,68,' : 'rgba(245,166,35,';
           var banner = document.createElement('div');
           banner.id = 'portalAlertBanner';
           banner.setAttribute('role', 'status');
           banner.style.cssText =
             'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:9999;' +
             'width:min(94vw,460px);box-sizing:border-box;padding:0.85rem 2.5rem 0.9rem 1.1rem;' +
-            'border-radius:14px;border:1px solid ' + (crit ? 'rgba(239,68,68,0.6)' : 'rgba(245,166,35,0.55)') + ';' +
+            'border-radius:14px;border:1px solid ' + accentRgba + '0.6);' +
             'background:linear-gradient(135deg,rgba(10,13,23,0.97),rgba(5,5,5,0.97));' +
-            'box-shadow:0 0 26px ' + (crit ? 'rgba(239,68,68,0.3)' : 'rgba(245,166,35,0.22)') + ',0 12px 40px rgba(0,0,0,0.55);' +
+            'box-shadow:0 0 26px ' + accentRgba + '0.3),0 12px 40px rgba(0,0,0,0.55);' +
             'font-family:inherit;color:#f8fbff;text-align:left;';
 
           var eyebrow = document.createElement('p');
-          eyebrow.textContent = 'ULTRANET ALERT';
-          eyebrow.style.cssText = 'margin:0 0 0.25rem;font-size:0.66rem;letter-spacing:0.3em;color:' +
-            (crit ? '#ff6b81' : '#f5a623') + ';';
+          eyebrow.textContent = isPaymentPending || isPaymentReceived ? 'ULTRANET BILLING' : isFup ? 'ULTRANET FAIR USAGE' : 'ULTRANET ALERT';
+          eyebrow.style.cssText = 'margin:0 0 0.25rem;font-size:0.66rem;letter-spacing:0.3em;color:' + accent + ';';
 
           var title = document.createElement('p');
-          title.textContent = crit ? 'ALMOST OUT OF DATA' : 'DATA RUNNING LOW';
+          title.textContent = top.title || (
+            isPaymentPending ? 'PAYMENT PENDING'
+              : isPaymentReceived ? 'PAYMENT RECEIVED'
+              : isFup ? 'FAIR USAGE POLICY APPLIED'
+              : crit ? 'ALMOST OUT OF DATA' : 'DATA RUNNING LOW'
+          );
           title.style.cssText = 'margin:0 0 0.3rem;font-size:1rem;letter-spacing:0.05em;';
 
           var body = document.createElement('p');
@@ -771,10 +781,11 @@
           actions.style.cssText = 'display:flex;gap:0.55rem;flex-wrap:wrap;';
 
           var buy = document.createElement('a');
-          buy.textContent = 'BUY NEW VOUCHER';
+          buy.textContent = isPaymentPending ? 'VIEW DATA' : isPaymentReceived ? 'VIEW DATA' : 'BUY NEW VOUCHER';
           buy.href = '/#packages-section';
+          if (isPaymentPending || isPaymentReceived) buy.href = '/data';
           buy.style.cssText = 'display:inline-block;padding:0.5rem 1rem;border-radius:50px;font-size:0.74rem;' +
-            'letter-spacing:0.05em;text-decoration:none;color:#050505;background:' + (crit ? '#ff1744' : '#ffd700') + ';font-weight:700;';
+            'letter-spacing:0.05em;text-decoration:none;color:#050505;background:' + accent + ';font-weight:700;';
 
           var dismiss = document.createElement('button');
           dismiss.type = 'button';

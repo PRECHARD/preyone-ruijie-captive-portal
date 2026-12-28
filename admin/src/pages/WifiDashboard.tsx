@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api, ruijieApi } from '../api/client';
+import PendingPaymentsPanel from '../components/PendingPaymentsPanel';
 import { deviceShort } from '../utils/device';
 import { showToast } from '../utils/toast';
 import type { DeviceClass, HistoricalClient, PrimaryFilter, ViewMode, VoucherConsumptionResponse, WifiSession } from '../types/wifi';
@@ -223,7 +224,6 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
   // transient roster error never blanks the last good reading.
   const [consumption, setConsumption] = useState<VoucherConsumptionResponse | null>(null);
   const [pendingPayments, setPendingPayments] = useState<{ count: number; totalAmount: number; currency: string; pending: any[] } | null>(null);
-  const [markingPaidId, setMarkingPaidId] = useState<string | null>(null);
 
   // Ruijie Cloud telemetry — separate state so the local dashboard still
   // renders when the cloud is unconfigured or the remote API is down.
@@ -270,41 +270,9 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
       })
       .catch(() => {});
     api.get<any>('/pending-payments')
-      .then((p) => { if (p && typeof p === 'object') setPendingPayments(p); })
+      .then((p) => { if (p && Array.isArray(p.pending)) setPendingPayments(p); })
       .catch(() => {});
   }, []);
-
-  const markPendingBatchPaid = async (batchId: string) => {
-    if (!batchId || markingPaidId) return;
-    setMarkingPaidId('batch:' + batchId);
-    try {
-      const r: any = await api.post(`/vouchers/batch/${batchId}/mark-paid`, {});
-      showToast({ type: 'success', title: 'Batch payment recorded', message: `${r?.count || 0} voucher(s) in batch marked as paid.` });
-      const p = await api.get<any>('/pending-payments').catch(() => null);
-      if (p && typeof p === 'object') setPendingPayments(p);
-      load();
-    } catch (err: any) {
-      showToast({ type: 'error', title: 'Could not record batch payment', message: err?.message || 'Failed to mark batch as paid.' });
-    } finally {
-      setMarkingPaidId(null);
-    }
-  };
-
-  const markPendingPaid = async (voucherId: string) => {
-    if (!voucherId || markingPaidId) return;
-    setMarkingPaidId(voucherId);
-    try {
-      await api.post(`/vouchers/${voucherId}/mark-paid`, {});
-      showToast({ type: 'success', title: 'Payment recorded', message: 'Voucher sale marked as paid and client notified.' });
-      const p = await api.get<any>('/pending-payments').catch(() => null);
-      if (p && typeof p === 'object') setPendingPayments(p);
-      load();
-    } catch (err: any) {
-      showToast({ type: 'error', title: 'Could not record payment', message: err?.message || 'Failed to mark payment as received.' });
-    } finally {
-      setMarkingPaidId(null);
-    }
-  };
 
   // Cloud calls hit the remote Ruijie API — polled on the same 30s cadence as
   // the local dashboard so the client monitor never lags the portal figures.
@@ -953,40 +921,7 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
               </div>
 
 
-              {pendingPayments && pendingPayments.count > 0 && (
-                <div className="un-panel" style={{ borderColor: 'rgba(245,158,11,0.25)' }}>
-                  <SectionTitle title="Pending Payments" sub={`${pendingPayments.count} voucher(s) issued before payment - ${Number(pendingPayments.totalAmount || 0).toFixed(2)} owed (not counted as collected revenue)`} />
-                  <div className="table-scroll">
-                    <table className="data-table un-table">
-                      <thead><tr><th>Voucher</th><th>Holder</th><th>Package</th><th>Amount</th><th>Sold</th><th>By</th><th>Action</th></tr></thead>
-                      <tbody>
-                        {(pendingPayments.pending || []).map((p: any) => (
-                          <tr key={p.sale_id}>
-                            <td><span className="code-cell">{String(p.voucher_code || '').toLowerCase()}</span></td>
-                            <td>{p.holder_name || p.holder_phone || <span className="muted">-</span>}</td>
-                            <td>{p.package_tier || '-'}</td>
-                            <td style={{ color: '#f59e0b', fontWeight: 600 }}>${Number(p.amount || 0).toFixed(2)} {p.currency || 'USD'}</td>
-                            <td>{p.sold_at ? new Date(p.sold_at).toLocaleString() : '-'}</td>
-                            <td>{p.sold_by_name || '-'}</td>
-                            <td>
-                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                <button className="btn-primary" style={{ padding: '4px 10px', fontSize: 12 }} disabled={markingPaidId === p.voucher_id} onClick={() => markPendingPaid(p.voucher_id)}>
-                                  {markingPaidId === p.voucher_id ? 'Recording...' : 'Mark Paid'}
-                                </button>
-                                {p.batch_id ? (
-                                  <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: 12 }} disabled={markingPaidId === ('batch:' + p.batch_id)} onClick={() => markPendingBatchPaid(p.batch_id)}>
-                                    {markingPaidId === ('batch:' + p.batch_id) ? 'Recording...' : 'Mark Batch Paid'}
-                                  </button>
-                                ) : null}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
+              <PendingPaymentsPanel onChanged={load} />
               <div className="un-panel">
                 <SectionTitle title="Voucher Usage" sub="Users connected using the vouchers we sold · device · package" />
                 {data.voucherUsage.length === 0 ? (

@@ -759,7 +759,7 @@ export function buildPendingPaymentsDigestEmail(payload: {
         <tr>
           <td style="padding:12px 16px">
             <div style="font-size:9px;line-height:1.4;letter-spacing:1.5px;text-transform:uppercase;color:#8ad9ea;font-weight:700">How to record payment (when client pays)</div>
-            <div style="margin-top:6px;font-size:12px;line-height:1.8;color:${MAIL.muted}">1. Open <strong style="color:${MAIL.text}">Admin → WiFi → Vouchers</strong> (or the button below).<br>2. Find the voucher in <strong style="color:${MAIL.text}">Pending Payments</strong>.<br>3. Click <strong style="color:${MAIL.text}">Mark Paid</strong> (or <strong style="color:${MAIL.text}">Mark Batch Paid</strong> for batch sales).<br>4. The system records collected revenue and sends the client a payment-received confirmation in the web app.</div>
+            <div style="margin-top:6px;font-size:12px;line-height:1.8;color:${MAIL.muted}">1. Open <strong style="color:${MAIL.text}">Admin → WiFi Vouchers → Vouchers</strong> (or the button below).<br>2. Find the voucher in the <strong style="color:${MAIL.text}">Pending Payments</strong> panel at the top.<br>3. Click <strong style="color:${MAIL.text}">Mark Paid</strong> (or <strong style="color:${MAIL.text}">Mark Batch Paid</strong> for batch sales) and confirm the payment method/reference.<br>4. The system records collected revenue, queues the sale notice, and sends the client a payment-received confirmation in the web app.</div>
           </td>
         </tr>
       </table>`,
@@ -802,9 +802,169 @@ export function buildPendingPaymentsDigestEmail(payload: {
     'Revenue status: not counted until marked paid',
     '',
     'How to record payment:',
-    '1. Admin -> WiFi -> Vouchers',
-    '2. Find the voucher in Pending Payments',
-    '3. Click Mark Paid (or Mark Batch Paid)',
+    '1. Admin -> WiFi Vouchers -> Vouchers',
+    '2. Find the voucher in the Pending Payments panel',
+    '3. Click Mark Paid (or Mark Batch Paid) and confirm method/reference',
+    '',
+    ...rows.map((r) => {
+      const code = String(r.voucherCode || '').toUpperCase();
+      const who = [r.holderName, r.holderPhone].filter(Boolean).join(' / ') || 'Unknown holder';
+      const amt = money(Number(r.amount || 0), r.currency || currency);
+      const soldWhen = when(r.soldAt);
+      return `- ${code} · ${r.packageTier || 'Package'} · ${amt} · ${who} · sold ${soldWhen}${r.soldByName ? ` by ${r.soldByName}` : ''}${r.paymentNote ? ` · note: ${r.paymentNote}` : ''}`;
+    }),
+    '',
+    `Open vouchers & mark paid: ${ctaUrl}`,
+  ].join('\n');
+
+  return { subject, text, html };
+}
+
+/**
+ * Immediate notice sent when a credit sale is recorded (single voucher or a
+ * bulk batch). It uses the same UltraNet Collections shell as the daily digest
+ * so single and bulk pending sales get the same branded email treatment.
+ */
+export function buildPendingPaymentCreatedEmail(payload: {
+  rows: PendingPaymentDigestRow[];
+  batchId?: string | null;
+  outstandingCount?: number | null;
+  outstandingTotal?: number | null;
+  generatedAt?: string | Date | null;
+}): { subject: string; text: string; html: string } {
+  const rows = Array.isArray(payload.rows) ? payload.rows : [];
+  const count = rows.length;
+  const currency = rows.find((r) => r.currency)?.currency || 'USD';
+  const total = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+  const totalStr = money(total, currency);
+  const generatedAt = when(payload.generatedAt || new Date());
+  const ctaUrl = appLink('ultranet/vouchers');
+  const batchId = payload.batchId ? String(payload.batchId) : null;
+  const isBatch = count > 1 || !!batchId;
+  const outstandingCount = payload.outstandingCount == null ? count : Math.max(count, Number(payload.outstandingCount) || count);
+  const outstandingTotal = payload.outstandingTotal == null
+    ? total
+    : Math.max(total, Number(payload.outstandingTotal) || total);
+  const outstandingStr = money(outstandingTotal, currency);
+  const packageTier = rows.find((r) => r.packageTier)?.packageTier || 'Package';
+  const soldBy = rows.find((r) => r.soldByName)?.soldByName || '—';
+
+  const rowsHtml = rows.slice(0, 60).map((r, idx) => {
+    const code = esc(String(r.voucherCode || '').toUpperCase());
+    const pkg = esc(r.packageTier || 'Package');
+    const amount = esc(money(Number(r.amount || 0), r.currency || currency));
+    const holder = esc([r.holderName, r.holderPhone].filter(Boolean).join(' · ') || '—');
+    const sold = esc(when(r.soldAt));
+    const note = esc(r.paymentNote || '');
+    const bg = idx % 2 === 0 ? 'rgba(255,255,255,0.018)' : 'rgba(245,158,11,0.035)';
+    return `<tr style="background:${bg}">
+      <td style="padding:12px 10px;border-top:1px solid ${MAIL.line};font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:12px;line-height:1.45;color:#bff9ff;white-space:nowrap;vertical-align:top">${code}</td>
+      <td style="padding:12px 10px;border-top:1px solid ${MAIL.line};font-size:12px;line-height:1.5;color:${MAIL.text};white-space:nowrap;vertical-align:top">${pkg}</td>
+      <td style="padding:12px 10px;border-top:1px solid ${MAIL.line};font-size:12px;line-height:1.5;color:#fde68a;font-weight:800;white-space:nowrap;vertical-align:top">${amount}</td>
+      <td style="padding:12px 10px;border-top:1px solid ${MAIL.line};font-size:12px;line-height:1.55;color:${MAIL.muted};min-width:170px;vertical-align:top">${holder}${note ? `<div style="margin-top:4px;font-size:11px;line-height:1.5;color:#94a3b8">Note: ${note}</div>` : ''}</td>
+      <td style="padding:12px 10px;border-top:1px solid ${MAIL.line};font-size:11px;line-height:1.55;color:${MAIL.dim};white-space:nowrap;vertical-align:top">${sold}</td>
+    </tr>`;
+  }).join('');
+
+  const more = count > 60
+    ? `<div style="margin-top:10px;font-size:12px;line-height:1.6;color:${MAIL.dim}">Showing 60 of ${count} new pending voucher(s). Open the admin console for the full list.</div>`
+    : '';
+
+  const subject = isBatch
+    ? `Pending payment recorded — ${count} vouchers · ${totalStr} owed`
+    : `Pending payment recorded — ${String(rows[0]?.voucherCode || '').toUpperCase()} · ${totalStr} owed`;
+
+  const html = buildUltranetEmail({
+    preheader: isBatch
+      ? `${count} vouchers issued on credit (${totalStr}). Payment still pending.`
+      : `Voucher ${String(rows[0]?.voucherCode || '').toUpperCase()} issued on credit (${totalStr}). Payment still pending.`,
+    eyebrow: 'Preyone UltraNet WiFi · Collections Command',
+    badge: { label: 'PAYMENT PENDING · RECORDED', tone: 'amber' },
+    title: isBatch ? 'Bulk vouchers issued on credit' : 'Voucher issued on credit — payment pending',
+    amount: {
+      label: 'AMOUNT RECORDED AS PENDING',
+      value: totalStr,
+      tone: 'amber',
+      meta: `${count} voucher${count === 1 ? '' : 's'} · ${packageTier}`,
+    },
+    afterAmountHtml: `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;border-collapse:separate;border-spacing:0;background:${MAIL.panelSoft};border:1px solid rgba(245,158,11,0.28);border-radius:14px;overflow:hidden">
+        <tr>
+          <td style="padding:16px 18px">
+            <div style="font-size:9.5px;line-height:1.4;letter-spacing:1.8px;text-transform:uppercase;color:#fcd34d;font-weight:700">Payment pending · Action required</div>
+            <div style="margin-top:8px;font-size:17px;line-height:1.35;font-weight:800;color:${MAIL.text}">Voucher${count === 1 ? '' : 's'} issued before payment — not in collected revenue</div>
+            <div style="margin-top:8px;font-size:13px;line-height:1.75;color:${MAIL.muted}">This ${isBatch ? 'batch was' : 'voucher was'} recorded as <strong style="color:${MAIL.text}">pending payment (sold on credit)</strong>. The client can use the voucher, but the money is <strong style="color:${MAIL.text}">not counted as collected revenue</strong> until an admin records the payment.</div>
+          </td>
+        </tr>
+      </table>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;border-collapse:separate;border-spacing:0;background:#091225;border:1px solid ${MAIL.line};border-radius:14px;overflow:hidden">
+        <tr>
+          <td width="33.33%" style="padding:14px 14px;border-right:1px solid ${MAIL.line};vertical-align:top">
+            <div style="font-size:9px;line-height:1.4;letter-spacing:1.4px;text-transform:uppercase;color:#8ad9ea;font-weight:700">New pending</div>
+            <div style="margin-top:8px;font-size:24px;line-height:1.05;font-weight:800;color:${MAIL.text}">${count}</div>
+            <div style="margin-top:6px;font-size:11px;line-height:1.5;color:${MAIL.dim}">${esc(totalStr)}</div>
+          </td>
+          <td width="33.33%" style="padding:14px 14px;border-right:1px solid ${MAIL.line};vertical-align:top">
+            <div style="font-size:9px;line-height:1.4;letter-spacing:1.4px;text-transform:uppercase;color:#8ad9ea;font-weight:700">All outstanding</div>
+            <div style="margin-top:8px;font-size:24px;line-height:1.05;font-weight:800;color:#fde68a">${esc(outstandingStr)}</div>
+            <div style="margin-top:6px;font-size:11px;line-height:1.5;color:${MAIL.dim}">${outstandingCount} voucher(s) total</div>
+          </td>
+          <td width="33.33%" style="padding:14px 14px;vertical-align:top">
+            <div style="font-size:9px;line-height:1.4;letter-spacing:1.4px;text-transform:uppercase;color:#8ad9ea;font-weight:700">Sold by</div>
+            <div style="margin-top:8px;font-size:15px;line-height:1.3;font-weight:800;color:${MAIL.text}">${esc(soldBy)}</div>
+            <div style="margin-top:6px;font-size:11px;line-height:1.5;color:${MAIL.dim}">${esc(generatedAt)}</div>
+          </td>
+        </tr>
+      </table>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;border-collapse:separate;border-spacing:0;background:rgba(0,240,255,0.04);border:1px solid rgba(0,240,255,0.14);border-radius:12px;overflow:hidden">
+        <tr>
+          <td style="padding:12px 16px">
+            <div style="font-size:9px;line-height:1.4;letter-spacing:1.5px;text-transform:uppercase;color:#8ad9ea;font-weight:700">How to record payment (when client pays)</div>
+            <div style="margin-top:6px;font-size:12px;line-height:1.8;color:${MAIL.muted}">1. Open <strong style="color:${MAIL.text}">Admin → WiFi Vouchers → Vouchers</strong> (or the button below).<br>2. Find the voucher in the <strong style="color:${MAIL.text}">Pending Payments</strong> panel at the top.<br>3. Click <strong style="color:${MAIL.text}">Mark Paid</strong> (or <strong style="color:${MAIL.text}">Mark Batch Paid</strong>) and confirm the payment method/reference.<br>4. The system records collected revenue, queues the sale notice, and sends the client a payment-received confirmation in the web app.</div>
+          </td>
+        </tr>
+      </table>`,
+    details: [
+      ['Recorded', generatedAt],
+      ['Type', isBatch ? `Bulk credit batch (${count} vouchers)` : 'Single credit sale'],
+      ['Pending amount', totalStr],
+      ['All outstanding', `${outstandingStr} · ${outstandingCount} voucher(s)`],
+      ...(batchId ? [['Batch', batchId] as [string, string]] : []),
+      ['Revenue status', 'Not counted until marked paid'],
+    ],
+    bodyHtml: `<p style="margin:0 0 12px;font-size:13px;line-height:1.75;color:${MAIL.muted}">The ${count === 1 ? 'voucher' : 'vouchers'} below ${count === 1 ? 'was' : 'were'} issued on credit with payment pending. They remain visible for collection tracking and client reminders, but are excluded from collected revenue until an admin confirms payment.</p>
+      <div style="margin:0 0 12px;font-size:12px;line-height:1.7;color:${MAIL.dim}">Automatic controls active: 20% data-used client reminder · activation alert when a credit voucher comes into use · payment-received confirmation when marked paid.</div>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-spacing:0;border:1px solid ${MAIL.line};border-radius:12px;overflow:hidden;background:#081120">
+        <thead>
+          <tr style="background:rgba(245,158,11,0.08)">
+            <th align="left" style="padding:10px 10px;font-size:9px;line-height:1.4;letter-spacing:1.4px;text-transform:uppercase;color:#fcd34d;font-weight:700">Voucher</th>
+            <th align="left" style="padding:10px 10px;font-size:9px;line-height:1.4;letter-spacing:1.4px;text-transform:uppercase;color:#fcd34d;font-weight:700">Package</th>
+            <th align="left" style="padding:10px 10px;font-size:9px;line-height:1.4;letter-spacing:1.4px;text-transform:uppercase;color:#fcd34d;font-weight:700">Amount</th>
+            <th align="left" style="padding:10px 10px;font-size:9px;line-height:1.4;letter-spacing:1.4px;text-transform:uppercase;color:#fcd34d;font-weight:700">Holder / Note</th>
+            <th align="left" style="padding:10px 10px;font-size:9px;line-height:1.4;letter-spacing:1.4px;text-transform:uppercase;color:#fcd34d;font-weight:700">Sold</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml || `<tr><td colspan="5" style="padding:14px 10px;font-size:12px;line-height:1.6;color:${MAIL.dim}">No pending vouchers.</td></tr>`}</tbody>
+      </table>
+      ${more}`,
+    cta: { label: 'Open Vouchers & Mark Paid', url: ctaUrl },
+    footerNote: 'pending payment recorded',
+  });
+
+  const text = [
+    subject,
+    '',
+    `Recorded: ${generatedAt}`,
+    `Type: ${isBatch ? `Bulk credit batch (${count} vouchers)` : 'Single credit sale'}`,
+    `Pending amount: ${totalStr}`,
+    `All outstanding: ${outstandingStr} (${outstandingCount} voucher(s))`,
+    ...(batchId ? [`Batch: ${batchId}`] : []),
+    'Revenue status: not counted until marked paid',
+    '',
+    'How to record payment:',
+    '1. Admin -> WiFi Vouchers -> Vouchers',
+    '2. Find the voucher in the Pending Payments panel',
+    '3. Click Mark Paid (or Mark Batch Paid) and confirm method/reference',
     '',
     ...rows.map((r) => {
       const code = String(r.voucherCode || '').toUpperCase();
@@ -839,25 +999,25 @@ export function buildPendingPaymentActivatedEmail(payload: {
   const amountStr = money(amount, currency);
   const activatedAt = when(payload.activatedAt || new Date());
   const soldAt = when(payload.soldAt);
-  const holder = [payload.holderName, payload.holderPhone].filter(Boolean).join(' ? ') || '?';
-  const soldBy = payload.soldByName || '?';
+  const holder = [payload.holderName, payload.holderPhone].filter(Boolean).join(' · ') || '—';
+  const soldBy = payload.soldByName || '—';
   const note = payload.paymentNote || '';
   const ctaUrl = appLink('ultranet/vouchers');
 
   const subject = `Pending-payment voucher activated - ${voucherCode} (${packageTier})`;
   const html = buildUltranetEmail({
     preheader: `Pending payment: ${voucherCode} is now activated and in use. ${amountStr} still owed.`,
-    eyebrow: 'Preyone UltraNet WiFi ? Collections Alert',
-    badge: { label: 'PENDING PAYMENT ? IN USE', tone: 'amber' },
+    eyebrow: 'Preyone UltraNet WiFi · Collections Alert',
+    badge: { label: 'PENDING PAYMENT · IN USE', tone: 'amber' },
     title: 'Pending-payment voucher is now active',
     amount: { label: 'AMOUNT STILL OWED', value: amountStr, tone: 'amber' },
     afterAmountHtml: `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;border-collapse:separate;border-spacing:0;background:${MAIL.panelSoft};border:1px solid rgba(245,158,11,0.24);border-radius:12px;overflow:hidden">
         <tr>
           <td style="padding:14px 16px">
-            <div style="font-size:9.5px;line-height:1.4;letter-spacing:1.7px;text-transform:uppercase;color:#fcd34d;font-weight:700">Voucher activated ? Payment still pending</div>
+            <div style="font-size:9.5px;line-height:1.4;letter-spacing:1.7px;text-transform:uppercase;color:#fcd34d;font-weight:700">Voucher activated — Payment still pending</div>
             <div style="margin-top:6px;font-size:16px;line-height:1.35;font-weight:700;color:${MAIL.text}">This voucher was sold on credit and is now being used</div>
-            <div style="margin-top:6px;font-size:13px;line-height:1.7;color:${MAIL.muted}">The client has activated the voucher. Collect payment and mark it as received in Admin so revenue is recorded correctly.</div>
+            <div style="margin-top:6px;font-size:13px;line-height:1.7;color:${MAIL.muted}">The client has activated the voucher. Collect payment and mark it as received in Admin → WiFi Vouchers → Vouchers → Pending Payments so revenue is recorded correctly.</div>
           </td>
         </tr>
       </table>`,

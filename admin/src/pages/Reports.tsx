@@ -348,7 +348,10 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
             <div className="glass-stat">
               <span className="glass-stat__label">Pending</span>
               <span className="glass-stat__value glass-stat__value--cyan">${Number(revenue.pendingRevenue || 0).toFixed(2)}</span>
-              <span className="glass-stat__meta">Awaiting capture</span>
+              <span className="glass-stat__meta">
+                Awaiting capture
+                {revenue.creditPending?.count ? ` · incl. $${Number(revenue.creditPending.total || 0).toFixed(2)} credit voucher(s)` : ''}
+              </span>
             </div>
             <div className="glass-stat glass-stat--green">
               <span className="glass-stat__label">Handover Approved</span>
@@ -503,9 +506,14 @@ export default function Reports({ onNavigate, canPeakHours }: Props = {}) {
                       <tr key={s.id || i}>
                         <td>{(s.sold_at || s.created_at) ? new Date(s.sold_at || s.created_at).toLocaleString(undefined, { hourCycle: 'h23' }) : '—'}</td>
                         <td>
-                          {s.sale_type === 'renewal'
-                            ? <Badge variant="pending">↻ Renewal</Badge>
-                            : <Badge variant="approved">New</Badge>}
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                            {s.sale_type === 'renewal'
+                              ? <Badge variant="pending">↻ Renewal</Badge>
+                              : <Badge variant="approved">New</Badge>}
+                            {s.payment_status === 'pending_payment' && (
+                              <Badge variant="pending">Pending payment</Badge>
+                            )}
+                          </div>
                         </td>
                         <td><span className="code-cell">{s.code || s.voucher_code}</span></td>
                         <td>{s.package_tier || '—'}</td>

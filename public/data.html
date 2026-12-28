@@ -959,6 +959,15 @@
     .usage-alert--warn .usage-alert__eyebrow, .usage-toast--warn .usage-alert__eyebrow { color: #f5a623; }
     .usage-alert--over .usage-alert__eyebrow, .usage-toast--over .usage-alert__eyebrow { color: #ff6b81; }
 
+    /* Payment notices reuse the dark-glass / neon genre: amber for a pending
+       balance, emerald for a confirmed payment. */
+    .usage-alert--payment_pending, .usage-toast--payment_pending { border-color: rgba(245, 166, 35, 0.55); }
+    .usage-alert--payment_pending::before, .usage-toast--payment_pending::before { background: linear-gradient(180deg, #ffd700, #f5a623); }
+    .usage-alert--payment_pending .usage-alert__eyebrow, .usage-toast--payment_pending .usage-alert__eyebrow { color: #f5a623; }
+    .usage-alert--payment_received, .usage-toast--payment_received { border-color: rgba(52, 211, 153, 0.55); }
+    .usage-alert--payment_received::before, .usage-toast--payment_received::before { background: linear-gradient(180deg, #6ee7b7, #34d399); }
+    .usage-alert--payment_received .usage-alert__eyebrow, .usage-toast--payment_received .usage-alert__eyebrow { color: #34d399; }
+
     /* Fair Usage Policy notice: a deliberate policy advisory in the portal's
        dark-glass / cyan-violet genre, with a warm gold accent so it reads
        clearly as a fair-use notice rather than a bundle warning. */
@@ -1795,6 +1804,9 @@
         // possibly a dead PIN) or 'manual' (they just typed it — a 404 may be
         // a typo, so we keep their input instead of blanking it).
         lastEntry: 'stored',
+        // A server-delivered payment/FUP banner must survive the 15s usage
+        // poll, which clears ordinary usage advisories when usage is normal.
+        serverAlertActive: false,
       };
 
       // The PIN in the URL is a one-time hand-off from the success page. Strip
@@ -1948,11 +1960,17 @@
         }
       }
 
+      function alertEyebrowFor(kind) {
+        if (kind === 'fup') return 'FAIR USAGE POLICY';
+        if (kind === 'payment_pending' || kind === 'payment_received') return 'PAYMENT NOTICE';
+        return 'ULTRANET ALERT';
+      }
+
       function setAlert(kind, title, body, link) {
         var el = $('usageAlert');
         el.hidden = false;
         el.className = 'usage-alert usage-alert--' + kind;
-        $('alertEyebrow').textContent = kind === 'fup' ? 'FAIR USAGE POLICY' : 'ULTRANET ALERT';
+        $('alertEyebrow').textContent = alertEyebrowFor(kind);
         $('alertTitle').textContent = title;
         setBodyWithLink($('alertBody'), body, link);
       }
@@ -1979,11 +1997,11 @@
         return j.active === true && j.onlineNow !== false && !spent;
       }
 
-      function clearAlert() { $('usageAlert').hidden = true; }
+      function clearAlert() { $('usageAlert').hidden = true; state.serverAlertActive = false; }
 
       function pushToast(kind, title, body, link) {
         var t = $('usageToast');
-        $('toastEyebrow').textContent = kind === 'fup' ? 'FAIR USAGE POLICY' : 'ULTRANET ALERT';
+        $('toastEyebrow').textContent = alertEyebrowFor(kind);
         $('toastTitle').textContent = title;
         setBodyWithLink($('toastBody'), body, link);
         t.className = 'usage-toast' + (kind ? ' usage-toast--' + kind : '');
@@ -2124,10 +2142,18 @@
             if (lsGet(key) === '1') return;
             try { localStorage.setItem(key, '1'); } catch (e) {}
             if (top.kind === 'fup') {
+              state.serverAlertActive = true;
               setAlert('fup', top.title || 'FAIR USAGE POLICY APPLIED', top.body, top.link || { label: 'Terms & Conditions', href: '/terms.html#fup' });
               pushToast('fup', top.title || 'FAIR USAGE POLICY APPLIED', top.body, top.link || { label: 'Terms & Conditions', href: '/terms.html#fup' });
+            } else if (top.kind === 'payment_pending' || top.kind === 'payment_received') {
+              var paid = top.kind === 'payment_received';
+              var pTitle = top.title || (paid ? 'PAYMENT RECEIVED' : 'PAYMENT PENDING');
+              state.serverAlertActive = true;
+              setAlert(top.kind, pTitle, top.body);
+              pushToast(top.kind, pTitle, top.body);
             } else {
               var kind = top.tier >= 95 ? 'over' : 'warn';
+              state.serverAlertActive = false;
               setAlert(kind,
                 top.tier >= 95 ? 'ALMOST OUT OF DATA' : 'DATA RUNNING LOW',
                 top.body);
@@ -2583,21 +2609,25 @@
         var fup = j && j.fup ? j.fup : null;
         var fupReached = !!(fup && fup.reached && isUncapped);
         if (exhausted) {
+          state.serverAlertActive = false;
           setAlert('over', 'BUNDLE EXHAUSTED',
             'Your data has run out and the gateway has paused your connection. Buy a fresh bundle to get back online.');
           if (!quiet) notify('exhaust', 'ULTRANET // BUNDLE EXHAUSTED',
             'Data used up. Buy a new voucher to reconnect.', 'over');
         } else if (!isUncapped && pct >= CRIT_PCT) {
+          state.serverAlertActive = false;
           setAlert('over', 'ALMOST OUT OF DATA',
             'You have used ' + Math.round(pct) + '% of your bundle. Buy a new one now or the gateway cuts you off.');
           if (!quiet) notify('low95', 'ULTRANET // RUNNING DRY - ' + CRIT_PCT + '%',
             'Almost out of data - buy a new bundle to stay online.', 'over');
         } else if (!isUncapped && pct >= WARN_PCT) {
+          state.serverAlertActive = false;
           setAlert('warn', 'DATA RUNNING LOW',
             'You have used ' + Math.round(pct) + '% of your bundle. Top up now so you never drop off.');
           if (!quiet) notify('low80', 'ULTRANET // DATA THRESHOLD ' + WARN_PCT + '%',
             'Bundle at ' + WARN_PCT + '% - top up now to stay online.', 'warn');
         } else if (fupReached) {
+          state.serverAlertActive = false;
           var fupName = (fup && (fup.displayName || fup.tier)) ? String(fup.displayName || fup.tier) : (j.packageTier || 'your plan');
           var fupThreshold = (fup && fup.thresholdGB != null) ? Number(fup.thresholdGB) : null;
           var fupUsed = (fup && fup.usedGB != null) ? Number(fup.usedGB) : null;
@@ -2613,7 +2643,7 @@
               fupName + ' has reached its ' + (fupThreshold != null ? fupThreshold + ' GB' : '') + ' Fair Usage Policy allowance. Speeds may be reduced or deprioritized during peak periods. Your connection remains active.',
               'fup', fupLink);
           }
-        } else {
+        } else if (!state.serverAlertActive) {
           clearAlert();
         }
 

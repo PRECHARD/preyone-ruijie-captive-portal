@@ -17,6 +17,7 @@ export async function sendHandoverReminders(): Promise<number> {
        WHERE (handover_status IS NULL OR handover_status = 'pending')
          AND (payment_method IS NULL OR payment_method = 'Cash')
          AND sold_by IS NOT NULL AND voided_at IS NULL
+         AND (payment_status IS NULL OR payment_status = 'paid')
          AND EXISTS (
            SELECT 1 FROM staff_time_logs t
            WHERE t.admin_user_id = sales.sold_by AND t.clock_out IS NULL
