@@ -197,6 +197,7 @@ export default function Vouchers() {
   const [vPrice, setVPrice] = useState('');
   const [vUses, setVUses] = useState(1);
   const [vPayMethod, setVPayMethod] = useState('Cash');
+  const [vPendingPayment, setVPendingPayment] = useState(false);
   const [vPayRef, setVPayRef] = useState('');
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [vStatus, setVStatus] = useState<{ type: string; msg: string } | null>(null);
@@ -527,6 +528,7 @@ const codes = a.voucher_data?.codes;
     setVPrice('');
     setVUses(1);
     setVPayMethod('Cash');
+    setVPendingPayment(false);
     setVPayRef('');
     api.get<{ vouchers: Voucher[] }>('/vouchers').then(d => setVouchers(d.vouchers)).catch(() => {});
     showToast({ title: 'Voucher Created', message: `"${lc(data.code)}" created successfully`, type: 'success' });
@@ -546,6 +548,8 @@ const codes = a.voucher_data?.codes;
         packageTier: selectedPkg.tier_name,
         priceAmount: parseFloat(vPrice),
         paymentMethod: vPayMethod,
+        pendingPayment: vPendingPayment,
+        paymentNote: vPendingPayment ? (vPayRef.trim() || undefined) : undefined,
         paymentReference: IS_MOBILE_MONEY(vPayMethod) ? vPayRef.trim() : undefined,
         holderName: hName.trim() || undefined,
         holderPhone: hPhone.trim() || undefined,
@@ -1676,6 +1680,15 @@ const codes = a.voucher_data?.codes;
               <div className="vcb-meta" style={{ minWidth: 150 }}>
                 <label>Pesepay Reference</label>
                 <input type="text" className="stepper-input" value={vPayRef} placeholder="e.g. MP2609... or txn id" onChange={e => setVPayRef(e.target.value)} />
+              </div>
+            )}
+            {!isRailMethod(vPayMethod) && (
+              <div className="vcb-meta" style={{ minWidth: 220 }}>
+                <label>Collection</label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.78rem', color: 'var(--text-secondary)', minHeight: '2.3rem' }}>
+                  <input type="checkbox" checked={vPendingPayment} onChange={e => setVPendingPayment(e.target.checked)} disabled={createDisabled || !selectedPkg} />
+                  Client will pay later (pending)
+                </label>
               </div>
             )}
             <button type="submit" className="btn-primary" disabled={createDisabled}>
