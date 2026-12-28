@@ -1458,6 +1458,86 @@ adminRouter.post('/vouchers/:id/reset-ruijie', requirePermission(PERMISSIONS.COM
   });
 });
 
+// Manual FUP speed control. FUP enforcement stays a deliberate human action:
+// this route pushes the chosen upload/download rate limit to Ruijie Cloud and
+// mirrors it onto the local voucher row that drives portal/WISPr limits. It
+// never resets usage, renews or changes the customer's activation state.
+adminRouter.post('/vouchers/:id/speed', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const raw = (req.body ?? {}) as Record<string, unknown>;
+  const upMbps = Number(raw.bandwidthMbpsUp);
+  const downMbps = Number(raw.bandwidthMbpsDown);
+  if (
+    !Number.isInteger(upMbps) || upMbps < 1 || upMbps > 1000 ||
+    !Number.isInteger(downMbps) || downMbps < 1 || downMbps > 1000
+  ) {
+    res.status(422).json({
+      error: 'bandwidthMbpsUp and bandwidthMbpsDown must be whole numbers between 1 and 1000.',
+    });
+    return;
+  }
+
+  const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
+  if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+  if (voucher.voided_at) {
+    res.status(409).json({ error: 'Voucher is voided — unvoid it before changing its speed.' });
+    return;
+  }
+  if (!isRuijieCloudConfigured()) {
+    res.status(503).json({ error: 'Ruijie Cloud is not configured; the voucher speed was not changed.' });
+    return;
+  }
+
+  const remote = await findRuijieVoucherByCode(voucher.code);
+  if (!remote) {
+    res.status(404).json({ error: `Voucher ${voucher.code} was not found in Ruijie Cloud` });
+    return;
+  }
+
+  let ruijieSync: RuijieVoucherSyncResult;
+  try {
+    ruijieSync = await syncRuijieVoucher(remote, {
+      downloadRateLimit: Math.round(downMbps * 1024),
+      uploadRateLimit: Math.round(upMbps * 1024),
+    });
+  } catch (err: any) {
+    res.status(502).json({ error: `Ruijie Cloud speed update failed — ${err?.message || 'unknown Ruijie error'}` });
+    return;
+  }
+  if (!ruijieSync.synced || !ruijieSync.updated) {
+    res.status(502).json({
+      error: `Ruijie Cloud did not apply the speed change (${ruijieSync.reason || 'no update made'}).`,
+    });
+    return;
+  }
+
+  const { rows } = await pool.query(
+    `UPDATE vouchers
+        SET bandwidth_mbps_up = $2, bandwidth_mbps_down = $3
+      WHERE id = $1 AND deleted_at IS NULL
+      RETURNING id, code, bandwidth_mbps_up, bandwidth_mbps_down`,
+    [voucher.id, upMbps, downMbps]
+  );
+  if (!rows[0]) { res.status(404).json({ error: 'Voucher not found' }); return; }
+
+  invalidateUsageVoucherCache();
+  void invalidateRuijieRoster().catch(() => undefined);
+
+  await recordAuditLog(
+    req.adminUser!.id,
+    req.adminUser!.fullName,
+    'voucher_speed_update',
+    'voucher',
+    voucher.id,
+    `Speed for ${voucher.code}: ${voucher.bandwidth_mbps_up}/${voucher.bandwidth_mbps_down} Mbps -> ${upMbps}/${downMbps} Mbps (upload/download) · Ruijie Cloud updated`
+  );
+
+  res.json({
+    message: `Voucher ${voucher.code} speed set to ${upMbps}/${downMbps} Mbps in Ruijie Cloud`,
+    voucher: rows[0],
+    ruijie_sync: ruijieSync,
+  });
+});
+
 adminRouter.post('/vouchers/:id/reset-mac', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
   const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
   if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
@@ -3446,15 +3526,24 @@ adminRouter.get('/peak-hours', requirePermission(PERMISSIONS.COMPANY_ADMIN), asy
 // NEW: Alerting System
 // ═══════════════════════════════════════════════════════
 
+// Voucher-linked alerts carry the voucher code so the console can deep-link
+// straight to that voucher in the Consumption tab (FUP alerts set target_type
+// 'voucher' + target_id).
+const ALERT_WITH_TARGET_FROM = `
+  FROM alerts a
+  LEFT JOIN vouchers v ON a.target_type = 'voucher' AND v.id::text = a.target_id`;
+
 adminRouter.get('/alerts', async (req: Request, res: Response) => {
   const role = req.adminUser!.role;
   if (role === 'Staff') {
     // Staff sees only alerts specifically addressed to them
     const { rows: active } = await pool.query(`
-      SELECT * FROM alerts WHERE acknowledged = FALSE AND admin_id = $1 ORDER BY created_at DESC
+      SELECT a.*, v.code AS target_code ${ALERT_WITH_TARGET_FROM}
+      WHERE a.acknowledged = FALSE AND a.admin_id = $1 ORDER BY a.created_at DESC
     `, [req.adminUser!.id]);
     const { rows: all } = await pool.query(`
-      SELECT * FROM alerts WHERE admin_id = $1 ORDER BY created_at DESC LIMIT 100
+      SELECT a.*, v.code AS target_code ${ALERT_WITH_TARGET_FROM}
+      WHERE a.admin_id = $1 ORDER BY a.created_at DESC LIMIT 100
     `, [req.adminUser!.id]);
     const { rows: counts } = await pool.query(`
       SELECT severity, COUNT(*)::int AS count FROM alerts WHERE acknowledged = FALSE AND admin_id = $1 GROUP BY severity
@@ -3463,10 +3552,12 @@ adminRouter.get('/alerts', async (req: Request, res: Response) => {
   } else {
     // CEO/Manager see all management alerts (admin_id IS NULL)
     const { rows: active } = await pool.query(`
-      SELECT * FROM alerts WHERE acknowledged = FALSE AND admin_id IS NULL ORDER BY created_at DESC
+      SELECT a.*, v.code AS target_code ${ALERT_WITH_TARGET_FROM}
+      WHERE a.acknowledged = FALSE AND a.admin_id IS NULL ORDER BY a.created_at DESC
     `);
     const { rows: all } = await pool.query(`
-      SELECT * FROM alerts WHERE admin_id IS NULL ORDER BY created_at DESC LIMIT 100
+      SELECT a.*, v.code AS target_code ${ALERT_WITH_TARGET_FROM}
+      WHERE a.admin_id IS NULL ORDER BY a.created_at DESC LIMIT 100
     `);
     const { rows: counts } = await pool.query(`
       SELECT severity, COUNT(*)::int AS count FROM alerts WHERE acknowledged = FALSE AND admin_id IS NULL GROUP BY severity

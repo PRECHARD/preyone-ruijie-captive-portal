@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import Spinner from '../components/Spinner';
 import EmptyState from '../components/EmptyState';
 import Badge from '../components/Badge';
+import { buildHash } from '../routes';
 
 export default function Alerts() {
   const [data, setData] = useState<any>(null);
@@ -25,6 +26,10 @@ export default function Alerts() {
     setAckMsg('Acknowledged');
     fetch();
     setTimeout(() => setAckMsg(''), 3000);
+  };
+
+  const openVoucher = (code: string) => {
+    window.location.hash = buildHash('ultranet', 'consumption', { voucher: code });
   };
 
   if (loading) return <Spinner />;
@@ -51,11 +56,25 @@ export default function Alerts() {
           {alerts.map((a: any) => {
             const isFup = a.type === 'fup_limit';
             const severity = a.severity || a.level;
+            const messageCode = String(a.message || '').match(/voucher\s+([A-Za-z0-9_-]+)/i)?.[1] || null;
+            const voucherCode = isFup ? (a.target_code || messageCode) : null;
+            const goToVoucher = voucherCode ? () => openVoucher(voucherCode) : undefined;
             return (
               <div
                 key={a.id}
-                className={`alert-row${isFup ? ' alert-row--fup' : ''}`}
+                className={`alert-row${isFup ? ' alert-row--fup' : ''}${goToVoucher ? ' alert-row--clickable' : ''}`}
                 style={{ opacity: a.acknowledged ? 0.5 : 1 }}
+                onClick={goToVoucher}
+                onKeyDown={(e) => {
+                  if (!goToVoucher) return;
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    goToVoucher();
+                  }
+                }}
+                role={goToVoucher ? 'button' : undefined}
+                tabIndex={goToVoucher ? 0 : undefined}
+                title={goToVoucher ? `Open voucher ${voucherCode} in Consumption` : undefined}
               >
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="alert-title">
@@ -70,8 +89,23 @@ export default function Alerts() {
                     {a.admin_name && <span>by {a.admin_name}</span>}
                   </div>
                 </div>
+                {goToVoucher && (
+                  <button
+                    className="btn-sm"
+                    onClick={(e) => { e.stopPropagation(); goToVoucher(); }}
+                    style={{ flexShrink: 0 }}
+                  >
+                    Open Voucher
+                  </button>
+                )}
                 {!a.acknowledged && (
-                  <button className="btn-sm btn-approve" onClick={() => acknowledge(a.id)} style={{ flexShrink: 0 }}>Acknowledge</button>
+                  <button
+                    className="btn-sm btn-approve"
+                    onClick={(e) => { e.stopPropagation(); void acknowledge(a.id); }}
+                    style={{ flexShrink: 0 }}
+                  >
+                    Acknowledge
+                  </button>
                 )}
               </div>
             );

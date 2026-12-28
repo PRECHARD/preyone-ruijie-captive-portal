@@ -11,6 +11,8 @@
  * data and this file only renders subject/html/text.
  */
 
+import { formatGB } from '../config/fup';
+
 export interface CeoNoticeSale {
   id: string;
   voucher_code: string;
@@ -131,6 +133,16 @@ function when(value: string | Date | null | undefined): string {
   });
 }
 
+function whenDate(value: string | Date | null | undefined): string {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-GB', {
+    dateStyle: 'medium',
+    timeZone: 'Africa/Harare',
+  });
+}
+
 function gb(mb: number): string {
   const value = Number(mb);
   if (!Number.isFinite(value) || value <= 0) return '0 GB';
@@ -148,20 +160,32 @@ function adminBaseUrl(): string {
   return (process.env.ADMIN_BASE_URL || 'https://admin.preyone.com').replace(/\/$/, '');
 }
 
-function appLink(section: string): string {
-  return `${adminBaseUrl()}/#/${section.replace(/^#?\/?/, '')}`;
+function appLink(section: string, query?: Record<string, string>): string {
+  const base = `${adminBaseUrl()}/#/${section.replace(/^#?\/?/, '')}`;
+  if (!query) return base;
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value) params.set(key, value);
+  }
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
 }
 
-interface ShellOptions {
+export interface ShellOptions {
   title: string;
   eyebrow?: string;
   preheader?: string;
   badge?: { label: string; tone: Tone };
-  amount?: { label: string; value: string; meta?: string };
+  /** Optional accent on the hero metric card (defaults to the neutral shell). */
+  amount?: { label: string; value: string; meta?: string; tone?: Tone };
   bodyHtml: string;
+  /** Optional custom block rendered directly below the hero amount card. */
+  afterAmountHtml?: string;
   details?: Array<[string, string]>;
   cta?: { label: string; url: string };
   noteHtml?: string;
+  /** Small footer line; defaults to the original ledger notice wording. */
+  footerNote?: string;
 }
 
 export function buildUltranetEmail(opts: ShellOptions): string {
@@ -184,13 +208,19 @@ export function buildUltranetEmail(opts: ShellOptions): string {
     : '';
 
   const amount = opts.amount
-    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;background:${MAIL.panelSoft};border:1px solid ${MAIL.line};border-radius:14px;margin:20px 0 4px">
+    ? (() => {
+        const accent = opts.amount!.tone ? tone(opts.amount!.tone) : null;
+        const amountBg = accent
+          ? `background:${MAIL.panelSoft};background-image:linear-gradient(180deg,${accent.bg},rgba(13,20,38,0))`
+          : `background:${MAIL.panelSoft}`;
+        return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;${amountBg};border:1px solid ${accent ? accent.border : MAIL.line};border-radius:14px;margin:20px 0 4px">
         <tr><td align="center" style="padding:22px 18px 20px;font-family:${SANS}">
-          <div style="font-size:10px;line-height:1.4;letter-spacing:1.8px;text-transform:uppercase;color:${MAIL.dim};font-weight:700">${esc(opts.amount.label)}</div>
-          <div style="margin-top:6px;font-size:34px;line-height:1.05;font-weight:700;color:${MAIL.text};font-variant-numeric:tabular-nums">${esc(opts.amount.value)}</div>
-          ${opts.amount.meta ? `<div style="margin-top:8px;font-size:11px;line-height:1.5;color:${MAIL.muted}">${esc(opts.amount.meta)}</div>` : ''}
+          <div style="font-size:10px;line-height:1.4;letter-spacing:1.8px;text-transform:uppercase;color:${accent ? accent.fg : MAIL.dim};font-weight:700">${esc(opts.amount!.label)}</div>
+          <div style="margin-top:6px;font-size:34px;line-height:1.05;font-weight:700;color:${accent ? accent.fg : MAIL.text};font-variant-numeric:tabular-nums">${esc(opts.amount!.value)}</div>
+          ${opts.amount!.meta ? `<div style="margin-top:8px;font-size:11px;line-height:1.5;color:${MAIL.muted}">${esc(opts.amount!.meta)}</div>` : ''}
         </td></tr>
-      </table>`
+      </table>`;
+      })()
     : '';
 
   const cta = opts.cta
@@ -247,6 +277,7 @@ export function buildUltranetEmail(opts: ShellOptions): string {
             </td></tr>
           </table>
           ${amount ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding:0 30px">${amount}</td></tr></table>` : ''}
+          ${opts.afterAmountHtml ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding:0 30px">${opts.afterAmountHtml}</td></tr></table>` : ''}
           ${details ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="padding:0 30px">${details}</td></tr></table>` : ''}
           ${cta ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td align="center" style="padding:8px 30px 0">${cta}</td></tr></table>` : ''}
           ${
@@ -277,7 +308,7 @@ export function buildUltranetEmail(opts: ShellOptions): string {
               <a href="https://wa.me/263771327202" style="display:inline-block;background:${MAIL.emeraldDeep};color:#ffffff;padding:10px 24px;border-radius:8px;text-decoration:none;font-family:${SANS};font-size:12px;font-weight:700;letter-spacing:0.02em">Chat on WhatsApp</a>
             </td></tr>
             <tr><td align="center" style="padding:16px 30px 24px;font-family:${SANS};font-size:11px;line-height:1.7;color:${MAIL.dim}">
-              Preyone UltraNet WiFi · automated ledger notice<br>
+              Preyone UltraNet WiFi · ${esc(opts.footerNote || 'automated ledger notice')}<br>
               &copy; ${new Date().getFullYear()} Preyone Enterprises. All rights reserved.
             </td></tr>
           </table>
@@ -464,13 +495,188 @@ export function buildDepletionNoticeEmail(payload: CeoDepletionPayload): {
   return { subject, html, text };
 }
 
+export interface FupAlertPayload {
+  voucherCode: string;
+  packageTier: string;
+  holderName?: string | null;
+  holderPhone?: string | null;
+  usedMB: number;
+  thresholdGB: number;
+  cycleDays?: number | null;
+  cycleNumber?: number | null;
+  cycleStartedAt?: string | Date | null;
+  cycleEndsAt?: string | Date | null;
+  triggeredAt?: string | Date | null;
+}
+
+export function buildFupAlertEmail(payload: FupAlertPayload): {
+  subject: string;
+  html: string;
+  text: string;
+} {
+  const voucherCode = String(payload.voucherCode || '').trim();
+  const packageTier = String(payload.packageTier || 'Unlimited plan').trim() || 'Unlimited plan';
+  const thresholdGB = Number(payload.thresholdGB) > 0 ? Number(payload.thresholdGB) : 0;
+  const usedGB = Math.max(0, Number(payload.usedMB) || 0) / 1024;
+  const pctRaw = thresholdGB > 0 ? (usedGB / thresholdGB) * 100 : 0;
+  const pct = Math.max(0, Math.round(pctRaw));
+  const meterPct = Math.min(100, Math.max(0, Math.round(pctRaw)));
+  const overGB = Math.max(0, usedGB - thresholdGB);
+  const usedStr = formatGB(usedGB);
+  const thresholdStr = formatGB(thresholdGB);
+  const overStr = formatGB(overGB);
+  const tinyOver = overGB > 0 && overStr === '0';
+  const overLabel = overGB > 0
+    ? (tinyOver ? 'under 0.1 GB over allowance' : `${overStr} GB over allowance`)
+    : '0 GB over · threshold reached';
+  const statusOver = overGB > 0
+    ? (tinyOver ? 'under 0.1 GB over' : `${overStr} GB over`)
+    : 'threshold reached';
+  const cycleDays = Number(payload.cycleDays) > 0 ? Number(payload.cycleDays) : null;
+  const cycleNumber = Number(payload.cycleNumber) > 0 ? Number(payload.cycleNumber) : null;
+  const triggeredAt = payload.triggeredAt || new Date();
+  const codeTail = voucherCode.slice(-4).toUpperCase();
+  const holderName = String(payload.holderName || '').trim() || 'Unknown holder';
+  const holderPhone = String(payload.holderPhone || '').trim();
+  const holderPlain = holderPhone ? `${holderName} (${holderPhone})` : holderName;
+  const holderHtml = `${esc(holderName)}${holderPhone ? ` <span style="font-weight:400;color:${MAIL.dim}">· ${esc(holderPhone)}</span>` : ''}`;
+
+  const cycleBits: string[] = [];
+  if (payload.cycleStartedAt) cycleBits.push(whenDate(payload.cycleStartedAt));
+  if (payload.cycleEndsAt) cycleBits.push(whenDate(payload.cycleEndsAt));
+  const cycleRange = cycleBits.join(' → ');
+  const cycleText = [
+    cycleNumber ? `Cycle ${cycleNumber}` : '',
+    cycleRange || (cycleNumber ? '' : 'Current cycle'),
+  ].filter(Boolean).join(' · ');
+
+  const subject = `FUP reached — ${packageTier} · voucher …${codeTail} (${usedStr} / ${thresholdStr} GB)`;
+  const overText = overLabel;
+  const statusText = `${usedStr} GB used of ${thresholdStr} GB allowance · ${statusOver}`;
+  const ctaUrl = appLink('ultranet/consumption', { voucher: voucherCode });
+  const termsUrl = 'https://wifi.preyone.com/terms.html#fup';
+  const ruijieUrl = 'https://cloud.ruijienetworks.com';
+
+  const checklist = [
+    'Keep the connection active — do not disconnect the customer.',
+    'Open the voucher in the admin Consumption tab and apply the agreed FUP speed there (or in Ruijie Cloud).',
+    'Normal priority restores when the voucher renews or the next cycle begins.',
+  ]
+    .map(
+      (line) => `<tr>
+        <td width="14" valign="top" style="width:14px;padding:2px 0 0;color:#fbbf24;font-family:${SANS};font-size:11px;line-height:1.6">●</td>
+        <td style="padding:0 0 4px;font-family:${SANS};font-size:12px;line-height:1.6;color:${MAIL.muted}">${esc(line)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const afterAmountHtml = `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;background:${MAIL.panelSoft};border:1px solid ${MAIL.line};border-radius:14px;margin:10px 0 0">
+      <tr><td style="padding:14px 16px 13px;font-family:${SANS}">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%"><tr>
+          <td style="font-size:9.5px;line-height:1.4;letter-spacing:1.7px;text-transform:uppercase;color:${MAIL.dim};font-weight:700">Usage meter</td>
+          <td align="right" style="font-size:10px;line-height:1.4;letter-spacing:1.2px;text-transform:uppercase;color:#fcd34d;font-weight:700">Threshold crossed</td>
+        </tr></table>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:10px;border-collapse:collapse;border-radius:999px;overflow:hidden">
+          <tr>
+            <td width="${meterPct}%" height="10" bgcolor="#fbbf24" style="width:${meterPct}%;height:10px;line-height:10px;font-size:0;background:#fbbf24;background-image:linear-gradient(90deg,#fbbf24,#fb7185);border-radius:999px">&nbsp;</td>
+            ${meterPct < 100 ? `<td width="${100 - meterPct}%" height="10" bgcolor="#1b2942" style="width:${100 - meterPct}%;height:10px;line-height:10px;font-size:0;background:#1b2942">&nbsp;</td>` : ''}
+          </tr>
+        </table>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:8px"><tr>
+          <td style="font-size:10px;line-height:1.4;color:${MAIL.dim}">0 GB</td>
+          <td align="center" style="font-size:10px;line-height:1.4;color:${MAIL.dim}">FUP threshold ${thresholdStr} GB</td>
+          <td align="right" style="font-size:10px;line-height:1.4;color:#fcd34d;font-weight:700">${usedStr} GB used</td>
+        </tr></table>
+      </td></tr>
+    </table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;background:#121827;border:1px solid rgba(251,191,36,0.42);border-radius:14px;margin:12px 0 0">
+      <tr>
+        <td width="4" style="width:4px;background:#fbbf24;border-radius:14px 0 0 14px;font-size:0;line-height:0">&nbsp;</td>
+        <td style="padding:16px 18px 14px 16px;font-family:${SANS}">
+          <div style="font-size:9.5px;line-height:1.4;letter-spacing:1.7px;text-transform:uppercase;color:#fcd34d;font-weight:700">Action required · Manual Ruijie step</div>
+          <div style="margin-top:6px;font-size:16px;line-height:1.35;font-weight:700;color:${MAIL.text}">Apply the FUP speed policy</div>
+          <div style="margin-top:6px;font-size:13px;line-height:1.65;color:${MAIL.muted}">This alert does not change the customer's speed automatically. Open this voucher in the admin Consumption tab to set the agreed FUP speed (applied in Ruijie Cloud), or adjust it directly in Ruijie Cloud for the remainder of this cycle.</div>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:12px;border-collapse:collapse">${checklist}</table>
+        </td>
+      </tr>
+    </table>`;
+
+  const details: Array<[string, string]> = [
+    ['Holder', holderHtml],
+    ['Voucher', `<span style="font-family:${MONO};font-size:13px;letter-spacing:0.4px">${esc(voucherCode)}</span>`],
+    ['Plan', `${esc(packageTier)}${cycleDays ? ` <span style="font-weight:400;color:${MAIL.dim}">· ${cycleDays}-day cycle</span>` : ''}`],
+    ['FUP allowance', `${thresholdStr} GB per cycle`],
+    ['Data used', `<strong style="color:#fcd34d">${usedStr} GB</strong> <span style="font-weight:400;color:${MAIL.dim}">· ${pct}% of allowance</span>`],
+    ['Remaining', overGB > 0 ? `<span style="color:#fda4af">${esc(overLabel)}</span>` : `<span style="color:#6ee7b7">${esc(overLabel)}</span>`],
+  ];
+  if (cycleText) details.push(['Cycle', esc(cycleText)]);
+  details.push(['Alert sent', esc(when(triggeredAt))]);
+
+  const html = buildUltranetEmail({
+    title: 'Fair Usage Policy limit reached',
+    eyebrow: 'Preyone UltraNet WiFi · Fair Usage Policy',
+    preheader: `${packageTier} · voucher ${voucherCode} · ${usedStr} of ${thresholdStr} GB used · manual Ruijie action required`,
+    badge: { label: 'FUP THRESHOLD REACHED', tone: 'amber' },
+    amount: {
+      label: 'FUP ALLOWANCE USED',
+      value: `${pct}%`,
+      meta: statusText,
+      tone: 'amber',
+    },
+    bodyHtml: `<p style="margin:0 0 12px">A Preyone UltraNet customer has reached the <strong style="color:${MAIL.text}">Fair Usage Policy allowance</strong> for their plan. Their connection stays active and the FUP notice is live on their <strong style="color:${MAIL.text}">/data</strong> portal.</p>
+      <p style="margin:0">No speed change has been applied automatically — <strong style="color:#fcd34d">manual action is required</strong> for this cycle.</p>`,
+    afterAmountHtml,
+    details,
+    cta: { label: 'Open Voucher & Set Speed', url: ctaUrl },
+    noteHtml: `Need the policy wording? <a href="${termsUrl}" style="color:${MAIL.cyanSoft};text-decoration:underline">Read the Fair Usage Policy</a> &nbsp;·&nbsp; <a href="${ruijieUrl}" style="color:${MAIL.cyanSoft};text-decoration:underline">Open Ruijie Cloud</a><br>Fires once per voucher cycle and re-arms when the voucher is renewed or the cycle resets.`,
+    footerNote: 'Fair Usage Policy alert',
+  });
+
+  const text = [
+    'FAIR USAGE POLICY LIMIT REACHED',
+    '',
+    `Holder: ${holderPlain}`,
+    `Voucher: ${voucherCode} (${packageTier})`,
+    `Usage: ${usedStr} GB of ${thresholdStr} GB (${pct}%) — ${overText}`,
+    `Cycle: ${cycleText || 'Current cycle'}`,
+    `Alert sent: ${when(triggeredAt)}`,
+    '',
+    'ACTION REQUIRED: No speed change has been applied automatically. Open this voucher in the admin Consumption tab to apply the agreed FUP speed (applied in Ruijie Cloud), or adjust it directly in Ruijie Cloud for the remainder of the cycle. Keep the connection active.',
+    '',
+    'The customer was notified on their /data portal. This alert fires once per voucher cycle and re-arms on renewal or cycle reset.',
+    `Open voucher & set FUP speed: ${ctaUrl}`,
+    `Read the Fair Usage Policy: ${termsUrl}`,
+    '',
+    'Preyone UltraNet WiFi · Fair Usage Policy alert',
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
 /** Used by `POST /api/admin/ceo-notices/test` and by the admin template preview. */
-export function buildTestNoticeEmail(kind: 'sale' | 'depletion' = 'sale'): {
+export function buildTestNoticeEmail(kind: 'sale' | 'depletion' | 'fup' = 'sale'): {
   subject: string;
   html: string;
   text: string;
 } {
   const now = new Date().toISOString();
+  if (kind === 'fup') {
+    const nowMs = Date.now();
+    return buildFupAlertEmail({
+      voucherCode: 'precore-demo01',
+      packageTier: 'PreCore',
+      holderName: 'Demo Customer',
+      holderPhone: '0771 327 202',
+      usedMB: 84.1 * 1024,
+      thresholdGB: 80,
+      cycleDays: 30,
+      cycleNumber: 1,
+      cycleStartedAt: new Date(nowMs - 12 * 24 * 60 * 60 * 1000).toISOString(),
+      cycleEndsAt: new Date(nowMs + 18 * 24 * 60 * 60 * 1000).toISOString(),
+      triggeredAt: now,
+    });
+  }
   if (kind === 'depletion') {
     return buildDepletionNoticeEmail({
       kind: 'depletion',

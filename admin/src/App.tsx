@@ -159,6 +159,10 @@ export default function App() {
   const fromStarlinkPath = typeof window !== 'undefined' && isStarlinkCustomerPath(window.location.pathname);
   const [section, setSection] = useState(initial.section || (fromStarlinkPath ? 'starlink' : 'overview'));
   const [workspace, setWorkspace] = useState<Workspace>(initial.workspace || loadWorkspace);
+  // Voucher deep link (`#/ultranet/consumption?voucher=<code>`), used by the
+  // FUP alert email and the admin FUP alert row. Kept in state so URL
+  // normalisation preserves it and hash navigation lands on the same voucher.
+  const [focusVoucher, setFocusVoucher] = useState<string | null>(initial.query?.voucher ?? null);
 
   // Brand each workspace's document title accordingly.
   useEffect(() => {
@@ -178,11 +182,13 @@ export default function App() {
 
   // Normalise the URL once the route is known so a bare deep link
   // (#/tenants) is rewritten to its canonical, shareable form (#/transit/tenants).
+  // Preserve a Consumption voucher deep link.
   useEffect(() => {
     if (!user) return;
     if (isStarlinkCustomerPath(window.location.pathname)) return;
-    writeHash(workspace, section, true);
-  }, [user, workspace, section]);
+    const query = section === 'consumption' && focusVoucher ? { voucher: focusVoucher } : undefined;
+    writeHash(workspace, section, true, query);
+  }, [user, workspace, section, focusVoucher]);
 
   // Company-bound admins only have Transit sections; default them there on
   // first login (afterwards their persisted choice is respected).
@@ -199,6 +205,7 @@ export default function App() {
     if (!user) return;
     const target = sectionAllowed(user, s) ? s : 'overview';
     setSection(target);
+    setFocusVoucher(null);
     const scope = workspaceForSection(target);
     if (scope === 'ultranet' || scope === 'transit' || scope === 'pos') {
       persistWorkspace(scope);
@@ -219,6 +226,7 @@ export default function App() {
         persistWorkspace(next.workspace);
         setWorkspace(next.workspace);
       }
+      setFocusVoucher(next.query?.voucher ?? null);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -239,6 +247,7 @@ export default function App() {
     const currentScope = workspaceForSection(section);
     persistWorkspace(next);
     setWorkspace(next);
+    setFocusVoucher(null);
     if (currentScope !== 'both' && currentScope !== next) {
       setSection('overview');
       writeHash(next, 'overview');
@@ -271,7 +280,7 @@ export default function App() {
         : <WifiDashboard onNavigate={setSection} />
       )}
       {safeSection === 'vouchers' && <Vouchers />}
-      {safeSection === 'consumption' && <VoucherConsumptionTab />}
+      {safeSection === 'consumption' && <VoucherConsumptionTab focusVoucher={focusVoucher} />}
       {safeSection === 'support' && <Support />}
       {safeSection === 'users' && <Users />}
       {safeSection === 'sessions' && <Sessions />}

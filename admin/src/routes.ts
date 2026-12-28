@@ -12,27 +12,48 @@
  */
 import { workspaceForSection, type Workspace } from './workspace';
 
-export type ParsedRoute = { workspace: Workspace | null; section: string | null };
+export type ParsedRoute = {
+  workspace: Workspace | null;
+  section: string | null;
+  /** Optional query parameters carried inside the fragment (e.g. `?voucher=...`). */
+  query?: Record<string, string>;
+};
+
+export type RouteQuery = Record<string, string | number | null | undefined>;
 
 const WORKSPACES: readonly Workspace[] = ['ultranet', 'transit', 'pos'];
 
 /**
- * Parse `location.hash` into a workspace + section pair.
+ * Parse `location.hash` into a workspace + section pair plus optional query.
  *
- * Accepts `#/transit/tenants`, `#/transit` (workspace root) and a bare
- * `#/tenants` section. Returns nulls for an empty or unrecognised hash so the
- * caller can fall back to persisted workspace state.
+ * Accepts `#/transit/tenants`, `#/transit` (workspace root), a bare
+ * `#/tenants` section, and deep links such as
+ * `#/ultranet/consumption?voucher=abc123`. Returns nulls for an empty or
+ * unrecognised hash so the caller can fall back to persisted workspace state.
  */
 export function parseHash(hash: string): ParsedRoute {
   const raw = hash.replace(/^#\/?/, '');
   if (!raw) return { workspace: null, section: null };
-  const parts = raw.split('/').filter(Boolean);
+  const [pathPart, queryPart = ''] = raw.split('?');
+  const parts = pathPart.split('/').filter(Boolean);
   const [first, second] = parts;
+  let workspace: Workspace | null = null;
+  let section: string | null = null;
   if (WORKSPACES.includes(first as Workspace)) {
-    return { workspace: first as Workspace, section: second || 'overview' };
+    workspace = first as Workspace;
+    section = second || 'overview';
+  } else {
+    // Not a workspace prefix: treat the whole fragment as a section name.
+    section = first || null;
   }
-  // Not a workspace prefix: treat the whole fragment as a section name.
-  return { workspace: null, section: first || null };
+  if (!section) return { workspace, section };
+  const query: Record<string, string> = {};
+  if (queryPart) {
+    for (const [key, value] of new URLSearchParams(queryPart)) {
+      if (key && value) query[key] = value;
+    }
+  }
+  return Object.keys(query).length > 0 ? { workspace, section, query } : { workspace, section };
 }
 
 /** Read the current route out of the browser URL. */
@@ -55,10 +76,18 @@ export function isStarlinkCustomerPath(pathname: string): boolean {
  * every other section carries its own workspace so the URL always matches the
  * sidebar the user is looking at.
  */
-export function buildHash(workspace: Workspace, section: string): string {
+export function buildHash(workspace: Workspace, section: string, query?: RouteQuery): string {
   const scope = workspaceForSection(section);
   const ws = scope === 'both' ? workspace : scope;
-  return `#/${ws}/${section}`;
+  const params = new URLSearchParams();
+  if (query) {
+    for (const [key, value] of Object.entries(query)) {
+      if (value === null || value === undefined || value === '') continue;
+      params.set(key, String(value));
+    }
+  }
+  const qs = params.toString();
+  return `#/${ws}/${section}${qs ? `?${qs}` : ''}`;
 }
 
 /**
@@ -66,9 +95,9 @@ export function buildHash(workspace: Workspace, section: string): string {
  * directly on a deep link does not add a history entry the back button would
  * have to unwind through an identical URL.
  */
-export function writeHash(workspace: Workspace, section: string, replace = false): void {
+export function writeHash(workspace: Workspace, section: string, replace = false, query?: RouteQuery): void {
   if (typeof window === 'undefined') return;
-  const next = buildHash(workspace, section);
+  const next = buildHash(workspace, section, query);
   if (window.location.hash === next) return;
   if (replace) {
     window.history.replaceState(null, '', next);

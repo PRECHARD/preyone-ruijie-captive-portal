@@ -199,6 +199,12 @@
 
 .alert-row:last-child { border-bottom: none; }
 .alert-row:hover { background: rgba(0, 229, 255, 0.035); }
+.alert-row--clickable { cursor: pointer; }
+.alert-row--clickable:focus-visible {
+  outline: 1px solid rgba(0, 229, 255, 0.55);
+  outline-offset: -1px;
+  background: rgba(0, 229, 255, 0.05);
+}
 
 /* Fair Usage Policy alerts: policy warning rows stand out with the admin
    console's gold -> violet accent while staying in the dark-glass theme. */

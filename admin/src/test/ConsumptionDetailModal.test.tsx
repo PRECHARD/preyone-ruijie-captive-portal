@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+﻿import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 
 const apiState = vi.hoisted(() => ({
@@ -110,7 +110,7 @@ describe('ConsumptionDetailModal', () => {
     expect(screen.getByText('Price')).toBeTruthy();
     expect(screen.getByText('$1.00')).toBeTruthy();
     expect(screen.getByText('1d')).toBeTruthy();
-    expect(screen.getByText('10/10 Mbps')).toBeTruthy();
+    expect(screen.getAllByText('10/10 Mbps').length).toBeGreaterThan(0);
     expect(screen.getByText('5 GB')).toBeTruthy();
     expect(screen.getByText('1/1')).toBeTruthy();
     expect(screen.getByText('1/2')).toBeTruthy();

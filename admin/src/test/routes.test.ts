@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+﻿import { describe, it, expect } from 'vitest';
 import { parseHash, buildHash } from '../routes';
 
 describe('parseHash', () => {
@@ -31,6 +31,22 @@ describe('parseHash', () => {
   it('does not treat an unknown prefix as a workspace', () => {
     expect(parseHash('#/bogus/thing')).toEqual({ workspace: null, section: 'bogus' });
   });
+
+  it('parses query parameters from a deep-link fragment', () => {
+    expect(parseHash('#/ultranet/consumption?voucher=ABC123')).toEqual({
+      workspace: 'ultranet',
+      section: 'consumption',
+      query: { voucher: 'ABC123' },
+    });
+  });
+
+  it('decodes and keeps only non-empty query values', () => {
+    expect(parseHash('#/ultranet/consumption?voucher=pre%20core&empty=')).toEqual({
+      workspace: 'ultranet',
+      section: 'consumption',
+      query: { voucher: 'pre core' },
+    });
+  });
 });
 
 describe('buildHash', () => {
@@ -48,5 +64,21 @@ describe('buildHash', () => {
   it('round-trips through parseHash', () => {
     const hash = buildHash('transit', 'tenants');
     expect(parseHash(hash)).toEqual({ workspace: 'transit', section: 'tenants' });
+  });
+
+  it('adds query parameters for deep links', () => {
+    expect(buildHash('ultranet', 'consumption', { voucher: 'precore-ab12' })).toBe(
+      '#/ultranet/consumption?voucher=precore-ab12'
+    );
+  });
+
+  it('encodes query values and omits empty ones', () => {
+    const hash = buildHash('ultranet', 'consumption', { voucher: 'pre core/x', empty: '', gone: undefined });
+    expect(hash).toBe('#/ultranet/consumption?voucher=pre+core%2Fx');
+    expect(parseHash(hash)).toEqual({
+      workspace: 'ultranet',
+      section: 'consumption',
+      query: { voucher: 'pre core/x' },
+    });
   });
 });

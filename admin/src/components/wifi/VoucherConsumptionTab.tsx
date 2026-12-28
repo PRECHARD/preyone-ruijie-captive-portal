@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../../api/client';
 import Spinner from '../Spinner';
 import EmptyState from '../EmptyState';
@@ -169,13 +169,14 @@ export function compareConsumptionRows(a: VoucherConsumptionRow, b: VoucherConsu
   return String(a.code || '').localeCompare(String(b.code || ''));
 }
 
-export default function VoucherConsumptionTab() {
+export default function VoucherConsumptionTab({ focusVoucher = null }: { focusVoucher?: string | null } = {}) {
   const [data, setData] = useState<VoucherConsumptionResponse | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterKey>('all');
   const [query, setQuery] = useState('');
   const [detail, setDetail] = useState<VoucherConsumptionRow | null>(null);
+  const handledFocusRef = useRef<string | null>(null);
 
   const load = useCallback((force = false) => {
     api.get<VoucherConsumptionResponse>(force ? '/voucher-analytics?refresh=1' : '/voucher-analytics')
@@ -240,6 +241,25 @@ export default function VoucherConsumptionTab() {
   );
 
   const openDetail = (row: VoucherConsumptionRow) => setDetail(row);
+
+  // Deep link (`?voucher=<code>`): prefill the search and open that voucher's
+  // detail sheet once the roster row is available. Runs once per code so the
+  // 30s poll never reopens a sheet the operator closed.
+  useEffect(() => {
+    const code = String(focusVoucher || '').trim().toLowerCase();
+    if (!code) {
+      handledFocusRef.current = null;
+      return;
+    }
+    if (handledFocusRef.current === code) return;
+    setQuery(code);
+    setFilter('all');
+    const match = rows.find((r) => String(r.code || '').trim().toLowerCase() === code);
+    if (match) {
+      handledFocusRef.current = code;
+      setDetail(match);
+    }
+  }, [focusVoucher, rows]);
 
   if (loading && !data) return <Spinner />;
   if (error && !data) return <EmptyState title="Could not load" message={error} />;

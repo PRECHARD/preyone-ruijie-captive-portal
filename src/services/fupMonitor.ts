@@ -2,6 +2,7 @@
 import type { RuijieVoucher } from './ruijieCloud';
 import { fupForTier, formatGB, usedGBFromMB } from '../config/fup';
 import { sendMail } from './notificationService';
+import { buildFupAlertEmail } from './ceoNoticeTemplates';
 
 interface FupCandidate {
   voucherCode: string;
@@ -11,6 +12,10 @@ interface FupCandidate {
   usedMB: number;
   thresholdGB: number;
   cycleKey: string;
+  cycleDays?: number | null;
+  cycleNumber?: number | null;
+  cycleStartedAt?: string | Date | null;
+  cycleEndsAt?: string | Date | null;
 }
 
 function cycleKeyFor(row: { activated_at: any; last_renewed_at: any; renewal_count: any }): string {
@@ -32,43 +37,6 @@ async function loadFupRecipients(): Promise<string[]> {
   } catch { /* fall back */ }
   const fallback = String(process.env.CEO_NOTICE_EMAIL || 'ceo@preyone.com').trim();
   return fallback ? [fallback] : [];
-}
-
-function buildFupEmail(c: FupCandidate): { subject: string; text: string; html: string } {
-  const usedGB = usedGBFromMB(c.usedMB) ?? 0;
-  const usedStr = formatGB(usedGB);
-  const codeTail = c.voucherCode.slice(-4).toUpperCase();
-  const subject = `FUP reached — ${c.packageTier} · voucher …${codeTail} (${usedStr} / ${c.thresholdGB} GB)`;
-  const who = [c.holderName || 'Unknown holder', c.holderPhone ? `(${c.holderPhone})` : ''].filter(Boolean).join(' ');
-  const text = [
-    `Fair Usage Policy threshold reached`,
-    ``,
-    `Holder: ${who}`,
-    `Voucher: ${c.voucherCode} (${c.packageTier})`,
-    `Usage: ${usedStr} GB used of ${c.thresholdGB} GB FUP allowance`,
-    `Cycle: ${c.cycleKey}`,
-    ``,
-    `Action required: manually enforce FUP speed reduction / deprioritization for this voucher in Ruijie Cloud as per policy.`,
-    `The customer has been notified on their /data portal. This alert fires once per voucher cycle.`,
-  ].join('\n');
-
-  const esc = (v: string) => v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-  const html = `
-  <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#142033">
-    <h2 style="margin:0 0 8px;color:#0b5fff">Fair Usage Policy threshold reached</h2>
-    <p style="margin:0 0 16px;color:#445">A voucher has reached its FUP allowance. Manual speed enforcement is required.</p>
-    <table style="border-collapse:collapse;width:100%;font-size:14px">
-      <tr><td style="padding:8px;border-bottom:1px solid #e6ebf2;color:#667">Holder</td><td style="padding:8px;border-bottom:1px solid #e6ebf2;font-weight:600">${esc(who)}</td></tr>
-      <tr><td style="padding:8px;border-bottom:1px solid #e6ebf2;color:#667">Voucher</td><td style="padding:8px;border-bottom:1px solid #e6ebf2;font-weight:600">${esc(c.voucherCode)} (${esc(c.packageTier)})</td></tr>
-      <tr><td style="padding:8px;border-bottom:1px solid #e6ebf2;color:#667">Usage</td><td style="padding:8px;border-bottom:1px solid #e6ebf2;font-weight:700;color:#b45309">${esc(usedStr)} GB used / ${c.thresholdGB} GB allowance</td></tr>
-      <tr><td style="padding:8px;border-bottom:1px solid #e6ebf2;color:#667">Cycle</td><td style="padding:8px;border-bottom:1px solid #e6ebf2">${esc(c.cycleKey)}</td></tr>
-    </table>
-    <p style="margin:16px 0 0;padding:12px 14px;background:#fff8e6;border:1px solid #f2d28a;border-radius:8px">
-      <strong>Action required:</strong> manually enforce FUP speed reduction / deprioritization for this voucher in Ruijie Cloud as per policy.
-    </p>
-    <p style="margin:12px 0 0;color:#667;font-size:12px">The customer was notified on their /data portal. This alert fires once per voucher cycle and re-arms on renewal/reset.</p>
-  </div>`;
-  return { subject, text, html };
 }
 
 export async function runFupAlertSweep(vouchers: RuijieVoucher[]): Promise<{ checked: number; triggered: number; emailed: number; skipped: number }> {
@@ -143,6 +111,7 @@ export async function runFupAlertSweep(vouchers: RuijieVoucher[]): Promise<{ che
 
     out.triggered += 1;
 
+    const renewalCount = Number(local?.renewal_count ?? 0);
     const candidate: FupCandidate = {
       voucherCode: code,
       packageTier: plan.displayName || String(tier || plan.tierName),
@@ -151,13 +120,17 @@ export async function runFupAlertSweep(vouchers: RuijieVoucher[]): Promise<{ che
       usedMB,
       thresholdGB: plan.thresholdGB,
       cycleKey,
+      cycleDays: plan.cycleDays,
+      cycleNumber: local ? renewalCount + 1 : null,
+      cycleStartedAt: local?.last_renewed_at || local?.activated_at || null,
+      cycleEndsAt: local?.expires_at || (v.expiryTime ? new Date(v.expiryTime) : null),
     };
 
     // Admin portal alert (once).
     if (claim.rows.length > 0) {
       try {
         const title = `FUP reached: ${candidate.packageTier} …${code.slice(-4).toUpperCase()}`;
-        const message = `${candidate.holderName || 'Unknown holder'}${candidate.holderPhone ? ` (${candidate.holderPhone})` : ''} — voucher ${code} (${candidate.packageTier}) has reached ${formatGB(usedGB)} GB of its ${plan.thresholdGB} GB Fair Usage Policy allowance. Action: manually enforce FUP speed reduction/deprioritization in Ruijie Cloud. Customer notified on /data portal.`;
+        const message = `${candidate.holderName || 'Unknown holder'}${candidate.holderPhone ? ` (${candidate.holderPhone})` : ''} — voucher ${code} (${candidate.packageTier}) has reached ${formatGB(usedGB)} GB of its ${plan.thresholdGB} GB Fair Usage Policy allowance. Action: open this voucher in Consumption and set the FUP speed (applied in Ruijie Cloud). Customer notified on /data portal.`;
         await pool.query(
           `INSERT INTO alerts (type, severity, title, message, target_type, target_id)
            VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -186,7 +159,19 @@ export async function runFupAlertSweep(vouchers: RuijieVoucher[]): Promise<{ che
     // Email (retry-safe).
     if (recipients.length > 0) {
       try {
-        const { subject, text, html } = buildFupEmail(candidate);
+        const { subject, text, html } = buildFupAlertEmail({
+          voucherCode: candidate.voucherCode,
+          packageTier: candidate.packageTier,
+          holderName: candidate.holderName,
+          holderPhone: candidate.holderPhone,
+          usedMB: candidate.usedMB,
+          thresholdGB: candidate.thresholdGB,
+          cycleDays: candidate.cycleDays,
+          cycleNumber: candidate.cycleNumber,
+          cycleStartedAt: candidate.cycleStartedAt,
+          cycleEndsAt: candidate.cycleEndsAt,
+          triggeredAt: new Date().toISOString(),
+        });
         let anySent = false;
         for (const to of recipients) {
           const ok = await sendMail(to, subject, html, undefined, undefined, undefined, undefined, text);

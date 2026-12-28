@@ -630,3 +630,72 @@
   70%  { box-shadow: 0 0 0 7px rgba(255, 69, 96, 0); }
   100% { box-shadow: 0 0 0 0 rgba(255, 69, 96, 0); }
 }
+
+/* Manual FUP speed control inside the Consumption voucher detail modal */
+.vd-speed__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vd-speed__presets .btn-sm {
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+}
+
+.vd-speed__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  width: 100%;
+}
+
+.vd-speed__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.vd-speed__field input {
+  width: 120px;
+  padding: 7px 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.vd-speed__field input:focus {
+  outline: none;
+  border-color: rgba(0, 229, 255, 0.5);
+  box-shadow: 0 0 0 2px rgba(0, 229, 255, 0.12);
+}
+
+.vd-speed__field input:disabled {
+  opacity: 0.55;
+}
+
+.vd-speed__apply {
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+}
+
+.vd-speed__msg {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.vd-speed__msg--ok { color: var(--green); }
+.vd-speed__msg--err { color: var(--red); }

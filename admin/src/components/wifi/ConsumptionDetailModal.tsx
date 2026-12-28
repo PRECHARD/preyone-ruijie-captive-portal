@@ -137,6 +137,15 @@ export default function ConsumptionDetailModal({ code, row, onClose }: Props) {
   const [sale, setSale] = useState<VoucherSaleDetail | null | undefined>(undefined);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [speedUp, setSpeedUp] = useState('');
+  const [speedDown, setSpeedDown] = useState('');
+  const [savingSpeed, setSavingSpeed] = useState(false);
+  const [speedMsg, setSpeedMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+
+  const role = user?.role || '';
+  const canManageSpeed =
+    !!user?.permissions?.includes('company.admin') ||
+    ['CEO', 'Manager', 'SUPER_ADMIN', 'COMPANY_ADMIN'].includes(role);
 
   useEffect(() => {
     if (!code) return;
@@ -145,13 +154,54 @@ export default function ConsumptionDetailModal({ code, row, onClose }: Props) {
     api.get<{ vouchers?: VoucherSaleDetail[] }>(`/vouchers?search=${encodeURIComponent(code)}&pageSize=5`)
       .then((res) => {
         const list = Array.isArray(res?.vouchers) ? res.vouchers : [];
-        setSale(list.find((v) => lc(v.code) === lc(code)) ?? null);
+        const found = list.find((v) => lc(v.code) === lc(code)) ?? null;
+        setSale(found);
+        setSpeedUp(found ? String(found.bandwidth_mbps_up) : '');
+        setSpeedDown(found ? String(found.bandwidth_mbps_down) : '');
         setActionMsg(null);
+        setSpeedMsg(null);
       })
       .catch(() => {
         setSale(null);
       });
   }, [code]);
+
+  const applySpeed = async () => {
+    if (!sale) return;
+    const up = Number(speedUp);
+    const down = Number(speedDown);
+    if (
+      !Number.isInteger(up) || up < 1 || up > 1000 ||
+      !Number.isInteger(down) || down < 1 || down > 1000
+    ) {
+      setSpeedMsg({ tone: 'err', text: 'Enter whole Mbps values between 1 and 1000.' });
+      return;
+    }
+    setSavingSpeed(true);
+    setSpeedMsg(null);
+    try {
+      const res = await api.post<{
+        message?: string;
+        voucher?: { bandwidth_mbps_up?: number; bandwidth_mbps_down?: number };
+      }>(`/vouchers/${encodeURIComponent(sale.id)}/speed`, {
+        bandwidthMbpsUp: up,
+        bandwidthMbpsDown: down,
+      });
+      const newUp = Number(res?.voucher?.bandwidth_mbps_up ?? up);
+      const newDown = Number(res?.voucher?.bandwidth_mbps_down ?? down);
+      setSale((prev) => (prev ? { ...prev, bandwidth_mbps_up: newUp, bandwidth_mbps_down: newDown } : prev));
+      setSpeedUp(String(newUp));
+      setSpeedDown(String(newDown));
+      setSpeedMsg({ tone: 'ok', text: res?.message || `Speed updated to ${newUp}/${newDown} Mbps.` });
+    } catch (err) {
+      setSpeedMsg({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Could not update the voucher speed.',
+      });
+    } finally {
+      setSavingSpeed(false);
+    }
+  };
 
   const copyPin = () => {
     if (!code) return;
@@ -444,6 +494,74 @@ export default function ConsumptionDetailModal({ code, row, onClose }: Props) {
               </section>
             )}
           </>
+        )}
+
+        {sale && canManageSpeed && (
+          <section className="vd-section vd-speed">
+            <h4 className="vd-section-title">FUP speed control</h4>
+            <p className="vd-count">
+              Current speed: <strong>{sale.bandwidth_mbps_up}/{sale.bandwidth_mbps_down} Mbps</strong> (upload/download).
+              Applying a new speed updates Ruijie Cloud and this voucher&apos;s session limits — it does not renew or reset usage.
+            </p>
+            <div className="vd-speed__presets" role="group" aria-label="FUP speed presets">
+              {[1, 2, 3, 5].map((mbps) => (
+                <button
+                  key={mbps}
+                  type="button"
+                  className="btn-sm"
+                  disabled={savingSpeed}
+                  onClick={() => {
+                    setSpeedUp(String(mbps));
+                    setSpeedDown(String(mbps));
+                    setSpeedMsg(null);
+                  }}
+                >
+                  FUP {mbps} Mbps
+                </button>
+              ))}
+            </div>
+            <div className="vd-speed__form">
+              <label className="vd-speed__field">
+                <span>Upload (Mbps)</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  step={1}
+                  value={speedUp}
+                  disabled={savingSpeed}
+                  aria-label="Upload speed (Mbps)"
+                  onChange={(e) => { setSpeedUp(e.target.value); setSpeedMsg(null); }}
+                />
+              </label>
+              <label className="vd-speed__field">
+                <span>Download (Mbps)</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  step={1}
+                  value={speedDown}
+                  disabled={savingSpeed}
+                  aria-label="Download speed (Mbps)"
+                  onChange={(e) => { setSpeedDown(e.target.value); setSpeedMsg(null); }}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn-primary vd-speed__apply"
+                disabled={savingSpeed}
+                onClick={() => { void applySpeed(); }}
+              >
+                {savingSpeed ? 'Applying…' : 'Apply Speed in Ruijie'}
+              </button>
+            </div>
+            {speedMsg && (
+              <p className={`vd-speed__msg vd-speed__msg--${speedMsg.tone}`} role="status">
+                {speedMsg.text}
+              </p>
+            )}
+          </section>
         )}
 
         <section className="vd-section">
