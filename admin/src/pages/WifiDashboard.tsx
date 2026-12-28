@@ -222,6 +222,8 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
   // Quota tile and the Command Center telemetry panel. Kept on failure so a
   // transient roster error never blanks the last good reading.
   const [consumption, setConsumption] = useState<VoucherConsumptionResponse | null>(null);
+  const [pendingPayments, setPendingPayments] = useState<{ count: number; totalAmount: number; currency: string; pending: any[] } | null>(null);
+  const [markingPaidId, setMarkingPaidId] = useState<string | null>(null);
 
   // Ruijie Cloud telemetry — separate state so the local dashboard still
   // renders when the cloud is unconfigured or the remote API is down.
@@ -267,7 +269,26 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
         if (c && typeof c === 'object' && c.summary && Array.isArray(c.rows)) setConsumption(c);
       })
       .catch(() => {});
+    api.get<any>('/pending-payments')
+      .then((p) => { if (p && typeof p === 'object') setPendingPayments(p); })
+      .catch(() => {});
   }, []);
+
+  const markPendingPaid = async (voucherId: string) => {
+    if (!voucherId || markingPaidId) return;
+    setMarkingPaidId(voucherId);
+    try {
+      await api.post(`/vouchers/${voucherId}/mark-paid`, {});
+      showToast({ type: 'success', title: 'Payment recorded', message: 'Voucher sale marked as paid and client notified.' });
+      const p = await api.get<any>('/pending-payments').catch(() => null);
+      if (p && typeof p === 'object') setPendingPayments(p);
+      load();
+    } catch (err: any) {
+      showToast({ type: 'error', title: 'Could not record payment', message: err?.message || 'Failed to mark payment as received.' });
+    } finally {
+      setMarkingPaidId(null);
+    }
+  };
 
   // Cloud calls hit the remote Ruijie API — polled on the same 30s cadence as
   // the local dashboard so the client monitor never lags the portal figures.
@@ -908,8 +929,41 @@ export default function WifiDashboard({ onNavigate }: { onNavigate?: (s: string)
                 <div className="hud-card"><div className="hud-label">Redeemed Today</div><div className="hud-value">{v?.redeemedToday ?? 0}</div></div>
                 <div className="hud-card"><div className="hud-label">Created Today</div><div className="hud-value">{v?.createdToday ?? 0}</div></div>
                 <div className="hud-card"><div className="hud-label">Pending Approvals</div><div className="hud-value">{v?.pendingApprovals ?? 0}</div></div>
+                <div className="hud-card" style={pendingPayments && pendingPayments.count > 0 ? { borderColor: 'rgba(245,158,11,0.35)' } : undefined}>
+                  <div className="hud-label">Pending Payments</div>
+                  <div className="hud-value" style={pendingPayments && pendingPayments.count > 0 ? { color: '#f59e0b' } : undefined}>{pendingPayments?.count ?? 0}</div>
+                  <div className="hud-sub">{pendingPayments && pendingPayments.count > 0 ? `${Number(pendingPayments.totalAmount || 0).toFixed(2)} owed` : 'All collected'}</div>
+                </div>
               </div>
 
+
+              {pendingPayments && pendingPayments.count > 0 && (
+                <div className="un-panel" style={{ borderColor: 'rgba(245,158,11,0.25)' }}>
+                  <SectionTitle title="Pending Payments" sub={`${pendingPayments.count} voucher(s) issued before payment - ${Number(pendingPayments.totalAmount || 0).toFixed(2)} owed (not counted as collected revenue)`} />
+                  <div className="table-scroll">
+                    <table className="data-table un-table">
+                      <thead><tr><th>Voucher</th><th>Holder</th><th>Package</th><th>Amount</th><th>Sold</th><th>By</th><th>Action</th></tr></thead>
+                      <tbody>
+                        {(pendingPayments.pending || []).map((p: any) => (
+                          <tr key={p.sale_id}>
+                            <td><span className="code-cell">{String(p.voucher_code || '').toLowerCase()}</span></td>
+                            <td>{p.holder_name || p.holder_phone || <span className="muted">-</span>}</td>
+                            <td>{p.package_tier || '-'}</td>
+                            <td style={{ color: '#f59e0b', fontWeight: 600 }}>${Number(p.amount || 0).toFixed(2)} {p.currency || 'USD'}</td>
+                            <td>{p.sold_at ? new Date(p.sold_at).toLocaleString() : '-'}</td>
+                            <td>{p.sold_by_name || '-'}</td>
+                            <td>
+                              <button className="btn-primary" style={{ padding: '4px 10px', fontSize: 12 }} disabled={markingPaidId === p.voucher_id} onClick={() => markPendingPaid(p.voucher_id)}>
+                                {markingPaidId === p.voucher_id ? 'Recording...' : 'Mark Paid'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
               <div className="un-panel">
                 <SectionTitle title="Voucher Usage" sub="Users connected using the vouchers we sold · device · package" />
                 {data.voucherUsage.length === 0 ? (

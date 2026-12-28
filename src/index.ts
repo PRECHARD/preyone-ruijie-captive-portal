@@ -42,6 +42,7 @@ import { aiSupportRouter } from './routes/aiSupport';
 import { ensureKnowledgeSchema } from './db/knowledge';
 import { ensureHomeSchema } from './db/ensureHomeSchema';
 import { startVoucherMonitor } from './services/voucherMonitorService';
+import { startPendingPaymentMonitor } from './services/pendingPaymentMonitor';
 import { startCeoNoticeDispatcher } from './services/ceoNoticeService';
 import { startVoucherPoolWorker } from './services/voucherPool';
 import { startSupportInboxWorker } from './services/supportInbox';
@@ -961,6 +962,7 @@ server.listen(PORT, () => {
   // Hybrid multi-tier voucher alerts (80% / 95%). In-process timer; the
   // (voucher, tier) claim in the DB makes it exactly-once across clusters.
   startVoucherMonitor();
+  startPendingPaymentMonitor();
 
   // CEO ledger notices: queue rows are written by the sale hooks; this
   // worker drains them with retries. Disable with CEO_NOTICE_DISPATCH_DISABLED=1.

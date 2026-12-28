@@ -321,15 +321,18 @@ function railForMethod(method: string | undefined): 'ecocash' | 'innbucks' | 'om
 const SALE_PHONE_RE = /^\+?\d{9,15}$/;
 
 adminRouter.post('/vouchers', async (req: Request, res: Response) => {
-  const { code, maxUses = 1, expiresAt, priceAmount, packageTier, paymentMethod, paymentReference, holderName, holderPhone } = req.body as {
+  const { code, maxUses = 1, expiresAt, priceAmount, packageTier, paymentMethod, paymentReference, holderName, holderPhone, pendingPayment, paymentNote } = req.body as {
     code: string; maxUses?: number; expiresAt?: string; priceAmount?: number | null; packageTier?: string;
     paymentMethod?: string; paymentReference?: string; holderName?: string; holderPhone?: string;
+    pendingPayment?: boolean; paymentNote?: string;
   };
 
   const saleMethod = paymentMethod && paymentMethod.trim() ? paymentMethod.trim() : 'Cash';
   const saleReference = paymentReference && paymentReference.trim() ? paymentReference.trim() : null;
   const holderNameValue = normalizeHolderName(holderName) ? normalizeHolderName(holderName)!.slice(0, 120) : null;
   const holderPhoneValue = holderPhone && holderPhone.trim() ? holderPhone.trim().slice(0, 32) : null;
+  const pendingPaymentValue = pendingPayment === true;
+  const paymentNoteValue = typeof paymentNote === 'string' && paymentNote.trim() ? paymentNote.trim().slice(0, 240) : null;
 
   // Mobile-money rails are payment-first: the voucher is minted DISABLED and
   // only enabled + sold when the Pesepay prompt to the holder phone confirms.
@@ -342,6 +345,14 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
     if (!priceAmount || !(Number(priceAmount) > 0)) {
       res.status(422).json({ error: 'A sale price is required for mobile-money sales.' }); return;
     }
+    if (pendingPaymentValue) {
+      res.status(422).json({ error: 'Pending payment is not used for mobile-money rails. Mobile-money sales are confirmed automatically by the payment prompt.' });
+      return;
+    }
+  }
+  if (pendingPaymentValue && (!priceAmount || !(Number(priceAmount) > 0))) {
+    res.status(422).json({ error: 'A sale price is required when issuing a voucher as pending payment.' });
+    return;
   }
 
   let durationMin = 60;
@@ -441,16 +452,27 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
   }
 
   // Log sale if price was set (rail sales are booked by the payment
-  // fulfilment on confirmation — never before the client has paid)
+  // fulfilment on confirmation -- never before the client has paid)
+  let pendingSaleId: string | null = null;
   if (!rail && priceAmount && soldBy && rows.length > 0) {
-    const sale = await pool.query(
-      `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id`,
-      [rows[0].id, rows[0].code, soldBy, req.adminUser!.fullName, priceAmount, 'USD', saleMethod, saleReference]
-    );
-    if (sale?.rows?.[0]?.id) {
-      await queueSaleNotice(String(sale.rows[0].id));
+    if (pendingPaymentValue) {
+      const sale = await pool.query(
+        `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference, payment_status, payment_note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending_payment', $9)
+         RETURNING id`,
+        [rows[0].id, rows[0].code, soldBy, req.adminUser!.fullName, priceAmount, 'USD', saleMethod, saleReference, paymentNoteValue]
+      );
+      pendingSaleId = sale?.rows?.[0]?.id ? String(sale.rows[0].id) : null;
+    } else {
+      const sale = await pool.query(
+        `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference, payment_status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'paid')
+         RETURNING id`,
+        [rows[0].id, rows[0].code, soldBy, req.adminUser!.fullName, priceAmount, 'USD', saleMethod, saleReference]
+      );
+      if (sale?.rows?.[0]?.id) {
+        await queueSaleNotice(String(sale.rows[0].id));
+      }
     }
   }
 
@@ -486,7 +508,14 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
     return;
   }
 
-  res.status(201).json(attachVoucherVerifyUrl({ ...rows[0], package_tier: resolvedPackageTier }));
+  res.status(201).json({
+    ...attachVoucherVerifyUrl({ ...rows[0], package_tier: resolvedPackageTier }),
+    ...(pendingSaleId ? {
+      payment_pending_collection: true,
+      payment_status: 'pending_payment',
+      pending_sale_id: pendingSaleId,
+    } : {}),
+  });
 });
 
 // ── Voucher list: server-side search / filter / sort / pagination ──
@@ -632,6 +661,15 @@ adminRouter.get('/vouchers', async (req: Request, res: Response) => {
       FROM sales s
       WHERE s.voucher_id = v.id AND s.sale_type = 'renewal' AND s.voided_at IS NULL
     ) ren ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT s.id AS sale_id, s.payment_status, s.amount AS sale_amount, s.currency AS sale_currency,
+             s.paid_at, s.payment_method AS sale_payment_method, s.payment_reference AS sale_payment_reference,
+             s.payment_note, s.sold_at AS sale_sold_at, s.sold_by_name AS sale_sold_by_name
+      FROM sales s
+      WHERE s.voucher_id = v.id AND s.voided_at IS NULL
+      ORDER BY s.sold_at DESC
+      LIMIT 1
+    ) sale ON TRUE
     WHERE ${whereSql}`;
 
   const limitIdx = params.length + 1;
@@ -678,7 +716,17 @@ adminRouter.get('/vouchers', async (req: Request, res: Response) => {
                  ELSE (v.data_limit_gb * 1073741824)::bigint END AS traffic_total_bytes,
             COALESCE(ren.renewal_count, 0) AS renewal_count,
             ren.last_renewed_at,
-            ren.last_renewal_amount
+            ren.last_renewal_amount,
+            sale.sale_id,
+            sale.payment_status,
+            sale.sale_amount,
+            sale.sale_currency,
+            sale.paid_at,
+            sale.sale_payment_method,
+            sale.sale_payment_reference,
+            sale.payment_note,
+            sale.sale_sold_at,
+            sale.sale_sold_by_name
      ${dataFrom}
      ORDER BY ${VOUCHER_SORT_COLUMNS[sortKey]} ${sortDir} NULLS LAST, v.id ASC
      LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
@@ -1538,6 +1586,103 @@ adminRouter.post('/vouchers/:id/speed', requirePermission(PERMISSIONS.COMPANY_AD
   });
 });
 
+// Record a pending voucher sale as paid. The sale only counts as collected
+// revenue once marked paid. Also drops a PWA notice so the /data portal can
+// tell the client their payment was received.
+adminRouter.post('/vouchers/:id/mark-paid', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const paymentMethod = typeof body.paymentMethod === 'string' && body.paymentMethod.trim() ? body.paymentMethod.trim().slice(0, 64) : 'Cash';
+  const paymentReference = typeof body.paymentReference === 'string' && body.paymentReference.trim() ? body.paymentReference.trim().slice(0, 128) : null;
+  const paymentNote = typeof body.paymentNote === 'string' && body.paymentNote.trim() ? body.paymentNote.trim().slice(0, 240) : null;
+
+  const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
+  if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: saleRows } = await client.query(
+      `SELECT id, voucher_code, amount, currency, payment_status
+         FROM sales
+        WHERE voucher_id = $1 AND voided_at IS NULL
+        ORDER BY sold_at DESC
+        LIMIT 1
+        FOR UPDATE`,
+      [voucher.id]
+    );
+    const sale = saleRows[0];
+    if (!sale) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ error: 'No sale record found for this voucher.' });
+      return;
+    }
+    if (String(sale.payment_status || 'paid') === 'paid') {
+      await client.query('ROLLBACK');
+      res.status(409).json({ error: 'This sale is already marked as paid.' });
+      return;
+    }
+    if (String(sale.payment_status) !== 'pending_payment') {
+      await client.query('ROLLBACK');
+      res.status(409).json({ error: 'Only a pending-payment sale can be marked as paid.' });
+      return;
+    }
+
+    const { rows: updated } = await client.query(
+      `UPDATE sales
+          SET payment_status = 'paid',
+              paid_at = NOW(),
+              paid_by = $2,
+              paid_by_name = $3,
+              payment_method = $4,
+              payment_reference = COALESCE($5, payment_reference),
+              payment_note = COALESCE($6, payment_note)
+        WHERE id = $1
+        RETURNING id, voucher_code, amount, currency, payment_status, paid_at, payment_method, payment_reference, payment_note`,
+      [sale.id, req.adminUser!.id, req.adminUser!.fullName, paymentMethod, paymentReference, paymentNote]
+    );
+
+    await client.query(
+      `INSERT INTO voucher_payment_notices (voucher_code, sale_id, kind, amount, message)
+       VALUES ($1, $2, 'payment_received', $3, $4)`,
+      [
+        String(sale.voucher_code || voucher.code),
+        sale.id,
+        sale.amount,
+        `Payment received for voucher ${String(sale.voucher_code || voucher.code).toUpperCase()} (${Number(sale.amount).toFixed(2)} ${sale.currency || 'USD'}). Thank you.`,
+      ]
+    );
+
+    // Clear any outstanding pending-payment reminder for this sale/voucher.
+    await client.query(
+      `UPDATE voucher_payment_notices
+          SET acknowledged_at = NOW()
+        WHERE sale_id = $1 AND kind = 'pending_payment_reminder' AND acknowledged_at IS NULL`,
+      [sale.id]
+    );
+
+    await client.query('COMMIT');
+
+    await recordAuditLog(
+      req.adminUser!.id,
+      req.adminUser!.fullName,
+      'voucher_payment_received',
+      'voucher',
+      voucher.id,
+      `Marked pending payment as paid for ${voucher.code} · ${Number(sale.amount).toFixed(2)} ${sale.currency || 'USD'} · ${paymentMethod}${paymentReference ? ' · ref ' + paymentReference : ''}`
+    );
+
+    res.json({
+      message: `Payment recorded for voucher ${voucher.code}.`,
+      sale: updated[0],
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+});
+
 adminRouter.post('/vouchers/:id/reset-mac', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
   const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
   if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
@@ -1730,6 +1875,23 @@ adminRouter.delete('/vouchers/:id', requirePermission(PERMISSIONS.COMPANY_ADMIN)
 // account, the latest WISPr session, and the live Ruijie Cloud record
 // (best-effort — the roster-cached lookup never fails the endpoint).
 // Staff are scoped to their own sales; archived/voided vouchers included.
+adminRouter.get('/pending-payments', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (_req: Request, res: Response) => {
+  const { rows } = await pool.query(
+    `SELECT s.id, s.voucher_id, s.voucher_code, s.amount, s.currency, s.payment_status, s.payment_method,
+            s.payment_reference, s.payment_note, s.sold_at, s.sold_by_name, s.paid_at,
+            v.package_tier, v.holder_name, v.holder_phone, v.is_disabled, v.expires_at,
+            vs.status AS voucher_status
+       FROM sales s
+       LEFT JOIN vouchers v ON v.id = s.voucher_id
+       LEFT JOIN voucher_status vs ON vs.id = v.id
+      WHERE s.payment_status = 'pending_payment' AND s.voided_at IS NULL
+      ORDER BY s.sold_at DESC
+      LIMIT 200`
+  );
+  const totalAmount = rows.reduce((sum, r: any) => sum + (Number(r.amount) || 0), 0);
+  res.json({ pending: rows, count: rows.length, totalAmount });
+});
+
 adminRouter.get('/vouchers/:id/activity', async (req: Request, res: Response) => {
   const params: any[] = [req.params.id];
   let sql = `SELECT id, code, package_tier, price_amount, duration_min, max_uses, used_count,

@@ -159,7 +159,43 @@ alertsRouter.get('/pending', async (req: Request, res: Response) => {
     };
   });
 
-  res.json({ alerts: [...fupAlerts, ...capAlerts] });
+  let paymentRows: any[] = [];
+  try {
+    const p = await pool.query(
+      `SELECT id, kind, amount, message, created_at
+         FROM voucher_payment_notices
+        WHERE voucher_code = $1
+          AND acknowledged_at IS NULL
+        ORDER BY created_at DESC
+        LIMIT 10`,
+      [voucher]
+    );
+    paymentRows = p.rows;
+  } catch {
+    paymentRows = [];
+  }
+
+  const paymentAlerts = paymentRows.map((r) => {
+    const amount = r.amount == null ? null : Number(r.amount);
+    const isPaid = r.kind === 'payment_received';
+    return {
+      id: r.id,
+      kind: isPaid ? 'payment_received' : 'payment_pending',
+      tier: 0,
+      title: isPaid ? 'PAYMENT RECEIVED' : 'PAYMENT PENDING',
+      body: r.message || (isPaid
+        ? `Your payment${amount != null ? ` of ${amount.toFixed(2)}` : ''} has been received. Thank you.`
+        : `Your voucher has a pending payment${amount != null ? ` of ${amount.toFixed(2)}` : ''}. Please settle the outstanding payment to avoid service interruption.`),
+      pct: null,
+      usedMB: null,
+      totalMB: null,
+      amount,
+      createdAt: r.created_at,
+      link: null as any,
+    };
+  });
+
+  res.json({ alerts: [...paymentAlerts, ...fupAlerts, ...capAlerts] });
 });
 
 alertsRouter.post('/ack', async (req: Request, res: Response) => {
@@ -179,6 +215,16 @@ alertsRouter.post('/ack', async (req: Request, res: Response) => {
   try {
     await pool.query(
       `UPDATE voucher_fup_events
+       SET acknowledged_at = NOW()
+       WHERE id::text = $1 AND voucher_code = $2 AND acknowledged_at IS NULL`,
+      [id, voucher]
+    );
+  } catch {
+    /* table may not exist during rolling deploy */
+  }
+  try {
+    await pool.query(
+      `UPDATE voucher_payment_notices
        SET acknowledged_at = NOW()
        WHERE id::text = $1 AND voucher_code = $2 AND acknowledged_at IS NULL`,
       [id, voucher]

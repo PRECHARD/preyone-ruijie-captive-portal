@@ -1,4 +1,4 @@
-import { pool } from './pool';
+﻿import { pool } from './pool';
 
 /**
  * Sales analytics are ledger-first.
@@ -9,7 +9,11 @@ import { pool } from './pool';
  * renewals disappear from "today" and showed the voucher's creation date as if
  * it were the sale date. These helpers now read `sales` and join the voucher
  * only for display metadata.
+ *
+ * Pending-payment sales are tracked for collection but are NOT counted as
+ * collected revenue until payment_status becomes 'paid'.
  */
+const PAID_SALE_SQL = "(s.payment_status IS NULL OR s.payment_status = 'paid')";
 export interface StaffSalesItem {
   package_name: string;
   quantity: number;
@@ -29,6 +33,7 @@ export async function getStaffDailySalesItemized(staffId: string): Promise<Staff
      WHERE s.sold_by = $1
        AND s.sold_at >= CURRENT_DATE
        AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')
      GROUP BY COALESCE(v.package_tier, 'Standard'), s.amount
      ORDER BY quantity DESC`,
     [staffId]
@@ -52,6 +57,7 @@ export async function getPlatformDailySalesItemized(): Promise<StaffSalesItem[]>
      LEFT JOIN vouchers v ON v.id = s.voucher_id
      WHERE s.sold_at >= CURRENT_DATE
        AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')
      GROUP BY COALESCE(v.package_tier, 'Standard'), s.amount
      ORDER BY quantity DESC`
   );
@@ -67,7 +73,8 @@ export async function getStaffDailyRevenue(staffId: string): Promise<number> {
   const { rows } = await pool.query(
     `SELECT COALESCE(SUM(s.amount), 0) AS total
      FROM sales s
-     WHERE s.sold_by = $1 AND s.sold_at >= CURRENT_DATE AND s.voided_at IS NULL`,
+     WHERE s.sold_by = $1 AND s.sold_at >= CURRENT_DATE AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')`,
     [staffId]
   );
   return parseFloat(rows[0]?.total) || 0;
@@ -77,7 +84,8 @@ export async function getPlatformDailyRevenue(): Promise<number> {
   const { rows } = await pool.query(
     `SELECT COALESCE(SUM(s.amount), 0) AS total
      FROM sales s
-     WHERE s.sold_at >= CURRENT_DATE AND s.voided_at IS NULL`
+     WHERE s.sold_at >= CURRENT_DATE AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')`
   );
   return parseFloat(rows[0]?.total) || 0;
 }
@@ -87,7 +95,8 @@ export async function getPlatformYesterdayRevenue(): Promise<number> {
     `SELECT COALESCE(SUM(s.amount), 0) AS total
      FROM sales s
      WHERE s.sold_at >= CURRENT_DATE - INTERVAL '1 day'
-       AND s.sold_at < CURRENT_DATE AND s.voided_at IS NULL`
+       AND s.sold_at < CURRENT_DATE AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')`
   );
   return parseFloat(rows[0]?.total) || 0;
 }
@@ -98,6 +107,7 @@ export async function getPlatformWeeklyRevenue(): Promise<{ day: string; revenue
             COALESCE(SUM(s.amount), 0) AS revenue
      FROM generate_series(CURRENT_DATE - INTERVAL '6 days', CURRENT_DATE, INTERVAL '1 day') AS d
      LEFT JOIN sales s ON s.sold_at >= d AND s.sold_at < d + INTERVAL '1 day' AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')
      GROUP BY d
      ORDER BY d`
   );
@@ -112,7 +122,8 @@ export async function getPlatformMonthlyRevenue(): Promise<number> {
     `SELECT COALESCE(SUM(s.amount), 0) AS total
      FROM sales s
      WHERE DATE_TRUNC('month', s.sold_at) = DATE_TRUNC('month', CURRENT_DATE)
-       AND s.voided_at IS NULL`
+       AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')`
   );
   return parseFloat(rows[0]?.total) || 0;
 }
@@ -140,11 +151,23 @@ export async function getStaffSalesMatrix(): Promise<any[]> {
     `SELECT a.id,
             a.full_name,
             a.role,
-            COUNT(s.id) FILTER (WHERE s.sold_at >= CURRENT_DATE)::int AS vouchers_sold_today,
-            COALESCE(SUM(s.amount) FILTER (WHERE s.sold_at >= CURRENT_DATE), 0)::float AS revenue_today,
-            MAX(s.sold_at) AS last_active
+            COUNT(s.id) FILTER (
+              WHERE s.sold_at >= CURRENT_DATE
+                AND s.voided_at IS NULL
+                AND (s.payment_status IS NULL OR s.payment_status = 'paid')
+            )::int AS vouchers_sold_today,
+            COALESCE(SUM(s.amount) FILTER (
+              WHERE s.sold_at >= CURRENT_DATE
+                AND s.voided_at IS NULL
+                AND (s.payment_status IS NULL OR s.payment_status = 'paid')
+            ), 0)::float AS revenue_today,
+            MAX(s.sold_at) FILTER (
+              WHERE s.voided_at IS NULL
+                AND (s.payment_status IS NULL OR s.payment_status = 'paid')
+            ) AS last_active
      FROM admin_users a
      LEFT JOIN sales s ON s.sold_by = a.id AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')
      WHERE a.deleted_at IS NULL
      GROUP BY a.id, a.full_name, a.role
      ORDER BY revenue_today DESC, vouchers_sold_today DESC`
@@ -160,6 +183,7 @@ export async function getHourlySalesVelocity(days = 1): Promise<{ hour: number; 
      FROM sales s
      WHERE s.sold_at >= CURRENT_TIMESTAMP - ($1::int * INTERVAL '1 day')
        AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')
      GROUP BY hour
      ORDER BY hour`,
     [Math.max(1, Math.trunc(days))]
@@ -180,14 +204,18 @@ export async function getRecentActivity(limit = 20): Promise<any[]> {
             s.sold_at AS created_at,
             a.full_name AS sold_by_name,
             s.sale_type,
-            s.voided_at
+            s.voided_at,
+            s.payment_status
      FROM sales s
      LEFT JOIN vouchers v ON v.id = s.voucher_id
      LEFT JOIN admin_users a ON a.id = s.sold_by
      WHERE s.sold_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
+       AND s.voided_at IS NULL
+       AND (s.payment_status IS NULL OR s.payment_status = 'paid')
      ORDER BY s.sold_at DESC
      LIMIT $1`,
     [Math.max(1, Math.trunc(limit))]
   );
   return rows;
 }
+

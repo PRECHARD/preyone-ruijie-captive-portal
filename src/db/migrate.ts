@@ -2497,6 +2497,53 @@ const SQL = `
     `);
     console.log('Applied FUP viewer-claim + alert state tables.');
 
+    // Pending-payment voucher sales: sale is tracked as owed (not counted as
+    // collected revenue) until an admin records payment. PWA notices are used
+    // for the 20%-used reminder and the "payment received" confirmation.
+    await client.query(`
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'paid';
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_sales_payment_status') THEN
+          ALTER TABLE sales ADD CONSTRAINT chk_sales_payment_status
+            CHECK (payment_status IN ('paid', 'pending_payment', 'waived', 'cancelled'));
+        END IF;
+      END $$;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS paid_by UUID REFERENCES admin_users(id);
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS paid_by_name TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_note TEXT;
+      CREATE INDEX IF NOT EXISTS idx_sales_payment_status ON sales (payment_status);
+      CREATE INDEX IF NOT EXISTS idx_sales_payment_status_sold_at ON sales (payment_status, sold_at DESC);
+
+      CREATE TABLE IF NOT EXISTS voucher_payment_notices (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        voucher_code     TEXT NOT NULL,
+        sale_id          UUID REFERENCES sales(id) ON DELETE CASCADE,
+        kind             TEXT NOT NULL CHECK (kind IN ('pending_payment_reminder', 'payment_received')),
+        amount           NUMERIC(12,2),
+        message          TEXT,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        acknowledged_at  TIMESTAMPTZ
+      );
+      CREATE INDEX IF NOT EXISTS idx_voucher_payment_notices_pending
+        ON voucher_payment_notices (voucher_code, acknowledged_at, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_voucher_payment_notices_sale_kind
+        ON voucher_payment_notices (sale_id, kind);
+
+      CREATE TABLE IF NOT EXISTS voucher_payment_reminder_state (
+        sale_id          UUID PRIMARY KEY REFERENCES sales(id) ON DELETE CASCADE,
+        voucher_code     TEXT NOT NULL,
+        usage20_claimed_at TIMESTAMPTZ,
+        digest_claimed_at  TIMESTAMPTZ,
+        updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      INSERT INTO settings (key, value)
+      VALUES ('pending_payment_recipients', '')
+      ON CONFLICT (key) DO NOTHING;
+    `);
+    console.log('Applied pending-payment sales + PWA notice tables.');
+
     console.log('Migration complete. Packages + transit + RBAC seeded.');
   } finally {
     client.release();
