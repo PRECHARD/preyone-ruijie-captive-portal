@@ -337,6 +337,10 @@ adminRouter.post('/vouchers', async (req: Request, res: Response) => {
   // Mobile-money rails are payment-first: the voucher is minted DISABLED and
   // only enabled + sold when the Pesepay prompt to the holder phone confirms.
   const rail = railForMethod(saleMethod);
+  if (pendingPaymentValue && rail) {
+    res.status(422).json({ error: 'Pending payment is not supported for mobile-money/check-out payments. Use Cash/manual collection for pay-later sales.' });
+    return;
+  }
   if (rail) {
     if (!holderNameValue) { res.status(422).json({ error: 'Holder name is required for mobile-money sales.' }); return; }
     if (!holderPhoneValue || !SALE_PHONE_RE.test(holderPhoneValue.replace(/[\s-]/g, ''))) {
@@ -3813,15 +3817,17 @@ adminRouter.delete('/whitelist/:id', requirePermission(PERMISSIONS.SYSTEM_DEVELO
 // ═══════════════════════════════════════════════════════
 
 adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
-  const { count = 10, packageTier, priceAmount, expiresAt, paymentMethod, paymentReference, holderName, holderPhone } = req.body as {
+  const { count = 10, packageTier, priceAmount, expiresAt, paymentMethod, paymentReference, holderName, holderPhone, pendingPayment, paymentNote } = req.body as {
     count?: number; packageTier?: string; priceAmount?: number; expiresAt?: string;
     paymentMethod?: string; paymentReference?: string; holderName?: string; holderPhone?: string;
+    pendingPayment?: boolean; paymentNote?: string;
   };
 
   const saleMethod = paymentMethod && paymentMethod.trim() ? paymentMethod.trim() : 'Cash';
   const saleReference = paymentReference && paymentReference.trim() ? paymentReference.trim() : null;
   const holderNameValue = normalizeHolderName(holderName) ? normalizeHolderName(holderName)!.slice(0, 120) : null;
   const holderPhoneValue = holderPhone && holderPhone.trim() ? holderPhone.trim().slice(0, 32) : null;
+  const pendingPaymentValue = pendingPayment === true;
 
   // Mobile-money rails are payment-first (see POST /vouchers): the batch is
   // minted disabled and enabled + sold only when the single bulk payment
@@ -3835,6 +3841,10 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
     if (!priceAmount || !(Number(priceAmount) > 0)) {
       res.status(422).json({ error: 'A sale price is required for mobile-money sales.' }); return;
     }
+  }
+  if (pendingPaymentValue && (!priceAmount || !(Number(priceAmount) > 0))) {
+    res.status(422).json({ error: 'A sale amount is required when recording a pending payment.' });
+    return;
   }
 
   if (!packageTier) { res.status(422).json({ error: 'packageTier required' }); return; }
@@ -3919,15 +3929,18 @@ adminRouter.post('/vouchers/bulk', async (req: Request, res: Response) => {
       }
 
       // Log sale if price set (rail sales are booked by the payment
-      // fulfilment on confirmation — never before the client has paid)
+      // fulfilment on confirmation -- never before the client has paid)
       if (!rail && priceAmount && priceAmount > 0) {
+        const paymentStatus = pendingPaymentValue ? 'pending_payment' : 'paid';
         const sale = await client.query(
-          `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference, payment_status, payment_note)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            RETURNING id`,
-          [rows[0].id, rows[0].code, req.adminUser!.id, req.adminUser!.fullName, priceAmount, 'USD', saleMethod, saleReference]
+          [rows[0].id, rows[0].code, req.adminUser!.id, req.adminUser!.fullName, priceAmount, 'USD', saleMethod, saleReference, paymentStatus, pendingPaymentValue ? (String((req.body as any).paymentNote || '').trim() || null) : null]
         );
-        if (sale?.rows?.[0]?.id) ceoSaleIds.push(String(sale.rows[0].id));
+        // Pending-payment vouchers are tracked as owed (not collected revenue).
+        // Don't emit a "sale completed" notice until payment is marked received.
+        if (!pendingPaymentValue && sale?.rows?.[0]?.id) ceoSaleIds.push(String(sale.rows[0].id));
       }
       created.push(rows[0]);
     }
