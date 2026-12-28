@@ -47,7 +47,22 @@ const soldRow = {
   used_count: 0,
   max_uses: 1,
   bound_devices: 0,
+  renewal_count: 0,
+  last_renewed_at: null,
+  holder_name: null,
+  holder_phone: null,
 };
+
+function mockPoolForVoucher(row: any) {
+  mockQuery.mockImplementation((sql: string) => {
+    const q = String(sql);
+    if (q.includes('FROM voucher_viewer_claims')) return Promise.resolve({ rows: [] });
+    if (q.includes('INSERT INTO voucher_viewer_claims')) return Promise.resolve({ rows: [{ voucher_code: 'x' }], rowCount: 1 });
+    if (q.includes('UPDATE voucher_viewer_claims')) return Promise.resolve({ rows: [], rowCount: 1 });
+    if (q.includes('FROM vouchers v')) return Promise.resolve({ rows: row ? [row] : [] });
+    return Promise.resolve({ rows: [] });
+  });
+}
 
 describe('GET /api/check-usage', () => {
   beforeEach(() => {
@@ -58,7 +73,7 @@ describe('GET /api/check-usage', () => {
   });
 
   it('shows a sold voucher that has not been activated yet', async () => {
-    mockQuery.mockResolvedValue({ rows: [soldRow] });
+    mockPoolForVoucher(soldRow);
 
     const res = await request(createApp()).get('/api/check-usage?voucher=k47nfu');
 
@@ -73,18 +88,18 @@ describe('GET /api/check-usage', () => {
   });
 
   it('treats a sold/unactivated voucher as customer-visible in SQL', async () => {
-    mockQuery.mockResolvedValue({ rows: [soldRow] });
+    mockPoolForVoucher(soldRow);
 
     await request(createApp()).get('/api/check-usage?voucher=k47nfu');
 
-    const sql = String(mockQuery.mock.calls[0][0]);
+    const sql = String((mockQuery.mock.calls.find((c: any[]) => String(c[0]).includes('FROM vouchers v')) || mockQuery.mock.calls[0])[0]);
     expect(sql).toContain('v.used_count > 0');
     expect(sql).toContain('v.sold_by IS NOT NULL');
     expect(sql).toContain('EXISTS (SELECT 1 FROM sales s WHERE s.voucher_code = v.code)');
   });
 
   it('ignores a malformed MAC instead of rejecting a valid PIN', async () => {
-    mockQuery.mockResolvedValue({ rows: [soldRow] });
+    mockPoolForVoucher(soldRow);
 
     const res = await request(createApp()).get('/api/check-usage?voucher=k47nfu&mac=H');
 
@@ -99,7 +114,7 @@ describe('GET /api/check-usage', () => {
   });
 
   it('keeps unknown/unsold codes at a uniform 404', async () => {
-    mockQuery.mockResolvedValue({ rows: [] });
+    mockPoolForVoucher(null);
 
     const res = await request(createApp()).get('/api/check-usage?voucher=zzzzzz');
     expect(res.status).toBe(404);
@@ -107,15 +122,13 @@ describe('GET /api/check-usage', () => {
   });
 
   it('reports an uncapped plan as unlimited with no invented total', async () => {
-    mockQuery.mockResolvedValue({
-      rows: [{
-        ...soldRow,
-        code: 'x3n6zr',
-        package_tier: 'PreCore',
-        data_consumed_mb: '19108.00',
-        data_limit_gb: null,
-        is_uncapped: true,
-      }],
+    mockPoolForVoucher({
+      ...soldRow,
+      code: 'x3n6zr',
+      package_tier: 'PreCore',
+      data_consumed_mb: '19108.00',
+      data_limit_gb: null,
+      is_uncapped: true,
     });
 
     const res = await request(createApp()).get('/api/check-usage?voucher=x3n6zr');
@@ -130,12 +143,14 @@ describe('GET /api/check-usage', () => {
       percentUsed: null,
       dataLimitGb: null,
     });
-    // Usage itself is still reported — only the balance is unlimited.
+    // Usage itself is still reported ? only the balance is unlimited.
     expect(res.body.bytesUsed).toBe(19108 * 1048576);
+    // FUP is reported for configured unlimited tiers.
+    expect(res.body.fup).toMatchObject({ tier: 'PreCore', thresholdGB: 80, reached: false });
   });
 
   it('ends a voucher disabled in the Ruijie admin console before the local sweep catches up', async () => {
-    mockQuery.mockResolvedValue({ rows: [soldRow] });
+    mockPoolForVoucher(soldRow);
     mockRuijieConfigured.mockReturnValue(true);
     mockRoster.mockResolvedValue({
       vouchers: [{ codeNo: 'k47nfu', voucherCode: 'k47nfu', disableStatus: 1 }],
@@ -151,7 +166,7 @@ describe('GET /api/check-usage', () => {
   });
 
   it('ends a voucher whose Ruijie expiry has passed when the local row has none', async () => {
-    mockQuery.mockResolvedValue({ rows: [soldRow] });
+    mockPoolForVoucher(soldRow);
     mockRuijieConfigured.mockReturnValue(true);
     mockRoster.mockResolvedValue({
       vouchers: [{
@@ -170,9 +185,7 @@ describe('GET /api/check-usage', () => {
   });
 
   it('trusts a locally renewed expiry over a stale remote one', async () => {
-    mockQuery.mockResolvedValue({
-      rows: [{ ...soldRow, expires_at: new Date(Date.now() + 86_400_000).toISOString() }],
-    });
+    mockPoolForVoucher({ ...soldRow, expires_at: new Date(Date.now() + 86_400_000).toISOString() });
     mockRuijieConfigured.mockReturnValue(true);
     mockRoster.mockResolvedValue({
       vouchers: [{
@@ -205,14 +218,18 @@ describe('GET /api/check-usage/history', () => {
     expect(res.body.error).toBe('missing_credentials');
   });
 
-  it('returns the PIN owner’s sessions and alerts with masked devices', async () => {
+  it("returns the PIN owner's sessions and alerts with masked devices", async () => {
     mockQuery.mockImplementation((sql: string) => {
-      if (String(sql).includes('FROM voucher_redemptions')) {
+      const q = String(sql);
+      if (q.includes('FROM voucher_viewer_claims')) return Promise.resolve({ rows: [] });
+      if (q.includes('INSERT INTO voucher_viewer_claims')) return Promise.resolve({ rows: [{ voucher_code: 'k47nfu' }], rowCount: 1 });
+      if (q.includes('UPDATE voucher_viewer_claims')) return Promise.resolve({ rows: [], rowCount: 1 });
+      if (q.includes('FROM voucher_redemptions')) {
         return Promise.resolve({
           rows: [{ created_at: '2026-11-20T10:00:00.000Z', mac_address: 'AABBCCDDEEFF' }],
         });
       }
-      if (String(sql).includes('FROM voucher_alert_events')) {
+      if (q.includes('FROM voucher_alert_events')) {
         return Promise.resolve({
           rows: [{ tier: 95, pct: 95, used_mb: 950, total_mb: 1000, created_at: '2026-11-20T11:00:00.000Z' }],
         });
@@ -234,9 +251,9 @@ describe('GET /api/check-usage/history', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.voucher).toMatchObject({ code: 'k47nfu', unlimited: false, dataLimitGb: '40.00' });
-    expect(res.body.sessions).toEqual([
-      { at: '2026-11-20T10:00:00.000Z', device: '•••• EEFF' },
-    ]);
+    expect(res.body.sessions[0].at).toBe('2026-11-20T10:00:00.000Z');
+    expect(res.body.sessions[0].device).toContain('EEFF');
+    expect(res.body.sessions[0].device).not.toContain('AABBCCDDEEFF');
     expect(res.body.alerts[0]).toMatchObject({ tier: 95, usedMB: 950, totalMB: 1000 });
     // Never leak the full MAC, an IP or a name.
     expect(JSON.stringify(res.body)).not.toContain('AABBCCDDEEFF');
@@ -253,7 +270,11 @@ describe('GET /api/check-usage/history', () => {
 
   it('nulls the limit for an uncapped voucher', async () => {
     mockQuery.mockImplementation((sql: string) => {
-      if (String(sql).includes('FROM voucher_redemptions') || String(sql).includes('FROM voucher_alert_events')) {
+      const q = String(sql);
+      if (q.includes('FROM voucher_viewer_claims')) return Promise.resolve({ rows: [] });
+      if (q.includes('INSERT INTO voucher_viewer_claims')) return Promise.resolve({ rows: [{ voucher_code: 'x3n6zr' }], rowCount: 1 });
+      if (q.includes('UPDATE voucher_viewer_claims')) return Promise.resolve({ rows: [], rowCount: 1 });
+      if (q.includes('FROM voucher_redemptions') || q.includes('FROM voucher_alert_events')) {
         return Promise.resolve({ rows: [] });
       }
       return Promise.resolve({

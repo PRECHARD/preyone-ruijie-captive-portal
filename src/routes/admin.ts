@@ -10,6 +10,7 @@ import { houseCompanyId, requireHouseCeo } from '../middleware/houseCeo';
 import { isPlanTier, syncPlanModules, tierById } from '../plans/entitlements';
 import { syncSaleToLedgerAndStock } from '../db/accounting';
 import { listDevices, normalizeMac, unbindDevice } from '../services/deviceBinding';
+import { resetViewerClaim, getViewerClaim } from '../services/viewerClaim';
 import {
   attachVoucherVerifyUrl,
   computeBatchDigest,
@@ -1522,6 +1523,7 @@ adminRouter.get('/vouchers/:id/security', requirePermission(PERMISSIONS.COMPANY_
       batch_digest: voucher.batch_digest,
     },
     devices: await listDevices(voucher.id),
+    viewer_claim: await getViewerClaim(voucher.code).catch(() => null),
   }));
 });
 
@@ -1556,6 +1558,34 @@ adminRouter.post('/vouchers/:id/unbind-device', requirePermission(PERMISSIONS.CO
     `Unbound device ${macNorm} from voucher ${voucher.code} — ${reason}`
   );
   res.json({ message: `Device ${macNorm} unbound from voucher ${voucher.code}`, mac_address: macNorm });
+});
+
+// Reset the /data PWA viewer claim for a voucher so the next device that
+// opens it can link. Audited: this is the recovery path when a customer
+// changed phones or cleared browser data (or a leaked PIN was claimed first).
+adminRouter.post('/vouchers/:id/viewer-claim/reset', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const voucher = await loadScopedVoucher(req.adminUser!.id, req.adminUser!.role, req.params.id);
+  if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
+
+  const code = String(voucher.code || '').trim().toLowerCase();
+  const before = await getViewerClaim(code);
+  const removed = await resetViewerClaim(code);
+
+  await recordAuditLog(
+    req.adminUser!.id,
+    req.adminUser!.fullName,
+    'voucher_viewer_claim_reset',
+    'voucher',
+    voucher.id,
+    `Reset /data viewer device claim for voucher ${voucher.code} (was_claimed=${before?.claimed ? 'yes' : 'no'})`
+  );
+
+  res.json({
+    message: removed
+      ? `Viewer device link reset for voucher ${voucher.code}. The next device to open /data with this PIN will be linked.`
+      : `No viewer device link was set for voucher ${voucher.code}.`,
+    was_claimed: !!before?.claimed,
+  });
 });
 
 // Recompute a bulk batch's digest from the stored rows and compare it with
@@ -1635,7 +1665,7 @@ adminRouter.get('/vouchers/:id/activity', async (req: Request, res: Response) =>
   const voucher = vRows[0];
   if (!voucher) { res.status(404).json({ error: 'Voucher not found' }); return; }
 
-  const [activationsRes, bindingsRes, userRes, wisprRes] = await Promise.all([
+  const [activationsRes, bindingsRes, userRes, wisprRes, viewerClaim] = await Promise.all([
     pool.query(
       `SELECT id, full_name, mac_address, ip_address::text AS ip_address, created_at
          FROM voucher_redemptions WHERE voucher_id = $1
@@ -1665,6 +1695,7 @@ adminRouter.get('/vouchers/:id/activity', async (req: Request, res: Response) =>
         LIMIT 1`,
       [voucher.code]
     ),
+    getViewerClaim(voucher.code).catch(() => null),
   ]);
 
   let ruijie: Record<string, unknown> = { found: false };
@@ -1706,6 +1737,7 @@ adminRouter.get('/vouchers/:id/activity', async (req: Request, res: Response) =>
     bindings: bindingsRes.rows,
     latestUser: userRes.rows[0] ?? null,
     wispr: wisprRes.rows[0] ?? null,
+    viewer_claim: viewerClaim,
     ruijie,
   });
 });

@@ -22,13 +22,13 @@ export default function Alerts() {
   const acknowledge = async (id: string) => {
     setAckMsg('');
     await api.post(`/alerts/${id}/acknowledge`);
-    setAckMsg('✓ Acknowledged');
+    setAckMsg('Acknowledged');
     fetch();
     setTimeout(() => setAckMsg(''), 3000);
   };
 
   if (loading) return <Spinner />;
-  if (!data || !data.all?.length) return <EmptyState icon="🔔" title="No Alerts" message="All clear — no alerts to display." />;
+  if (!data || !data.all?.length) return <EmptyState icon="✓" title="No Alerts" message="All clear - no alerts to display." />;
 
   const alerts = data.all || [];
 
@@ -45,25 +45,37 @@ export default function Alerts() {
       </div>
 
       {alerts.length === 0 ? (
-        <EmptyState icon="🔔" title="No Alerts" message="All clear." />
+        <EmptyState icon="✓" title="No Alerts" message="All clear." />
       ) : (
         <div className="card">
-          {alerts.map((a: any) => (
-            <div key={a.id} className="alert-row" style={{ opacity: a.acknowledged ? 0.5 : 1 }}>
-              <div style={{ flex: 1 }}>
-                <div className="alert-title">{a.title || a.type || 'Alert'}</div>
-                {a.message && <div className="alert-msg">{a.message}</div>}
-                <div className="alert-meta">
-                  {a.level && <Badge variant={a.level === 'critical' || a.level === 'error' ? 'rejected' : a.level === 'warning' ? 'warning' : 'info'}>{a.level}</Badge>}
-                  {a.created_at && <span>{new Date(a.created_at).toLocaleString(undefined, { hourCycle: 'h23' })}</span>}
-                  {a.admin_name && <span>by {a.admin_name}</span>}
+          {alerts.map((a: any) => {
+            const isFup = a.type === 'fup_limit';
+            const severity = a.severity || a.level;
+            return (
+              <div
+                key={a.id}
+                className={`alert-row${isFup ? ' alert-row--fup' : ''}`}
+                style={{ opacity: a.acknowledged ? 0.5 : 1 }}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="alert-title">
+                    {isFup && <span className="alert-pill alert-pill--fup">FUP LIMIT</span>}
+                    {a.title || a.type || 'Alert'}
+                  </div>
+                  {a.message && <div className="alert-msg">{a.message}</div>}
+                  <div className="alert-meta">
+                    {severity && <Badge variant={severity === 'critical' || severity === 'error' ? 'rejected' : severity === 'warning' ? 'warning' : 'info'}>{severity}</Badge>}
+                    {isFup && <span className="alert-action-tag">Manual Ruijie action</span>}
+                    {a.created_at && <span>{new Date(a.created_at).toLocaleString(undefined, { hourCycle: 'h23' })}</span>}
+                    {a.admin_name && <span>by {a.admin_name}</span>}
+                  </div>
                 </div>
+                {!a.acknowledged && (
+                  <button className="btn-sm btn-approve" onClick={() => acknowledge(a.id)} style={{ flexShrink: 0 }}>Acknowledge</button>
+                )}
               </div>
-              {!a.acknowledged && (
-                <button className="btn-sm btn-approve" onClick={() => acknowledge(a.id)} style={{ flexShrink: 0 }}>Acknowledge</button>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

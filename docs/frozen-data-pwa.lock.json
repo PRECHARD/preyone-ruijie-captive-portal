@@ -1,14 +1,14 @@
 {
   "lock": "data-usage-pwa",
-  "lockedAt": "2026-12-27T00:00:00.000Z",
-  "reason": "User-approved freeze of the /data usage PWA, voucher switching across Wi-Fi bands and record retention. 2026-12-27: user explicitly approved a limit-safe renewal refresh + renewal popup update (DB-driven popup, shared roster invalidation/max-age).",
+  "lockedAt": "2026-12-28T00:00:00.000Z",
+  "reason": "User-approved freeze of the /data usage PWA, voucher switching across Wi-Fi bands and record retention. 2026-12-27: renewal refresh + popup. 2026-12-28: user explicitly approved viewer-claim device security (prevents other browsers using a known PIN) + FUP threshold notice with Terms link + FUP server alerts (admin/email).",
   "unlock": "Explicit user approval required. Update this manifest with the new SHA-256 hashes when unlocking.",
   "hashNote": "Hashes are SHA-256 of the repository (LF) bytes. The locked files themselves are unchanged; .gitattributes pins them to LF so Windows checkouts and Linux CI agree.",
   "files": {
-    "public/data.html": "0e82fff2e3ce9612cefabb9656adc054fd470da91e72dd24495395993ad546d0",
+    "public/data.html": "0c484b32a93796d6057ffa3fd07fa26d947025e81092a8f5df1d407d6237b411",
     "public/success.html": "32cd6cbe988723d6cbec7eb3939cba29a71fd72a64bd90f3d174bc59b3b5270a",
-    "src/routes/usage.ts": "92db27d0fef9a76746985e0ba1142e358c0302cccc3f507d2c0da6b237e902d1",
-    "tests/dataPortal.test.ts": "a4bf23cd152d58e8adedc9ad08aad16c56ae56004ab8b2a46031cd5a14a4447b",
-    "tests/usageRoute.test.ts": "56e3b525adf9a43dc9473d5619e04cf7ad2e5e1b95f47520caff13f1d773f49b"
+    "src/routes/usage.ts": "b47772a1e1894cd351be950ddd2be29cbf503a2a38978a769bc09d151452e702",
+    "tests/dataPortal.test.ts": "7408a72cc3ac1b07a2205de4a220af71f12e188b3116054d303b28968a6e47e7",
+    "tests/usageRoute.test.ts": "3c54634c26c712b1c34849a0615bda69c446246608bcae19e3501d7fbed8cd62"
   }
 }

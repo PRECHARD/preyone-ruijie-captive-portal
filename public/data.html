@@ -959,6 +959,85 @@
     .usage-alert--warn .usage-alert__eyebrow, .usage-toast--warn .usage-alert__eyebrow { color: #f5a623; }
     .usage-alert--over .usage-alert__eyebrow, .usage-toast--over .usage-alert__eyebrow { color: #ff6b81; }
 
+    /* Fair Usage Policy notice: a deliberate policy advisory in the portal's
+       dark-glass / cyan-violet genre, with a warm gold accent so it reads
+       clearly as a fair-use notice rather than a bundle warning. */
+    .usage-alert--fup,
+    .usage-toast--fup {
+      border: 1px solid transparent;
+      background:
+        radial-gradient(120% 140% at 0% 0%, rgba(245, 166, 35, 0.16), transparent 55%) padding-box,
+        radial-gradient(130% 130% at 100% 100%, rgba(124, 58, 237, 0.2), transparent 62%) padding-box,
+        linear-gradient(160deg, rgba(12, 14, 25, 0.96), rgba(5, 6, 12, 0.97)) padding-box,
+        linear-gradient(135deg, rgba(255, 208, 110, 0.78), rgba(255, 47, 208, 0.4) 48%, rgba(0, 212, 255, 0.62)) border-box;
+    }
+
+    .usage-alert--fup {
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.42), 0 0 28px rgba(245, 166, 35, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .usage-toast--fup {
+      box-shadow: 0 0 30px rgba(245, 166, 35, 0.2), 0 14px 44px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .usage-alert--fup::before,
+    .usage-toast--fup::before {
+      background: linear-gradient(180deg, #ffd36a, #f5a623 48%, #ff2fd0);
+      box-shadow: 0 0 12px rgba(245, 166, 35, 0.55);
+    }
+
+    .usage-alert--fup .usage-alert__eyebrow,
+    .usage-toast--fup .usage-alert__eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.42rem;
+      margin: 0 0 0.55rem;
+      padding: 0.28rem 0.62rem 0.26rem;
+      border: 1px solid rgba(245, 166, 35, 0.34);
+      border-radius: 999px;
+      background: rgba(245, 166, 35, 0.1);
+      color: #ffd27a;
+      font-size: 0.62rem;
+      letter-spacing: 0.24em;
+      line-height: 1;
+    }
+
+    .usage-alert--fup .usage-alert__eyebrow::before,
+    .usage-toast--fup .usage-alert__eyebrow::before {
+      content: '';
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #ffcf5c;
+      box-shadow: 0 0 8px rgba(255, 207, 92, 0.9);
+    }
+
+    .usage-alert--fup .usage-alert__title { color: #fff8ea; text-shadow: 0 0 22px rgba(245, 166, 35, 0.16); }
+    .usage-alert--fup .usage-alert__body { color: rgba(232, 238, 250, 0.9); }
+    .usage-toast--fup .usage-alert__body { color: rgba(232, 238, 250, 0.88); }
+
+    .usage-inline-link {
+      color: #35c8ff;
+      font-weight: 700;
+      text-decoration: underline;
+      text-decoration-thickness: 1.5px;
+      text-underline-offset: 2.5px;
+      white-space: nowrap;
+      transition: color 0.16s ease, text-shadow 0.16s ease;
+    }
+
+    .usage-inline-link:hover,
+    .usage-inline-link:focus-visible {
+      color: #8fe8ff;
+      text-shadow: 0 0 14px rgba(0, 212, 255, 0.5);
+      outline: none;
+    }
+
+    .usage-inline-link:focus-visible {
+      border-radius: 3px;
+      box-shadow: 0 0 0 2px rgba(0, 212, 255, 0.35);
+    }
+
     .usage-alert__title {
       margin: 0 0 0.35rem;
       font-family: 'Bebas Neue', sans-serif;
@@ -1240,7 +1319,7 @@
 
       <!-- Advisory banner: exhausted / low / ended, with the buy path -->
       <section id="usageAlert" class="usage-alert" hidden aria-live="polite">
-        <p class="usage-alert__eyebrow">ULTRANET ALERT</p>
+        <p class="usage-alert__eyebrow" id="alertEyebrow">ULTRANET ALERT</p>
         <h2 class="usage-alert__title" id="alertTitle"></h2>
         <p class="usage-alert__body" id="alertBody"></p>
         <div class="usage-alert__actions">
@@ -1439,7 +1518,7 @@
           <h2>Data alerts</h2>
           <span class="muted">Push + in-app</span>
         </div>
-        <p class="muted small">Get a nudge at 80% and 95% of a capped bundle, and the moment it runs out. Unlimited plans are never warned about a cap.</p>
+        <p class="muted small">Get a nudge at 80% and 95% of a capped bundle, and the moment it runs out. Unlimited plans get a Fair Usage Policy notice when their allowance is reached.</p>
         <p class="muted small" id="alertChannel"></p>
         <button type="button" id="alertsBtn" class="btn-primary" hidden>ENABLE DATA ALERTS</button>
       </section>
@@ -1855,12 +1934,27 @@
         catch (e) {}
       }
 
-      function setAlert(kind, title, body) {
+      function setBodyWithLink(el, body, link) {
+        el.textContent = body || '';
+        if (link && link.href && link.label) {
+          el.appendChild(document.createTextNode(' '));
+          var a = document.createElement('a');
+          a.href = String(link.href);
+          a.target = '_blank';
+          a.rel = 'noopener';
+          a.textContent = String(link.label);
+          a.className = 'usage-inline-link';
+          el.appendChild(a);
+        }
+      }
+
+      function setAlert(kind, title, body, link) {
         var el = $('usageAlert');
         el.hidden = false;
         el.className = 'usage-alert usage-alert--' + kind;
+        $('alertEyebrow').textContent = kind === 'fup' ? 'FAIR USAGE POLICY' : 'ULTRANET ALERT';
         $('alertTitle').textContent = title;
-        $('alertBody').textContent = body;
+        setBodyWithLink($('alertBody'), body, link);
       }
 
       // The swap control is a rescue action, not permanent chrome: hide it
@@ -1887,10 +1981,11 @@
 
       function clearAlert() { $('usageAlert').hidden = true; }
 
-      function pushToast(kind, title, body) {
+      function pushToast(kind, title, body, link) {
         var t = $('usageToast');
+        $('toastEyebrow').textContent = kind === 'fup' ? 'FAIR USAGE POLICY' : 'ULTRANET ALERT';
         $('toastTitle').textContent = title;
-        $('toastBody').textContent = body;
+        setBodyWithLink($('toastBody'), body, link);
         t.className = 'usage-toast' + (kind ? ' usage-toast--' + kind : '');
         t.hidden = false;
         // restart the entry animation for repeat alerts
@@ -1904,10 +1999,10 @@
       // One alert per voucher per threshold: the toast is in-page and always
       // works; the system notification is the push channel once permission
       // was granted (ENABLE DATA ALERTS button, or a previous grant).
-      function notify(kind, title, body, alertKind) {
+      function notify(kind, title, body, alertKind, link) {
         if (seen(kind)) return;
         markSeen(kind);
-        pushToast(alertKind, title, body);
+        pushToast(alertKind, title, body, link);
         if (typeof Notification !== 'undefined' &&
             Notification.permission === 'granted' &&
             navigator.serviceWorker) {
@@ -1917,7 +2012,7 @@
               tag: 'preyone-' + kind + '-' + state.voucher,
               icon: '/favicon/web-app-manifest-192x192.png',
               badge: '/favicon/web-app-manifest-192x192.png',
-              data: { url: '/data' },
+              data: { url: (link && link.href) ? link.href : '/data' },
             });
           }).catch(function () { /* no SW here — the toast already landed */ });
         }
@@ -2014,9 +2109,8 @@
 
       function fetchPendingAlerts() {
         if (!state.voucher) return;
-        // An unlimited plan can never cross a cap; a stray event would only
-        // confuse, so the banner channel stays silent for it.
-        if (state.last && (state.last.unlimited || state.last.isUncapped)) return;
+        // Unlimited plans don't get cap alerts, but they DO get FUP alerts.
+        // (Server pending events may include FUP notices.)
         var voucher = state.voucher;
         fetch('/api/alerts/pending?voucher=' + encodeURIComponent(voucher), { credentials: 'same-origin' })
           .then(function (r) { return r.ok ? r.json() : { alerts: [] }; })
@@ -2029,12 +2123,17 @@
             var key = 'preyone_evt_' + top.id;
             if (lsGet(key) === '1') return;
             try { localStorage.setItem(key, '1'); } catch (e) {}
-            var kind = top.tier >= 95 ? 'over' : 'warn';
-            setAlert(kind,
-              top.tier >= 95 ? 'ALMOST OUT OF DATA' : 'DATA RUNNING LOW',
-              top.body);
-            if (top.tier >= 100) setPinSwitchVisible(true);
-            pushToast(kind, top.title, top.body);
+            if (top.kind === 'fup') {
+              setAlert('fup', top.title || 'FAIR USAGE POLICY APPLIED', top.body, top.link || { label: 'Terms & Conditions', href: '/terms.html#fup' });
+              pushToast('fup', top.title || 'FAIR USAGE POLICY APPLIED', top.body, top.link || { label: 'Terms & Conditions', href: '/terms.html#fup' });
+            } else {
+              var kind = top.tier >= 95 ? 'over' : 'warn';
+              setAlert(kind,
+                top.tier >= 95 ? 'ALMOST OUT OF DATA' : 'DATA RUNNING LOW',
+                top.body);
+              if (top.tier >= 100) setPinSwitchVisible(true);
+              pushToast(kind, top.title, top.body);
+            }
             ackAlert(top.id, voucher);
           })
           .catch(function () { /* alerts are best-effort */ });
@@ -2308,7 +2407,7 @@
         aBox.innerHTML = '';
         if (!alerts.length) {
           aBox.appendChild(emptyItem(uncapped
-            ? 'Unlimited plans have no data cap, so no cap alerts are raised.'
+            ? 'Unlimited plans have no hard cap. A Fair Usage Policy notice is shown when your plan allowance is reached.'
             : 'No data alerts yet.'));
         } else {
           alerts.forEach(function (a) {
@@ -2480,7 +2579,9 @@
           }
         }
 
-        // ── Advisory + threshold alerting ──
+        // -- Advisory + threshold alerting --
+        var fup = j && j.fup ? j.fup : null;
+        var fupReached = !!(fup && fup.reached && isUncapped);
         if (exhausted) {
           setAlert('over', 'BUNDLE EXHAUSTED',
             'Your data has run out and the gateway has paused your connection. Buy a fresh bundle to get back online.');
@@ -2496,6 +2597,22 @@
             'You have used ' + Math.round(pct) + '% of your bundle. Top up now so you never drop off.');
           if (!quiet) notify('low80', 'ULTRANET // DATA THRESHOLD ' + WARN_PCT + '%',
             'Bundle at ' + WARN_PCT + '% - top up now to stay online.', 'warn');
+        } else if (fupReached) {
+          var fupName = (fup && (fup.displayName || fup.tier)) ? String(fup.displayName || fup.tier) : (j.packageTier || 'your plan');
+          var fupThreshold = (fup && fup.thresholdGB != null) ? Number(fup.thresholdGB) : null;
+          var fupUsed = (fup && fup.usedGB != null) ? Number(fup.usedGB) : null;
+          var fupMsg = "You've reached the Fair Usage Policy allowance of " + (fupThreshold != null ? fupThreshold + ' GB' : 'your plan') +
+            " on " + fupName + (fupUsed != null ? " (" + (Math.round(fupUsed * 10) / 10) + " GB used)" : "") +
+            ". To keep the network fair for all customers, your speeds may be reduced or deprioritized during peak or congested periods for the rest of this cycle. Your connection remains active.";
+          var fupLink = { label: 'Terms & Conditions', href: (fup && fup.url) ? String(fup.url) : '/terms.html#fup' };
+          setAlert('fup', 'FAIR USAGE POLICY APPLIED', fupMsg, fupLink);
+          if (!quiet) {
+            var fupCycle = (j.renewalCount != null ? String(j.renewalCount) : '0') + ':' + String(j.lastRenewedAt || j.activatedAt || '');
+            var fupKey = 'fup:' + String(j.voucherCode || '').toLowerCase() + ':' + String(fupThreshold || '') + ':' + fupCycle;
+            notify(fupKey, 'FAIR USAGE POLICY APPLIED',
+              fupName + ' has reached its ' + (fupThreshold != null ? fupThreshold + ' GB' : '') + ' Fair Usage Policy allowance. Speeds may be reduced or deprioritized during peak periods. Your connection remains active.',
+              'fup', fupLink);
+          }
         } else {
           clearAlert();
         }
@@ -2559,6 +2676,7 @@
             if (seq !== usageSeq) return;
             if (!res.ok || res.body.error) {
               if (res.body && res.body.error === 'not_found') handleNotFound();
+              else if (res.body && res.body.error === 'voucher_linked_to_another_device') handleClaimMismatch(res.body);
               else renderError(true);
               return;
             }
@@ -2603,6 +2721,26 @@
         $('gaugeLabel').textContent = 'USED';
         $('gaugeValue').setAttribute('class', 'gauge-value');
         $('gaugeValue').style.strokeDashoffset = '527.79';
+      }
+
+      // This PIN is valid but linked to a different browser/device. Never show
+      // another person's data; explain clearly and offer support/switch.
+      function handleClaimMismatch(body) {
+        stopPolling();
+        state.last = null;
+        resetUsageFigures();
+        clearAlert();
+        setNetBadge('LINKED DEVICE', 'usage-badge--offline');
+        setWifi(false);
+        setPinSwitchVisible(true);
+        var msg = (body && body.message) ? String(body.message)
+          : 'This voucher is linked to another device. For your security, usage details can only be viewed on the device that first opened this voucher.';
+        setAlert('warn', 'VOUCHER LINKED TO ANOTHER DEVICE',
+          msg + ' If you changed phones or cleared your browser, contact Preyone support to reset your device link.');
+        pushToast('warn', 'LINKED TO ANOTHER DEVICE',
+          'For your security this voucher can only be viewed on its original device. Contact support to reset the device link.');
+        $('lastUpdated').textContent = 'Linked to another device - usage hidden for security.';
+        showManual();
       }
 
       // The PIN is dead: expired, fully used, disabled, or a typo. The API

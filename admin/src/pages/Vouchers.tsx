@@ -297,7 +297,7 @@ export default function Vouchers() {
   // Void/unvoid (Manager/CEO): nullify + full sale reversal, reversible.
   // Styled confirm modal for single-voucher actions (replaces window.confirm/prompt).
   const [actionModal, setActionModal] = useState<null | {
-    kind: 'disable' | 'extend' | 'reset' | 'archive' | 'restore';
+    kind: 'disable' | 'extend' | 'reset' | 'viewer-reset' | 'archive' | 'restore';
     voucher: Voucher;
     minutes?: string;
   }>(null);
@@ -717,6 +717,36 @@ const codes = a.voucher_data?.codes;
   };
 
   // ── Archive (soft-delete) — DELETE /vouchers/:id (management only) ──
+  // Reset the /data PWA viewer-device link - POST /vouchers/:id/viewer-claim/reset
+  // Recovery path when the customer changed phones or cleared browser data.
+  // The next device to open /data with this PIN becomes the linked viewer.
+  const handleResetViewerLink = (v: Voucher) => {
+    setActionError('');
+    setActionModal({ kind: 'viewer-reset', voucher: v });
+  };
+
+  const doResetViewerLink = async (v: Voucher): Promise<boolean> => {
+    setVoucherActionBusy(v.id);
+    try {
+      const data = await api.post<any>(`/vouchers/${v.id}/viewer-claim/reset`);
+      showToast({
+        title: 'Portal device link reset',
+        message: data?.message || `Viewer device link reset for voucher ${lc(v.code)}.`,
+        type: 'success',
+      });
+      setActivity((prev: any) => (prev && prev.voucher?.id === v.id
+        ? { ...prev, viewer_claim: { claimed: false, createdAt: null, lastSeenAt: null } }
+        : prev));
+      void fetchActivity(v.id);
+      return true;
+    } catch (err: any) {
+      showToast({ title: 'Could not reset device link', message: err.message || 'Please try again.', type: 'error' });
+      return false;
+    } finally {
+      setVoucherActionBusy(null);
+    }
+  };
+
   const handleArchive = (v: Voucher) => {
     setActionError('');
     setActionModal({ kind: 'archive', voucher: v });
@@ -827,6 +857,7 @@ const codes = a.voucher_data?.codes;
     let ok = false;
     if (kind === 'disable') ok = await doToggleDisable(voucher);
     else if (kind === 'reset') ok = await doResetRuijie(voucher);
+    else if (kind === 'viewer-reset') ok = await doResetViewerLink(voucher);
     else if (kind === 'archive') ok = await doArchive(voucher);
     else if (kind === 'restore') ok = await doRestore(voucher);
     else if (kind === 'extend') {
@@ -2350,6 +2381,7 @@ const codes = a.voucher_data?.codes;
             : v.last_seen_at
               ? `Last seen ${fmtDate(v.last_seen_at)}`
               : 'No session yet';
+        const viewerClaim = act?.viewer_claim ?? null;
 
         return (
           <Modal open onClose={() => setDetailVoucher(null)} title={`Voucher ${lc(v.code)}`} wide>
@@ -2431,6 +2463,22 @@ const codes = a.voucher_data?.codes;
                   <span className="vd-label">Session / MAC</span>
                   <span className="vd-tile__value vd-mono">{sessionLabel}</span>
                   <span className="vd-tile__meta">{sessionMeta}</span>
+                </div>
+
+                <div className={`vd-tile vd-tile--portal-link${viewerClaim?.claimed ? ' is-linked' : ''}`}>
+                  <span className="vd-label">/data Portal Link</span>
+                  <span className="vd-tile__value">
+                    {viewerClaim == null
+                      ? 'Checking...'
+                      : viewerClaim.claimed
+                        ? 'Linked device'
+                        : 'Not linked yet'}
+                  </span>
+                  <span className="vd-tile__meta">
+                    {viewerClaim?.claimed
+                      ? `First opened ${viewerClaim.createdAt ? fmtDate(viewerClaim.createdAt) : 'unknown'}${viewerClaim.lastSeenAt ? ` / last seen ${fmtDate(viewerClaim.lastSeenAt)}` : ''}`
+                      : 'The next device to open /data with this PIN links automatically.'}
+                  </span>
                 </div>
 
                 {(v.serial_no || v.verify_url) && (
@@ -2563,6 +2611,22 @@ const codes = a.voucher_data?.codes;
                         <path d="M13.5 10.5l1.6-1.6a2.8 2.8 0 0 0-4-4L9.5 6.5" />
                       </svg>
                       {releasingMac ? 'Releasing…' : 'Release Bindings'}
+                    </button>
+                    <button
+                      className="btn-sm vd-action"
+                      onClick={() => handleResetViewerLink(v)}
+                      disabled={voucherActionBusy === v.id || !viewerClaim?.claimed}
+                      title={viewerClaim?.claimed
+                        ? 'Unlink the /data usage viewer so the customer can open this PIN on a new phone or browser'
+                        : 'This voucher is not linked to a /data viewer yet'}
+                    >
+                      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <path d="M8.5 11.5l3-3" />
+                        <path d="M7 9.5l-1.4 1.4a2.6 2.6 0 0 0 3.7 3.7L10.7 13" />
+                        <path d="M13 10.5l1.4-1.4a2.6 2.6 0 0 0-3.7-3.7L9.3 7" />
+                        <path d="M3.5 3.5l13 13" />
+                      </svg>
+                      Reset /data Link
                     </button>
                     <button
                       className="btn-sm vd-action"
@@ -2837,7 +2901,9 @@ const codes = a.voucher_data?.codes;
               : actionModal.kind === 'extend'
                 ? `Extend ${lc(actionModal.voucher.code)}`
                 : actionModal.kind === 'reset'
-                  ? `Reset Ruijie — ${lc(actionModal.voucher.code)}?`
+                  ? `Reset Ruijie - ${lc(actionModal.voucher.code)}?`
+                  : actionModal.kind === 'viewer-reset'
+                    ? `Reset /data link - ${lc(actionModal.voucher.code)}?`
                   : actionModal.kind === 'archive'
                     ? `Archive ${lc(actionModal.voucher.code)}?`
                     : `Restore ${lc(actionModal.voucher.code)}?`
@@ -2853,6 +2919,8 @@ const codes = a.voucher_data?.codes;
                   ? <>Extend validity of <strong>{lc(actionModal.voucher.code)}</strong>. The extension adds to the current expiry when it is still in the future.</>
                   : actionModal.kind === 'reset'
                     ? <>Reset voucher <strong>{lc(actionModal.voucher.code)}</strong> in Ruijie Cloud? This clears its cloud usage and expiry counters so the same PIN can be redeemed again. Local sales history is not changed.</>
+                    : actionModal.kind === 'viewer-reset'
+                      ? <>Reset the <strong>/data portal device link</strong> for <strong>{lc(actionModal.voucher.code)}</strong>? The customer&apos;s current viewer device will lose access to usage details, and the next device to open this PIN on /data will be linked automatically. This reset is recorded in the audit log.</>
                     : actionModal.kind === 'archive'
                       ? <>Archive voucher <strong>{lc(actionModal.voucher.code)}</strong>? It will be soft-deleted (disabled + hidden from working lists). Redemption history is preserved and it stays traceable under the Archived filter.</>
                       : <>Restore archived voucher <strong>{lc(actionModal.voucher.code)}</strong>? It becomes redeemable again{actionModal.voucher.voided_at ? ' once unvoided (it stays voided/disabled until then)' : ''}.</>}
@@ -2902,6 +2970,8 @@ const codes = a.voucher_data?.codes;
                       ? 'Extend validity'
                       : actionModal.kind === 'reset'
                         ? 'Reset Ruijie'
+                        : actionModal.kind === 'viewer-reset'
+                          ? 'Reset /data link'
                         : actionModal.kind === 'archive'
                           ? 'Archive voucher'
                           : 'Restore voucher'}

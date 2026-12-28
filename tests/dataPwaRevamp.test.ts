@@ -24,6 +24,24 @@ function createApp() {
   return app;
 }
 
+/**
+ * Route queries by table so the viewer-claim security check (which runs after
+ * the voucher lookup) sees a clean claim store and this first device wins.
+ */
+function mockVoucherDb(voucherRow: any) {
+  mockQuery.mockImplementation(async (sql: string) => {
+    const s = String(sql);
+    if (s.includes('voucher_viewer_claims')) {
+      if (s.includes('INSERT INTO voucher_viewer_claims')) {
+        return { rows: [{ voucher_code: voucherRow.code }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    }
+    if (s.includes('FROM vouchers v')) return { rows: [voucherRow], rowCount: 1 };
+    return { rows: [], rowCount: 0 };
+  });
+}
+
 const baseRow = {
   code: 'k47nfu',
   package_tier: 'PreLite',
@@ -47,8 +65,12 @@ describe('GET /api/check-usage — holder identity and renewals', () => {
   });
 
   it('returns the recorded holder name and phone for the PIN owner', async () => {
-    mockQuery.mockResolvedValue({
-      rows: [{ ...baseRow, holder_name: 'Tendai Moyo', holder_phone: '263771327202', renewal_count: 0, last_renewed_at: null }],
+    mockVoucherDb({
+      ...baseRow,
+      holder_name: 'Tendai Moyo',
+      holder_phone: '263771327202',
+      renewal_count: 0,
+      last_renewed_at: null,
     });
 
     const res = await request(createApp()).get('/api/check-usage?voucher=k47nfu');
@@ -61,14 +83,12 @@ describe('GET /api/check-usage — holder identity and renewals', () => {
 
   it('labels a renewed voucher while the same row carries the new parameters', async () => {
     const renewedAt = '2026-12-20T09:00:00.000Z';
-    mockQuery.mockResolvedValue({
-      rows: [{
-        ...baseRow,
-        expires_at: '2027-01-20T09:00:00.000Z',
-        data_limit_gb: '40.00',
-        renewal_count: 2,
-        last_renewed_at: renewedAt,
-      }],
+    mockVoucherDb({
+      ...baseRow,
+      expires_at: '2027-01-20T09:00:00.000Z',
+      data_limit_gb: '40.00',
+      renewal_count: 2,
+      last_renewed_at: renewedAt,
     });
 
     const res = await request(createApp()).get('/api/check-usage?voucher=k47nfu');
@@ -84,7 +104,7 @@ describe('GET /api/check-usage — holder identity and renewals', () => {
   });
 
   it('reads renewals from the sales ledger, not from a mutated voucher code', async () => {
-    mockQuery.mockResolvedValue({ rows: [{ ...baseRow }] });
+    mockVoucherDb({ ...baseRow });
 
     await request(createApp()).get('/api/check-usage?voucher=k47nfu');
 

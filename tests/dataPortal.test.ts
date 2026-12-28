@@ -187,7 +187,8 @@ describe('/data PWA — unlimited everywhere and customer records', () => {
     expect(html).toContain('id="sessionHistory"');
     expect(html).toContain('id="alertHistory"');
     expect(html).toContain('function renderHistory');
-    expect(html).toContain('Unlimited plans have no data cap');
+    expect(html).toContain('Unlimited plans have no hard cap');
+    expect(html).toContain('Fair Usage Policy notice');
     expect(html).toContain("'Unlimited' : fmtMBValue(a.totalMB)");
   });
 

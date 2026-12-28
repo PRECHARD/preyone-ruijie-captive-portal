@@ -5,6 +5,7 @@ import { isRuijieCloudConfigured } from './ruijieCloud';
 import type { RuijieVoucher } from './ruijieCloud';
 import { getRuijieRoster } from './ruijieRoster';
 import { queueDepletionNotice } from './ceoNoticeService';
+import { runFupAlertSweep } from './fupMonitor';
 
 /**
  * Hybrid multi-tier voucher alerting (80% reminder / 95% critical).
@@ -358,6 +359,17 @@ export async function runVoucherAlertSweep(): Promise<SweepSummary> {
       usedMb,
       totalMb,
     });
+  }
+
+  // FUP (Fair Usage Policy) threshold alerts for unlimited plans.
+  // Uses the same roster already fetched ? no extra Ruijie calls.
+  try {
+    const fup = await runFupAlertSweep(vouchers);
+    if (fup.triggered > 0 || fup.emailed > 0) {
+      console.log(`[fup-monitor] checked=${fup.checked} triggered=${fup.triggered} emailed=${fup.emailed} skipped=${fup.skipped}`);
+    }
+  } catch (err) {
+    console.error('[fup-monitor] sweep failed', err);
   }
   return summary;
 }

@@ -2450,6 +2450,53 @@ const SQL = `
       console.warn(`Skipped support desk schema: ${v14SupportPath} not found.`);
     }
 
+    // FUP (Fair Usage Policy) alerts + PWA viewer-claim device binding.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS voucher_viewer_claims (
+        voucher_code  TEXT PRIMARY KEY,
+        viewer_hash   TEXT NOT NULL,
+        user_agent    TEXT,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_seen_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        reset_at      TIMESTAMPTZ,
+        reset_by      UUID REFERENCES admin_users(id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_voucher_viewer_claims_hash
+        ON voucher_viewer_claims (viewer_hash);
+
+      CREATE TABLE IF NOT EXISTS voucher_fup_state (
+        voucher_code     TEXT NOT NULL,
+        threshold_gb     INTEGER NOT NULL,
+        cycle_key        TEXT NOT NULL DEFAULT '',
+        last_used_mb     NUMERIC(14,2) NOT NULL DEFAULT 0,
+        claimed_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        admin_alerted_at TIMESTAMPTZ,
+        email_status     TEXT,
+        email_attempts   INTEGER NOT NULL DEFAULT 0,
+        email_sent_at    TIMESTAMPTZ,
+        PRIMARY KEY (voucher_code, threshold_gb, cycle_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_voucher_fup_state_code
+        ON voucher_fup_state (voucher_code);
+
+      CREATE TABLE IF NOT EXISTS voucher_fup_events (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        voucher_code     TEXT NOT NULL,
+        threshold_gb     INTEGER NOT NULL,
+        used_mb          NUMERIC(14,2),
+        cycle_key        TEXT NOT NULL DEFAULT '',
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        acknowledged_at  TIMESTAMPTZ
+      );
+      CREATE INDEX IF NOT EXISTS idx_voucher_fup_events_pending
+        ON voucher_fup_events (voucher_code, acknowledged_at, created_at DESC);
+
+      INSERT INTO settings (key, value)
+      VALUES ('fup_alert_recipients', '')
+      ON CONFLICT (key) DO NOTHING;
+    `);
+    console.log('Applied FUP viewer-claim + alert state tables.');
+
     console.log('Migration complete. Packages + transit + RBAC seeded.');
   } finally {
     client.release();

@@ -5,6 +5,8 @@ import { fetchRuijieAccountingRecords } from '../services/ruijieService';
 import { getRuijieSessionSnapshot } from '../services/ruijieSessionCache';
 import { getRuijieRoster } from '../services/ruijieRoster';
 import { isRuijieCloudConfigured } from '../services/ruijieCloud';
+import { assertOrClaimViewer } from '../services/viewerClaim';
+import { fupStatusFor } from '../config/fup';
 import type { RuijieVoucher } from '../services/ruijieCloud';
 
 /**
@@ -327,6 +329,16 @@ usageRouter.get('/history', usageLimiter, async (req: Request, res: Response) =>
     }
 
     const v = rows[0];
+
+    const claim = await assertOrClaimViewer(req, res, v.code);
+    if (!claim.ok) {
+      res.status(403).json({
+        error: 'voucher_linked_to_another_device',
+        message: 'This voucher is linked to another device. For your security, usage details can only be viewed on the device that first opened this voucher.',
+      });
+      return;
+    }
+
     const [sessions, alerts] = await Promise.all([
       pool.query(
         `SELECT created_at, mac_address
@@ -461,6 +473,14 @@ usageRouter.get('/', usageLimiter, async (req: Request, res: Response) => {
         const enabled = rv != null && (rv.disableStatus ?? 0) === 0;
         const expired = rv != null && rv.expiryTime != null && rv.expiryTime <= Date.now();
         if (rv && hasActivity && enabled && !expired) {
+          const claim = await assertOrClaimViewer(req, res, rv.voucherCode || voucher);
+          if (!claim.ok) {
+            res.status(403).json({
+              error: 'voucher_linked_to_another_device',
+              message: 'This voucher is linked to another device. For your security, usage details can only be viewed on the device that first opened this voucher.',
+            });
+            return;
+          }
           res.json(ruijieOnlyResponse(rv, voucher));
           return;
         }
@@ -470,6 +490,15 @@ usageRouter.get('/', usageLimiter, async (req: Request, res: Response) => {
     }
 
     const row = rows[0];
+
+    const claim = await assertOrClaimViewer(req, res, row.code);
+    if (!claim.ok) {
+      res.status(403).json({
+        error: 'voucher_linked_to_another_device',
+        message: 'This voucher is linked to another device. For your security, usage details can only be viewed on the device that first opened this voucher.',
+      });
+      return;
+    }
 
     // Ruijie's own counters for this code (null when the cloud is not
     // configured / unreachable / the code is unknown there). Consulted first:
@@ -640,6 +669,7 @@ usageRouter.get('/', usageLimiter, async (req: Request, res: Response) => {
       // users.session_expires_at; Ruijie's own expiry fills the rare NULL.
       expiresAt: row.expires_at ?? (rv?.expiryTime ? new Date(rv.expiryTime).toISOString() : null),
       activatedAt: row.activated_at,
+      fup: fupStatusFor(row.package_tier ?? rv?.packageName ?? null, usedMB),
     });
   } catch (err) {
     console.error('check-usage error:', err);
