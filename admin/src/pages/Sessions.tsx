@@ -88,7 +88,11 @@ export default function Sessions() {
       <Table
         columns={[
           { key: 'full_name', label: 'User' },
-          { key: 'voucher_code', label: 'Voucher', width: '120px', render: (r: any) => <span className="code-cell">{r.voucher_code || '—'}</span> },
+          { key: 'voucher_code', label: 'Voucher', width: '120px', render: (r: any) => (
+            r.voucher_code
+              ? <span className="wf-pin" title={r.full_name ? `Voucher PIN · ${r.full_name}` : 'Voucher PIN'}>{r.voucher_code}</span>
+              : <span className="wf-pin wf-pin--none" title="Connected without a voucher PIN">No PIN</span>
+          ) },
           { key: 'auth_method', label: 'Auth', width: '100px', render: (r: any) => (
             <Badge variant={r.auth_method === 'VOUCHER' ? 'active' : 'inactive'}>
               {r.auth_method ?? (r.voucher_code ? 'VOUCHER' : 'MAC_AUTO')}

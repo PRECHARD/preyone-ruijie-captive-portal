@@ -121,6 +121,41 @@ export function formatConnectedAt(ms?: number | null): string {
   );
 }
 
+/**
+ * Accounts column: a voucher PIN is only revealed while the device is
+ * connected. Disconnected (historical) rows never show a PIN, even when the
+ * audit trail retained one. When connected without a verified code the chip
+ * reads "No PIN" with a short explanation in its tooltip.
+ */
+export interface PinDisplay {
+  pin: string | null;
+  label: string;
+  title: string;
+}
+
+export function pinStateOf(s: WifiSession, connected: boolean): PinDisplay {
+  if (!connected) {
+    return {
+      pin: null,
+      label: 'No PIN',
+      title: 'Device offline — voucher PIN shown only while connected',
+    };
+  }
+  const pin = String(s.code ?? '').trim();
+  if (pin) {
+    return {
+      pin,
+      label: pin,
+      title: s.holderName ? `Voucher PIN · ${s.holderName}` : 'Voucher PIN',
+    };
+  }
+  return {
+    pin: null,
+    label: 'No PIN',
+    title: 'Connected without a voucher PIN (MAC auto / whitelist)',
+  };
+}
+
 export function matchesPrimary(s: WifiSession, f: PrimaryFilter): boolean {
   switch (f) {
     case 'All':

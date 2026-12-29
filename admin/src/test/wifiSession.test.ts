@@ -14,6 +14,7 @@ import {
   historicalToSession,
   matchesPrimary,
   matchesSearch,
+  pinStateOf,
   summarize,
 } from '../components/wifi/sessionMeta';
 
@@ -94,6 +95,29 @@ describe('matchesPrimary', () => {
   it('treats only voucher-bound clients as Auth Clients', () => {
     expect(matchesPrimary(s({ code: 'PIN-4821' }), 'Auth Clients')).toBe(true);
     expect(matchesPrimary(s({ code: null }), 'Auth Clients')).toBe(false);
+  });
+});
+
+describe('pinStateOf', () => {
+  it('shows the voucher PIN for a connected device that has one', () => {
+    const p = pinStateOf(s({ code: 'PIN-4821', holderName: 'Leslie' }), true);
+    expect(p.pin).toBe('PIN-4821');
+    expect(p.label).toBe('PIN-4821');
+    expect(p.title).toContain('Leslie');
+  });
+
+  it('shows "No PIN" for a connected device with no voucher code', () => {
+    const p = pinStateOf(s({ code: null, holderName: null }), true);
+    expect(p.pin).toBe(null);
+    expect(p.label).toBe('No PIN');
+    expect(p.title).toMatch(/without a voucher PIN/i);
+  });
+
+  it('hides the PIN for disconnected (historical) rows even when one was recorded', () => {
+    const p = pinStateOf(s({ code: 'PIN-4821' }), false);
+    expect(p.pin).toBe(null);
+    expect(p.label).toBe('No PIN');
+    expect(p.title).toMatch(/offline/i);
   });
 });
 

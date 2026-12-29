@@ -7,6 +7,7 @@ import {
   displayNameOf,
   formatConnectedAt,
   formatTraffic,
+  pinStateOf,
 } from './sessionMeta';
 import './wifiSessions.css';
 
@@ -92,7 +93,9 @@ export default function SessionTable({
             </tr>
           </thead>
           <tbody>
-            {sessions.map((s) => (
+            {sessions.map((s) => {
+              const pin = pinStateOf(s, !historical);
+              return (
               <tr
                 key={s.mac}
                 onMouseEnter={(e) => {
@@ -120,10 +123,10 @@ export default function SessionTable({
                 </td>
                 <td>
                   <div className="wf-stack">
-                    {s.code ? (
-                      <span className="wf-pin" title={s.holderName ?? undefined}>{s.code}</span>
+                    {pin.pin ? (
+                      <span className="wf-pin" title={pin.title}>{pin.label}</span>
                     ) : (
-                      <span className="wf-pin wf-pin--none">—</span>
+                      <span className="wf-pin wf-pin--none" title={pin.title}>{pin.label}</span>
                     )}
                     {(s.accountName || s.holderName) && (
                       <span className="wf-holder">
@@ -185,7 +188,8 @@ export default function SessionTable({
                   </>
                 )}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
