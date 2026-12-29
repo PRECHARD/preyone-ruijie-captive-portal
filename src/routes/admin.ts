@@ -573,6 +573,18 @@ adminRouter.get('/vouchers', async (req: Request, res: Response) => {
   // instead of vanishing from every list.
   if (status === 'Archived') {
     where[0] = 'v.deleted_at IS NOT NULL';
+  } else if (status === 'Online') {
+    // Presence is derived, not a voucher_status value: exactly the CASE the
+    // list SELECT uses for device_count (fresh Ruijie client count for synced
+    // vouchers, active local bindings otherwise), so the Online filter can
+    // never disagree with the "In use" badge on the rows it returns. The
+    // subquery form keeps it valid in the count query too, which deliberately
+    // excludes the LATERAL joins.
+    where.push(`(CASE WHEN v.ruijie_sync_status = 'synced'
+                       THEN COALESCE(v.ruijie_active_clients, 0)
+                       ELSE (SELECT COUNT(*) FROM voucher_devices vd
+                              WHERE vd.voucher_id = v.id AND vd.is_active)
+                  END > 0)`);
   } else if (VOUCHER_STATUS_VALUES.includes(status)) {
     params.push(status);
     where.push(`vs.status = $${params.length}`);

@@ -174,6 +174,23 @@ describe('GET /api/admin/vouchers', () => {
     expect(sqlOf(mockPoolQuery.mock.calls[0])).not.toContain('vs.status =');
   });
 
+  it('status=Online filters to vouchers in use right now (same derivation as device_count)', async () => {
+    mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
+    mockPoolQuery
+      .mockResolvedValueOnce({ rows: [{ n: 2 }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const res = await request(createApp()).get('/api/admin/vouchers?status=Online');
+
+    expect(res.status).toBe(200);
+    const countSql = sqlOf(mockPoolQuery.mock.calls[0]);
+    expect(countSql).toContain('ruijie_active_clients');
+    expect(countSql).toContain('FROM voucher_devices vd');
+    expect(countSql).not.toContain('vs.status =');
+    // Both the count and the data query carry the presence filter.
+    expect(sqlOf(mockPoolQuery.mock.calls[1])).toContain('ruijie_active_clients');
+  });
+
   it('rejects a sort key that is not on the whitelist', async () => {
     mockAuth({ id: 'ceo-1', role: 'CEO', fullName: 'Boss' });
     mockPoolQuery

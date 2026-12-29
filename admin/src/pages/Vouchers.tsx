@@ -1584,7 +1584,7 @@ const codes = a.voucher_data?.codes;
 
   const isRestrictedTier = selectedPkg && APPROVAL_TIERS.includes(selectedPkg.tier_name);
   const createDisabled = creating || (needsClockIn && !isClockedIn && !isRestrictedTier);
-  const listStatuses = ['all', 'Unused', 'Active', 'Expired', 'Disabled', 'Voided', 'Archived'];
+  const listStatuses = ['all', 'Unused', 'Active', 'Online', 'Expired', 'Disabled', 'Voided', 'Archived'];
   const searchTerm = voucherSearch.trim().toUpperCase();
   const compactSearch = searchTerm.replace(/\s+/g, '');
   const compactPhoneSearch = searchTerm.replace(/[\s-]/g, '');
@@ -1592,7 +1592,12 @@ const codes = a.voucher_data?.codes;
     // Archived rows carry derived status 'Disabled' server-side; the tab's
     // effective status comes from deleted_at so the filter can ever match.
     const effectiveStatus = v.deleted_at ? 'Archived' : (v.status || 'Unknown');
-    if (listStatus !== 'all' && effectiveStatus !== listStatus) return false;
+    // 'Online' is a presence filter (server-side, same device_count derivation
+    // as the row badges) rather than a voucher_status: match on live devices
+    // so it can never be dropped by the status comparison below.
+    if (listStatus === 'Online') {
+      if ((v.device_count ?? 0) <= 0) return false;
+    } else if (listStatus !== 'all' && effectiveStatus !== listStatus) return false;
     if (!searchTerm) return true;
 
     const code = String(v.code || '').toUpperCase();
