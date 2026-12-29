@@ -20,7 +20,7 @@
  *   - The portal's own index.html and all other portal pages.
  */
 
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SHELL_CACHE = `preyone-shell-${VERSION}`;
 const ASSET_CACHE = `preyone-assets-${VERSION}`;
 const ACTIVE_CACHES = [SHELL_CACHE, ASSET_CACHE];

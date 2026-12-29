@@ -22,12 +22,12 @@ export const CONTENT_SECURITY_POLICY = {
     defaultSrc: ["'self'"],
     styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
     fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-    scriptSrc: ["'self'", "'unsafe-inline'", 'https://app.preyone.com'],
+    scriptSrc: ["'self'", "'unsafe-inline'", 'https://app.preyone.com', 'https://static.cloudflareinsights.com'],
     // `blob:` is required by receipt/logo rasterisation (a fetched image is
     // decoded through an object URL before it is embedded in print/PDF output).
     imgSrc: ["'self'", 'data:', 'blob:', 'https://*.preyone.com', 'https://api.pesepay.com', 'https://*.brevo.com', 'https://*.sendinblue.com'],
     formAction: ['*'],
-    connectSrc: ["'self'", 'https://*.preyone.com', 'https://api.pesepay.com', 'http://192.168.1.216:2060', 'http://192.168.100.1:2060'],
+    connectSrc: ["'self'", 'https://*.preyone.com', 'https://api.pesepay.com', 'https://cloudflareinsights.com', 'http://192.168.1.216:2060', 'http://192.168.100.1:2060'],
     frameAncestors: ["'none'"],
     upgradeInsecureRequests: null,
   },

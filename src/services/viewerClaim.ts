@@ -68,6 +68,18 @@ export type ViewerClaimResult =
  *
  * Fails CLOSED on DB errors (returns 403-like generic denial) to avoid leaking.
  */
+/**
+ * True for real browser / in-app-webview clients. Diagnostics scripts (curl,
+ * wget, Postman, …) deliberately fall outside this: a support check with a
+ * throwaway HTTP client must never create the customer's permanent device
+ * claim (the token cookie is discarded, stranding the customer on
+ * "linked to another device" for a device they have never seen).
+ */
+export function isBrowserLikeRequest(req: Request): boolean {
+  const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
+  return /Mozilla\/5\.0/i.test(ua);
+}
+
 export async function assertOrClaimViewer(
   req: Request,
   res: Response,
@@ -77,15 +89,23 @@ export async function assertOrClaimViewer(
   // Should not happen (caller validates), but never allow an unscoped claim.
   if (!code) return { ok: false, status: 403, error: 'voucher_linked_to_another_device' };
 
-  const token = ensureViewerToken(req, res);
-  const hash = sha256Hex(token);
   const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 200) : null;
+  const browserLike = isBrowserLikeRequest(req);
+  // Non-browser clients never mint a token/cookie and never create a claim.
+  // If a browser has already claimed the voucher, a matching cookie still
+  // passes and any other token is refused; with no claim yet, the read is
+  // allowed but leaves the first-claim for the customer's own browser.
+  const token = browserLike ? ensureViewerToken(req, res) : readViewerToken(req);
+  const hash = token ? sha256Hex(token) : '';
 
   try {
     const existing = await pool.query(
       `SELECT viewer_hash FROM voucher_viewer_claims WHERE voucher_code = $1`,
       [code]
     );
+    if (!browserLike && existing.rows.length === 0) {
+      return { ok: true, claimed: false };
+    }
     if (existing.rows.length === 0) {
       // Atomic first-claim: only one concurrent request wins.
       const ins = await pool.query(

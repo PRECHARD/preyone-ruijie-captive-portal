@@ -1348,7 +1348,7 @@
           <div class="field">
             <label for="manualVoucher">Voucher PIN</label>
             <input id="manualVoucher" name="voucher" type="text" inputmode="text" autocomplete="off"
-              autocapitalize="none" spellcheck="false" maxlength="6" minlength="6"
+              autocapitalize="none" spellcheck="false" maxlength="64" minlength="3"
               placeholder="abc123" required />
             <span class="field-error" id="manualError"></span>
           </div>
@@ -1807,6 +1807,9 @@
         // A server-delivered payment/FUP banner must survive the 15s usage
         // poll, which clears ordinary usage advisories when usage is normal.
         serverAlertActive: false,
+        // Terminal states (dead PIN / linked to another device): foreground
+        // and online events must not restart polling a voucher that is over.
+        usageBlocked: false,
       };
 
       // The PIN in the URL is a one-time hand-off from the success page. Strip
@@ -2137,30 +2140,38 @@
             if (state.voucher !== voucher) return;
             var list = j.alerts || [];
             if (!list.length) return;
-            var top = list[0]; // newest first
-            var key = 'preyone_evt_' + top.id;
-            if (lsGet(key) === '1') return;
-            try { localStorage.setItem(key, '1'); } catch (e) {}
-            if (top.kind === 'fup') {
-              state.serverAlertActive = true;
-              setAlert('fup', top.title || 'FAIR USAGE POLICY APPLIED', top.body, top.link || { label: 'Terms & Conditions', href: '/terms.html#fup' });
-              pushToast('fup', top.title || 'FAIR USAGE POLICY APPLIED', top.body, top.link || { label: 'Terms & Conditions', href: '/terms.html#fup' });
-            } else if (top.kind === 'payment_pending' || top.kind === 'payment_received') {
-              var paid = top.kind === 'payment_received';
-              var pTitle = top.title || (paid ? 'PAYMENT RECEIVED' : 'PAYMENT PENDING');
-              state.serverAlertActive = true;
-              setAlert(top.kind, pTitle, top.body);
-              pushToast(top.kind, pTitle, top.body);
-            } else {
-              var kind = top.tier >= 95 ? 'over' : 'warn';
-              state.serverAlertActive = false;
-              setAlert(kind,
-                top.tier >= 95 ? 'ALMOST OUT OF DATA' : 'DATA RUNNING LOW',
-                top.body);
-              if (top.tier >= 100) setPinSwitchVisible(true);
-              pushToast(kind, top.title, top.body);
+            // Newest first. Alerts already seen on this device are acked and
+            // skipped — acking here matters: a seen-but-unacked alert (the ack
+            // fetch failed while offline) must not sit at the head forever
+            // blocking every newer alert behind it. Only the first unseen
+            // alert is shown; any others stay pending for the next cycle.
+            for (var ai = 0; ai < list.length; ai += 1) {
+              var top = list[ai];
+              var key = 'preyone_evt_' + top.id;
+              if (lsGet(key) === '1') { ackAlert(top.id, voucher); continue; }
+              try { localStorage.setItem(key, '1'); } catch (e) {}
+              if (top.kind === 'fup') {
+                state.serverAlertActive = true;
+                setAlert('fup', top.title || 'FAIR USAGE POLICY APPLIED', top.body, top.link || { label: 'Terms & Conditions', href: '/terms.html#fup' });
+                pushToast('fup', top.title || 'FAIR USAGE POLICY APPLIED', top.body, top.link || { label: 'Terms & Conditions', href: '/terms.html#fup' });
+              } else if (top.kind === 'payment_pending' || top.kind === 'payment_received') {
+                var paid = top.kind === 'payment_received';
+                var pTitle = top.title || (paid ? 'PAYMENT RECEIVED' : 'PAYMENT PENDING');
+                state.serverAlertActive = true;
+                setAlert(top.kind, pTitle, top.body);
+                pushToast(top.kind, pTitle, top.body);
+              } else {
+                var kind = top.tier >= 95 ? 'over' : 'warn';
+                state.serverAlertActive = false;
+                setAlert(kind,
+                  top.tier >= 95 ? 'ALMOST OUT OF DATA' : 'DATA RUNNING LOW',
+                  top.body);
+                if (top.tier >= 100) setPinSwitchVisible(true);
+                pushToast(kind, top.title, top.body);
+              }
+              ackAlert(top.id, voucher);
+              break;
             }
-            ackAlert(top.id, voucher);
           })
           .catch(function () { /* alerts are best-effort */ });
       }
@@ -2673,7 +2684,16 @@
         if (msg) {
           $('detailStatus').textContent = 'UNAVAILABLE';
           $('detailStatus').style.color = '#f87171';
-          $('lastUpdated').textContent = 'Offline — showing the last figures received.';
+          if (!state.last) {
+            // Nothing was ever loaded (weak hotspot, gateway still showing its
+            // sign-in page, …): say so plainly instead of leaving the hero on
+            // "Checking your session…" forever. Polling keeps retrying.
+            $('heroTitle').textContent = 'Connection problem';
+            $('heroSub').textContent = 'We could not reach the usage service. If you just joined Preyone Wi-Fi, finish signing in first — this page retries every 15 seconds.';
+            $('lastUpdated').textContent = 'Offline — retrying automatically…';
+          } else {
+            $('lastUpdated').textContent = 'Offline — showing the last figures received.';
+          }
         }
       }
 
@@ -2758,8 +2778,17 @@
       function handleClaimMismatch(body) {
         stopPolling();
         state.last = null;
+        state.usageBlocked = true;
         resetUsageFigures();
         clearAlert();
+        $('heroTitle').textContent = 'Linked to another device';
+        $('heroSub').textContent = 'This PIN was first opened on a different phone or browser, so its usage is hidden here for security.';
+        $('heroHolderName').textContent = '';
+        $('heroHolderPhone').textContent = '';
+        $('heroHolderPhone').hidden = true;
+        $('heroHolder').hidden = true;
+        $('detailStatus').textContent = 'LINKED DEVICE';
+        $('detailStatus').style.color = '#f5a623';
         setNetBadge('LINKED DEVICE', 'usage-badge--offline');
         setWifi(false);
         setPinSwitchVisible(true);
@@ -2781,6 +2810,7 @@
       function handleNotFound() {
         stopPolling();
         state.last = null;
+        state.usageBlocked = true;
 
         resetUsageFigures();
         $('heroTitle').textContent = 'Voucher ended';
@@ -2834,6 +2864,7 @@
         v = String(v || '').trim().toLowerCase();
         if (!v) return;
         state.voucher = v;
+        state.usageBlocked = false;
         state.lastEntry = entry || 'manual';
         state.last = null;
         state.lastHistory = null;
@@ -2910,8 +2941,8 @@
         $('manualError').textContent = '';
         $('manualMacError').textContent = '';
         if (!v) { $('manualError').textContent = 'Enter your voucher PIN.'; return; }
-        if (!/^[a-z0-9]{6}$/.test(v)) {
-          $('manualError').textContent = 'Voucher PINs are 6 letters or numbers.';
+        if (!/^[a-z0-9]{3,64}$/.test(v)) {
+          $('manualError').textContent = 'Enter the voucher PIN exactly as printed — letters or numbers.';
           return;
         }
         // The MAC is optional and not a credential. If it is not a full
@@ -3201,7 +3232,7 @@
       // the background so a phone with the app tucked away stays fast and cool.
       document.addEventListener('visibilitychange', function () {
         if (document.hidden) { stopPolling(); return; }
-        if (state.voucher) {
+        if (state.voucher && !state.usageBlocked) {
           checkUsage();
           fetchHistory(true);
           fetchPendingAlerts();
@@ -3210,7 +3241,7 @@
       });
 
       window.addEventListener('online', function () {
-        if (state.voucher) { checkUsage(); fetchHistory(true); }
+        if (state.voucher && !state.usageBlocked) { checkUsage(); fetchHistory(true); }
       });
     })();
   </script>

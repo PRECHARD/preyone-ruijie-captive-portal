@@ -72,7 +72,7 @@ describe('/data PWA — advisory, alerting and unlimited rendering', () => {
   });
 
   it('arms the OS notification channel from the service worker', () => {
-    expect(sw).toContain("VERSION = 'v3'");
+    expect(sw).toContain("VERSION = 'v4'");
     expect(sw).toContain("addEventListener('notificationclick'");
     expect(sw).toContain("addEventListener('push'");
     expect(sw).toContain('self.registration.showNotification');
@@ -360,11 +360,25 @@ describe('/data PWA — restored brand shell', () => {
     expect(html).not.toContain('.data-body .whatsapp-fab { display: none; }');
   });
 
-  it('uses a six-character small-caps voucher placeholder', () => {
+  it('uses a small-caps voucher placeholder that accepts every issued PIN length', () => {
     expect(html).toContain('placeholder="abc123"');
-    expect(html).toContain('maxlength="6"');
+    expect(html).toContain('maxlength="64"');
+    expect(html).toContain('minlength="3"');
     expect(html).toContain('font-variant-caps: all-small-caps');
-    expect(html).toContain('Voucher PINs are 6 letters or numbers.');
+    expect(html).toContain('Enter the voucher PIN exactly as printed');
+    expect(html).toContain('/^[a-z0-9]{3,64}$/');
+  });
+
+  it('explains a linked-device mismatch in the hero instead of leaving it checking', () => {
+    expect(html).toContain('state.usageBlocked = true');
+    expect(html).toContain("detailStatus').textContent = 'LINKED DEVICE'");
+    expect(html).toContain("heroTitle').textContent = 'Linked to another device'");
+    expect(html).toContain("heroTitle').textContent = 'Connection problem'");
+    expect(html).toContain('!state.usageBlocked');
+  });
+
+  it('acks already-seen pending alerts so they cannot block newer ones', () => {
+    expect(html).toContain("if (lsGet(key) === '1') { ackAlert(top.id, voucher); continue; }");
   });
 
   it('names the counter Preyone Voucher Count', () => {
