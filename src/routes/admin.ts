@@ -58,6 +58,7 @@ import {
 } from '../services/ruijieVoucherAdmin';
 import { normalizeHolderName, normalizeHolderPhone, toRuijieHolderFields } from '../services/voucherHolder';
 import { notifyPendingPaymentCreated } from '../services/pendingPaymentMonitor';
+import { rememberVoucherSessionLink } from '../services/voucherBindingService';
 import { sendSupportReply } from '../services/supportMail';
 import {
   appendSupportSent,
@@ -1797,7 +1798,7 @@ adminRouter.post('/sessions/bind', requirePermission(PERMISSIONS.COMPANY_ADMIN),
   if (!voucherCodeRaw) { res.status(422).json({ error: 'Enter the voucher PIN to link.' }); return; }
 
   const { rows } = await pool.query(
-    `SELECT id, code, package_tier, max_devices
+    `SELECT id, code, package_tier, max_devices, holder_name
        FROM vouchers
       WHERE lower(code) = lower($1)
         AND deleted_at IS NULL
@@ -1827,6 +1828,15 @@ adminRouter.post('/sessions/bind', requirePermission(PERMISSIONS.COMPANY_ADMIN),
     res.status(422).json({ error: 'Invalid MAC address.' });
     return;
   }
+
+  // Also persist the MAC -> PIN link so the Sessions account stays resolved
+  // even if the local device binding is released later.
+  await rememberVoucherSessionLink({
+    mac: macNorm,
+    voucherCode: voucher.code,
+    holderName: voucher.holder_name ?? null,
+    source: 'manual',
+  });
 
   await recordAuditLog(
     req.adminUser!.id,

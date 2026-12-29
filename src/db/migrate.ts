@@ -2464,6 +2464,23 @@ const SQL = `
       CREATE INDEX IF NOT EXISTS idx_voucher_viewer_claims_hash
         ON voucher_viewer_claims (viewer_hash);
 
+      -- Persistent MAC -> voucher PIN links learned from active voucher
+      -- holder-name matches (or manual Links in Sessions). Once learned, the
+      -- link survives device renames, reconnects, restarts and Ruijie active-
+      -- client counter resets, so the Sessions PIN never disappears again.
+      CREATE TABLE IF NOT EXISTS voucher_session_links (
+        mac_norm      TEXT NOT NULL,
+        mac_address   TEXT,
+        voucher_code  TEXT NOT NULL,
+        holder_name   TEXT,
+        source        TEXT NOT NULL DEFAULT 'holder_name_match',
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_seen_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (mac_norm, voucher_code)
+      );
+      CREATE INDEX IF NOT EXISTS idx_voucher_session_links_code
+        ON voucher_session_links (voucher_code);
+
       -- Multi-device vouchers may be viewed from several browsers at once
       -- (viewer slots = the voucher's device parameter). Convert the
       -- one-claim-per-voucher primary key to one row per claiming browser.

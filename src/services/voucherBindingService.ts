@@ -26,7 +26,8 @@ export type BindingSource =
   | 'users'
   | 'ruijie_user_name'
   | 'ip_session'
-  | 'holder_name_match';
+  | 'holder_name_match'
+  | 'session_link';
 
 export interface VoucherBinding {
   /** Lowercased voucher code, or null when nothing resolved. */
@@ -190,6 +191,40 @@ export async function resolveVoucherBindings(
       }
     } catch (err) {
       console.error('[VoucherBinding] users lookup failed:', err);
+    }
+  }
+
+  // 5) Persistent session links — MAC -> voucher PIN mappings that were
+  // already resolved once (holder-name match or manual Link PIN). They are
+  // consulted after the explicit local bindings above and survive device
+  // renames, reconnects, restarts and Ruijie active-client resets.
+  const linkUnresolved = keys.filter((k) => !out.has(k));
+  if (linkUnresolved.length > 0) {
+    try {
+      const { rows } = await pool.query(
+        `SELECT DISTINCT ON (l.mac_norm) l.mac_norm AS mac_key, l.voucher_code,
+                v.holder_name, v.holder_phone
+           FROM voucher_session_links l
+           JOIN vouchers v ON lower(v.code) = lower(l.voucher_code)
+          WHERE l.mac_norm = ANY($1::text[])
+            AND v.deleted_at IS NULL
+            AND (v.expires_at IS NULL OR v.expires_at > NOW())
+          ORDER BY l.mac_norm, l.created_at DESC`,
+        [linkUnresolved]
+      );
+      for (const row of rows) {
+        const key = bindingMacKey(row.mac_key);
+        const code = String(row.voucher_code ?? '').trim().toLowerCase();
+        if (!key || !code || out.has(key)) continue;
+        out.set(key, {
+          code,
+          holderName: row.holder_name ?? null,
+          holderPhone: row.holder_phone ?? null,
+          source: 'session_link',
+        });
+      }
+    } catch (err) {
+      console.error('[VoucherBinding] session link lookup failed:', err);
     }
   }
 
@@ -706,6 +741,32 @@ export function matchSessionsByHolderName(
   return out;
 }
 
+/**
+ * Persist a MAC -> voucher PIN link forever (best-effort). First write wins
+ * per (mac, voucher); a newer voucher for the same device inserts a newer row
+ * and the resolver's ORDER BY created_at DESC picks the latest active voucher.
+ */
+export async function rememberVoucherSessionLink(input: {
+  mac?: unknown;
+  voucherCode?: string | null;
+  holderName?: string | null;
+  source?: 'holder_name_match' | 'manual' | 'session_link' | string;
+}): Promise<void> {
+  const macNorm = bindingMacKey(input.mac);
+  const code = String(input.voucherCode ?? '').trim().toLowerCase();
+  if (!macNorm || !code) return;
+  try {
+    await pool.query(
+      `INSERT INTO voucher_session_links (mac_norm, mac_address, voucher_code, holder_name, source, created_at, last_seen_at)
+       VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
+       ON CONFLICT (mac_norm, voucher_code) DO NOTHING`,
+      [macNorm, macNorm.toUpperCase(), code, input.holderName ?? null, String(input.source || 'holder_name_match')]
+    );
+  } catch (err) {
+    console.error('[VoucherBinding] could not persist session link:', err);
+  }
+}
+
 async function loadActiveVoucherHolders(): Promise<ActiveVoucherHolder[]> {
   try {
     const { rows } = await pool.query(
@@ -805,22 +866,34 @@ export async function resolveSessionAccounts(
   // 3b) Holder-name fallback — for Ruijie Cloud voucher sessions whose PIN is
   // not exposed by the Open API. Only active vouchers with a holder name from
   // our ledger are considered; ambiguous matches are skipped.
-  if (sessions.some((s, index) => !results[index].code && (s.nameCandidates?.length ?? 0) > 0)) {
+  if (sessions.some((s, index) => (!results[index].code || results[index].bindingSource === 'session_link') && (s.nameCandidates?.length ?? 0) > 0)) {
     const activeHolders = await loadActiveVoucherHolders();
     if (activeHolders.length > 0) {
       const matched = matchSessionsByHolderName(
-        sessions.map((s, index) => ({ code: results[index].code, nameCandidates: s.nameCandidates })),
+        sessions.map((s, index) => ({
+          // A stale persistent link may be overridden by a fresh match on the
+          // currently active voucher; verified codes are never overwritten.
+          code: results[index].bindingSource === 'session_link' ? null : results[index].code,
+          nameCandidates: s.nameCandidates,
+        })),
         activeHolders
       );
+      const toRemember: Array<{ mac: unknown; voucherCode: string; holderName: string | null }> = [];
       matched.forEach((m, index) => {
-        if (!m || results[index].code) return;
+        if (!m) return;
+        const canOverrideLink = results[index].bindingSource === 'session_link';
+        if (results[index].code && !canOverrideLink) return;
         results[index].code = m.code;
         results[index].holderName = m.holderName;
         results[index].holderPhone = m.holderPhone;
         results[index].bindingSource = 'holder_name_match';
         results[index].matchedBy = 'name';
         results[index].authMethod = 'VOUCHER';
+        toRemember.push({ mac: sessions[index].mac, voucherCode: m.code, holderName: m.holderName });
       });
+      for (const link of toRemember) {
+        await rememberVoucherSessionLink({ ...link, source: 'holder_name_match' });
+      }
     }
   }
 

@@ -144,6 +144,15 @@ export default function SessionTable({
                     <span className="wf-name-text">
                       <b>{displayNameOf(s)}</b>
                       <em>{s.manufacturer || s.history?.userAgent || ''}</em>
+                      {(s.accountName || s.holderName) && (
+                        <span
+                          className="wf-holder wf-holder--name"
+                          title={`Holder: ${s.accountName || s.holderName}${(s.accountPhone || s.holderPhone) ? ` · ${s.accountPhone || s.holderPhone}` : ''}`}
+                        >
+                          {s.accountName || s.holderName}
+                          {(s.accountPhone || s.holderPhone) ? ` · ${s.accountPhone || s.holderPhone}` : ''}
+                        </span>
+                      )}
                     </span>
                   </div>
                 </td>
@@ -181,12 +190,6 @@ export default function SessionTable({
                         </button>
                       )}
                     </span>
-                    {(s.accountName || s.holderName) && (
-                      <span className="wf-holder">
-                        {s.accountName || s.holderName}
-                        {(s.accountPhone || s.holderPhone) ? ` · ${s.accountPhone || s.holderPhone}` : ''}
-                      </span>
-                    )}
                     {s.isUncapped ? (
                       <span className="wf-data-left">Unlimited data</span>
                     ) : s.dataLeftBytes != null ? (
