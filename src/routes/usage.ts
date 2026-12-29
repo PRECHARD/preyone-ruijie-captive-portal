@@ -473,7 +473,9 @@ usageRouter.get('/', usageLimiter, async (req: Request, res: Response) => {
         const enabled = rv != null && (rv.disableStatus ?? 0) === 0;
         const expired = rv != null && rv.expiryTime != null && rv.expiryTime <= Date.now();
         if (rv && hasActivity && enabled && !expired) {
-          const claim = await assertOrClaimViewer(req, res, rv.voucherCode || voucher);
+          const claim = await assertOrClaimViewer(req, res, rv.voucherCode || voucher, {
+            maxDevices: rv.maxClients != null && Number(rv.maxClients) > 0 ? Number(rv.maxClients) : undefined,
+          });
           if (!claim.ok) {
             res.status(403).json({
               error: 'voucher_linked_to_another_device',

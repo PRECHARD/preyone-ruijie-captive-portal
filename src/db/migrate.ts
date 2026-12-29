@@ -2464,6 +2464,20 @@ const SQL = `
       CREATE INDEX IF NOT EXISTS idx_voucher_viewer_claims_hash
         ON voucher_viewer_claims (viewer_hash);
 
+      -- Multi-device vouchers may be viewed from several browsers at once
+      -- (viewer slots = the voucher's device parameter). Convert the
+      -- one-claim-per-voucher primary key to one row per claiming browser.
+      ALTER TABLE voucher_viewer_claims DROP CONSTRAINT IF EXISTS voucher_viewer_claims_pkey;
+      DO $$ BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'voucher_viewer_claims_code_hash_pk'
+        ) THEN
+          ALTER TABLE voucher_viewer_claims
+            ADD CONSTRAINT voucher_viewer_claims_code_hash_pk
+            PRIMARY KEY (voucher_code, viewer_hash);
+        END IF;
+      END $$;
+
       CREATE TABLE IF NOT EXISTS voucher_fup_state (
         voucher_code     TEXT NOT NULL,
         threshold_gb     INTEGER NOT NULL,

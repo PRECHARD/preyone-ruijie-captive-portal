@@ -3104,14 +3104,25 @@
         setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
       });
 
-      // ── Install prompt ──
-      // Android/Chrome fires beforeinstallprompt; iOS Safari NEVER does, so
-      // on iPhone/iPad the button is shown up front and guides the manual
-      // Share → Add to Home Screen route (the only install path iOS allows).
+      // ── Install prompt / browser → app handoff ──
+      // A WhatsApp (or SMS) link always lands in a browser tab first — the OS
+      // will not route an https link straight into an installed PWA. What we
+      // CAN do is make that browser visit seamless: the PIN from the link is
+      // already stored (same-origin storage + viewer cookie), so installing
+      // or opening the app on this same device/browser opens /data on the
+      // saved voucher with no re-typing. Android/Chrome fires
+      // beforeinstallprompt; iOS Safari NEVER does, so on iPhone/iPad the
+      // button is shown up front and guides the manual Share → Add to Home
+      // Screen route (the only install path iOS allows). When the app is
+      // already installed, beforeinstallprompt never fires and the button
+      // simply points at the home-screen icon.
       var isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      var isAndroid = /Android/i.test(navigator.userAgent);
       var IOS_STEPS = 'On iPhone: tap the Share button (square with the up arrow), ' +
-        'scroll down and tap "Add to Home Screen".';
+        'scroll down and tap "Add to Home Screen", then open Preyone WiFi from your home screen.';
+      var ANDROID_STEPS = 'In Chrome: tap the menu (⋮), then "Install app" or "Add to Home screen". ' +
+        'If Preyone WiFi is already installed, open it from your home screen — this voucher is already saved.';
 
       function isStandalone() {
         if (navigator.standalone === true) return true;
@@ -3132,14 +3143,28 @@
         $('installHint').style.display = 'none';
       }
 
-      if (isIOS && !isStandalone()) {
-        showInstall('INSTALL APP', IOS_STEPS);
+      // One place decides what the install card says, in priority order:
+      // already in the app → nothing; installable now → prompt on tap;
+      // iOS → manual Share steps; other browsers → show the card with the
+      // generic guidance (the prompt event may still arrive later).
+      function refreshInstallAffordance() {
+        if (isStandalone()) { hideInstall(); return; }
+        if (state.deferredPrompt) {
+          showInstall('OPEN IN APP',
+            'You are viewing in the browser. Open the Preyone WiFi app — your voucher is already saved, no need to type the PIN again.');
+          return;
+        }
+        if (isIOS) { showInstall('INSTALL APP', IOS_STEPS); return; }
+        if (isAndroid) { showInstall('OPEN IN APP', ANDROID_STEPS); return; }
+        showInstall('INSTALL APP', 'Add Preyone WiFi to your home screen for one-tap usage checks.');
       }
+
+      refreshInstallAffordance();
 
       window.addEventListener('beforeinstallprompt', function (e) {
         e.preventDefault();
         state.deferredPrompt = e;
-        showInstall('INSTALL APP', 'Add Preyone WiFi to your home screen for one-tap usage checks.');
+        refreshInstallAffordance();
       });
 
       $('installBtn').addEventListener('click', function () {
@@ -3149,11 +3174,14 @@
           prompt.userChoice.then(function (choice) {
             state.deferredPrompt = null;
             if (choice && choice.outcome === 'accepted') hideInstall();
-          }).catch(function () { /* dismissed */ });
+            else refreshInstallAffordance();
+          }).catch(function () { refreshInstallAffordance(); });
           return;
         }
-        // iOS: there is no programmatic install — restate the manual steps.
-        if (isIOS) showInstall('HOW TO INSTALL', IOS_STEPS);
+        // No programmatic prompt (iOS, or app already installed): restate
+        // the manual route instead of doing nothing on tap.
+        refreshInstallAffordance();
+        $('installHint').scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
 
       window.addEventListener('appinstalled', function () {
@@ -3161,9 +3189,13 @@
       });
 
       // ── Service worker ──
+      // The ?v=NNN suffix must change whenever sw.js changes: Cloudflare's
+      // edge caches .js for hours regardless of the origin's no-cache, and a
+      // new query string is a new cache key, so updates land immediately.
+      // Keep it in step with VERSION in public/sw.js.
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
-          navigator.serviceWorker.register('/sw.js').catch(function () { /* non-fatal */ });
+          navigator.serviceWorker.register('/sw.js?v=4').catch(function () { /* non-fatal */ });
         });
       }
 
