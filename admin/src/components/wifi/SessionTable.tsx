@@ -190,11 +190,6 @@ export default function SessionTable({
                         </button>
                       )}
                     </span>
-                    {s.isUncapped ? (
-                      <span className="wf-data-left">Unlimited data</span>
-                    ) : s.dataLeftBytes != null ? (
-                      <span className="wf-data-left">{fmtBytes(s.dataLeftBytes)} left</span>
-                    ) : null}
                     {(s.activeDeviceCount ?? 0) > 0 && (
                       <span
                         className="wf-devices"
@@ -226,7 +221,16 @@ export default function SessionTable({
                   </>
                 ) : (
                   <>
-                    <td className="wf-traffic">{formatTraffic(s.usedMb)}</td>
+                    <td className="wf-traffic">
+                      <div className="wf-stack">
+                        <span>{formatTraffic(s.usedMb)}</span>
+                        {s.isUncapped ? (
+                          <span className="wf-data-left">Unlimited data</span>
+                        ) : s.dataLeftBytes != null ? (
+                          <span className="wf-data-left">{fmtBytes(s.dataLeftBytes)} left</span>
+                        ) : null}
+                      </div>
+                    </td>
                     <td>{s.staModel || '—'}</td>
                     <td>{s.staOs || '—'}</td>
                     <td className="wf-mono wf-when">{formatConnectedAt(s.connectedAt)}</td>
