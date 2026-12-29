@@ -1,6 +1,6 @@
 {
   "lock": "data-usage-pwa",
-  "lockedAt": "2026-12-28T00:00:00.000Z",
+  "lockedAt": "2026-12-29T00:00:00.000Z",
   "reason": "User-approved freeze of the /data usage PWA, voucher switching across Wi-Fi bands and record retention. 2026-12-27: renewal refresh + popup. 2026-12-28: user explicitly approved viewer-claim device security (prevents other browsers using a known PIN) + FUP threshold notice with Terms link + FUP server alerts (admin/email). 2026-12-28 (audit fix): pending-payment client reminder and payment-received PWA notices now render as billing notices (amber/emerald) instead of data-low alerts. 2026-12-29 (PWA debug): user asked to verify the data-usage PWA; fixes for linked-device hero state, manual PIN lengths beyond 6 chars, seen-alert ack unblocking, terminal-state polling, first-load connection errors, and a service-worker cache bump. 2026-12-29 (device slots + browser/app handoff): user asked for viewer slots to follow each voucher's device parameter (2-device vouchers viewable from 2 phones) and for WhatsApp /data links to hand off to the installed app; usage.ts change is only the Ruijie-only maxClients hint.",
   "unlock": "Explicit user approval required. Update this manifest with the new SHA-256 hashes when unlocking.",
   "hashNote": "Hashes are SHA-256 of the repository (LF) bytes. The locked files themselves are unchanged; .gitattributes pins them to LF so Windows checkouts and Linux CI agree.",
