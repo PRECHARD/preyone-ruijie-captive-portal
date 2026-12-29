@@ -206,7 +206,12 @@ async function enrichSessions(sessions: RuijieOnlineUser[]): Promise<EnrichedSes
   try {
     // 1) Direct code -> MAC binding -> IP/portal, plus data/device/auth metadata.
     const resolved = await resolveSessionAccounts(
-      out.map((s) => ({ mac: s.mac, ip: s.ip, codeCandidates: [s.username, s.account] }))
+      out.map((s) => ({
+        mac: s.mac,
+        ip: s.ip,
+        codeCandidates: [s.username, s.account],
+        nameCandidates: [s.username, s.label],
+      }))
     );
     out.forEach((s, index) => {
       const account = resolved[index];

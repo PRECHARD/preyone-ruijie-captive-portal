@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ViewMode, WifiSession } from '../../types/wifi';
 import { formatMac, formatRate, fmtBytes } from '../../utils/format';
+import Modal from '../Modal';
 import { getDeviceIcon } from './deviceIcons';
 import {
   authMethodOf,
@@ -18,6 +19,8 @@ interface Props {
   emptyHint?: string;
   /** Online = live telemetry columns + Kick; Historical = audit-trail columns. */
   mode?: ViewMode;
+  /** Enables the manual "Link PIN" action on connected rows without a code. */
+  onBind?: (session: WifiSession, voucherCode: string) => Promise<void> | void;
 }
 
 interface Pop {
@@ -49,8 +52,37 @@ export default function SessionTable({
   onKick,
   emptyHint,
   mode = 'online',
+  onBind,
 }: Props) {
   const [pop, setPop] = useState<Pop | null>(null);
+  const [bindTarget, setBindTarget] = useState<WifiSession | null>(null);
+  const [bindCode, setBindCode] = useState('');
+  const [bindError, setBindError] = useState('');
+  const [bindBusy, setBindBusy] = useState(false);
+
+  const closeBind = () => {
+    if (bindBusy) return;
+    setBindTarget(null);
+    setBindCode('');
+    setBindError('');
+  };
+
+  const submitBind = async () => {
+    if (!bindTarget || !onBind || bindBusy) return;
+    const code = bindCode.trim().toLowerCase();
+    if (!code) { setBindError('Enter the voucher PIN.'); return; }
+    setBindBusy(true);
+    setBindError('');
+    try {
+      await onBind(bindTarget, code);
+      setBindTarget(null);
+      setBindCode('');
+    } catch (err: any) {
+      setBindError(err?.message || 'Could not link that voucher PIN.');
+    } finally {
+      setBindBusy(false);
+    }
+  };
 
   if (sessions.length === 0) {
     return (
@@ -123,11 +155,32 @@ export default function SessionTable({
                 </td>
                 <td>
                   <div className="wf-stack">
-                    {pin.pin ? (
-                      <span className="wf-pin" title={pin.title}>{pin.label}</span>
-                    ) : (
-                      <span className="wf-pin wf-pin--none" title={pin.title}>{pin.label}</span>
-                    )}
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      {pin.pin ? (
+                        <span className="wf-pin" title={pin.title}>{pin.label}</span>
+                      ) : (
+                        <span className="wf-pin wf-pin--none" title={pin.title}>{pin.label}</span>
+                      )}
+                      {!historical && !pin.pin && onBind && (
+                        <button
+                          type="button"
+                          onClick={() => { setBindTarget(s); setBindCode(''); setBindError(''); }}
+                          title="Link this device to a voucher PIN"
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            border: '1px solid rgba(245,158,11,0.45)',
+                            background: 'rgba(245,158,11,0.12)',
+                            color: '#fcd34d',
+                            fontSize: 10,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Link PIN
+                        </button>
+                      )}
+                    </span>
                     {(s.accountName || s.holderName) && (
                       <span className="wf-holder">
                         {s.accountName || s.holderName}
@@ -304,6 +357,53 @@ export default function SessionTable({
           </dl>
         </div>
       )}
+
+      <Modal
+        open={!!bindTarget}
+        onClose={closeBind}
+        title={bindTarget ? `Link Voucher PIN — ${displayNameOf(bindTarget)}` : 'Link Voucher PIN'}
+      >
+        {bindTarget && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.6 }}>
+              Device MAC <code>{formatMac(bindTarget.mac)}</code>
+              {bindTarget.ip ? <> · IP <code>{bindTarget.ip}</code></> : null}
+              <br />
+              Enter the voucher PIN this device is using. The PIN is saved as a device binding so this
+              device shows the correct account from now on.
+            </div>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--text-dim)' }}>
+              Voucher PIN
+              <input
+                type="text"
+                autoFocus
+                value={bindCode}
+                onChange={(e) => { setBindCode(e.target.value); setBindError(''); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submitBind(); } }}
+                placeholder="e.g. 587324"
+                maxLength={64}
+                disabled={bindBusy}
+                style={{
+                  padding: '8px 10px',
+                  background: 'var(--surface2)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 8,
+                  color: 'var(--text)',
+                  fontSize: 14,
+                  fontFamily: 'Consolas, monospace',
+                }}
+              />
+            </label>
+            {bindError && <div role="alert" style={{ fontSize: 12, color: '#fca5a5' }}>{bindError}</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn-sm" onClick={closeBind} disabled={bindBusy}>Cancel</button>
+              <button type="button" className="btn-primary" onClick={() => { void submitBind(); }} disabled={bindBusy || !bindCode.trim()}>
+                {bindBusy ? 'Linking…' : 'Link PIN'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </>
   );
 }

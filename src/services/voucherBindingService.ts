@@ -25,7 +25,8 @@ export type BindingSource =
   | 'wispr_profiles'
   | 'users'
   | 'ruijie_user_name'
-  | 'ip_session';
+  | 'ip_session'
+  | 'holder_name_match';
 
 export interface VoucherBinding {
   /** Lowercased voucher code, or null when nothing resolved. */
@@ -301,13 +302,15 @@ export async function verifyVoucherCodes(
 // `users`/`access_log`, which covers clients whose MAC was never bound.
 // ===========================================================================
 
-export type AccountMatchSource = 'code' | 'mac' | 'ip';
+export type AccountMatchSource = 'code' | 'mac' | 'ip' | 'name';
 
 export interface SessionIdentityInput {
   mac?: unknown;
   ip?: unknown;
   /** Ruijie `userName`/`account` labels — verified against vouchers.code. */
   codeCandidates?: unknown[];
+  /** Device/person labels (Ruijie `username`, alias) for holder-name matching. */
+  nameCandidates?: unknown[];
 }
 
 export interface SessionAccount {
@@ -593,6 +596,141 @@ async function loadWhitelistedMacs(macs: string[]): Promise<Set<string>> {
  * the AUTH classification. Every stage degrades independently; a failed lookup
  * just leaves that field null instead of failing the whole sessions page.
  */
+export interface ActiveVoucherHolder {
+  code: string;
+  holderName: string;
+  holderPhone: string | null;
+  maxDevices: number;
+  activeClients: number;
+}
+
+/**
+ * Words that appear in phone / device names but say nothing about WHO owns the
+ * device. Matching on these would hand out PINs to unrelated clients.
+ */
+const GENERIC_NAME_TOKENS = new Set([
+  'galaxy', 'samsung', 'tecno', 'techno', 'huawei', 'honor', 'xiaomi', 'redmi',
+  'oppo', 'vivo', 'infinix', 'itel', 'nokia', 'realme', 'oneplus', 'android',
+  'iphone', 'apple', 'windows', 'laptop', 'phone', 'mobile', 'smartphone',
+  'tablet', 'ipad', 'wifi', 'litenet', 'ultranet', 'preyone', 'guest', 'user',
+  'voucher', 'customer', 'family', 'home', 'office', 'admin', 'staff', 'smart',
+  'gadget', 'gadgets', 'device', 'devices', 'hisense', 'vidaa', 'dell', 'tech',
+  'techs', 'spark', 'pop', 'note', 'pro', 'max', 'plus', 'lite', 'ultra',
+  'prime', 'mini', 'air', 'neo', 'play', 'network', 'router', 'internet',
+  'wireless', 'default', 'unknown', 'test', 'phone', 'personal', 'my',
+]);
+
+/** Lowercase alphabetic tokens (≥3 chars) that can identify a person. */
+export function nameMatchTokens(raw: unknown): string[] {
+  return String(raw ?? '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((t) => t.length >= 3 && !GENERIC_NAME_TOKENS.has(t));
+}
+
+/**
+ * Fallback matcher for Ruijie Cloud voucher sessions (which never expose the
+ * PIN in the Open API, because the customer entered the PIN on Ruijie's own
+ * captive portal). Phones are commonly named after their owner ("Galaxy-A17
+ * Mai Makanaka", "JENGWA-TECNO-SPARK-8C", "Mhofu", "Clever-s-S21-Ultra"), so:
+ *
+ *   - only ACTIVE vouchers (`activeClients > 0`) with a recorded holder name
+ *     from our own ledger are candidates;
+ *   - a session matches when at least one distinctive holder-name token
+ *     appears in the device name;
+ *   - ambiguous ties between different voucher codes are skipped, never
+ *     guessed;
+ *   - a voucher can claim at most min(maxDevices, activeClients) sessions, so
+ *     a 2-device family voucher can capture both phones;
+ *   - sessions that already have a verified code are never overwritten.
+ */
+export function matchSessionsByHolderName(
+  sessions: Array<{ code?: string | null; nameCandidates?: unknown[] }>,
+  vouchers: ActiveVoucherHolder[]
+): Array<{ code: string; holderName: string; holderPhone: string | null } | null> {
+  const out: Array<{ code: string; holderName: string; holderPhone: string | null } | null> =
+    sessions.map(() => null);
+  if (sessions.length === 0 || vouchers.length === 0) return out;
+
+  const prepared = vouchers.map((v) => ({
+    ...v,
+    tokens: nameMatchTokens(v.holderName),
+  }));
+  const capacity = vouchers.map((v) =>
+    Math.max(1, Math.min(Number(v.maxDevices) || 1, Number(v.activeClients) || 1))
+  );
+
+  const candidates = sessions.map((s) => {
+    if (s.code) return [];
+    const deviceTokens = new Set(
+      (s.nameCandidates ?? []).flatMap((candidate) => nameMatchTokens(candidate))
+    );
+    if (deviceTokens.size === 0) return [];
+    const hits: Array<{ vi: number; hit: number; ratio: number }> = [];
+    prepared.forEach((v, vi) => {
+      if (v.tokens.length === 0) return;
+      const matched = v.tokens.filter((t) => deviceTokens.has(t));
+      if (matched.length > 0) {
+        hits.push({ vi, hit: matched.length, ratio: matched.length / v.tokens.length });
+      }
+    });
+    return hits;
+  });
+
+  const order = sessions
+    .map((_, i) => i)
+    .filter((i) => candidates[i].length > 0)
+    .sort((a, b) => {
+      const top = (i: number) =>
+        candidates[i].slice().sort((x, y) => y.hit - x.hit || y.ratio - x.ratio)[0];
+      const ta = top(a);
+      const tb = top(b);
+      return tb.hit - ta.hit || tb.ratio - ta.ratio;
+    });
+
+  for (const si of order) {
+    const available = candidates[si].filter((c) => capacity[c.vi] > 0);
+    if (available.length === 0) continue;
+    const maxHit = Math.max(...available.map((c) => c.hit), 0);
+    if (maxHit <= 0) continue;
+    const top = available.filter((c) => c.hit === maxHit);
+    const distinctCodes = new Set(top.map((c) => prepared[c.vi].code));
+    if (distinctCodes.size !== 1) continue; // ambiguous owner name — do not guess
+    const pick = top.slice().sort((a, b) => b.ratio - a.ratio)[0];
+    const v = prepared[pick.vi];
+    out[si] = { code: v.code, holderName: v.holderName, holderPhone: v.holderPhone };
+    capacity[pick.vi] -= 1;
+  }
+  return out;
+}
+
+async function loadActiveVoucherHolders(): Promise<ActiveVoucherHolder[]> {
+  try {
+    const { rows } = await pool.query(
+      `SELECT lower(code) AS code, holder_name, holder_phone, max_devices, ruijie_active_clients
+         FROM vouchers
+        WHERE deleted_at IS NULL
+          AND (expires_at IS NULL OR expires_at > NOW())
+          AND holder_name IS NOT NULL AND btrim(holder_name) <> ''
+          AND COALESCE(ruijie_active_clients, 0) > 0`
+    );
+    return rows
+      .map((row: any) => ({
+        code: String(row.code ?? '').trim().toLowerCase(),
+        holderName: String(row.holder_name ?? '').trim(),
+        holderPhone: row.holder_phone ? String(row.holder_phone) : null,
+        maxDevices: Number(row.max_devices) || 1,
+        activeClients: Number(row.ruijie_active_clients) || 1,
+      }))
+      .filter((v) => v.code && v.holderName);
+  } catch (err) {
+    console.error('[VoucherBinding] active voucher holder lookup failed:', err);
+    return [];
+  }
+}
+
 export async function resolveSessionAccounts(
   sessions: SessionIdentityInput[]
 ): Promise<SessionAccount[]> {
@@ -662,6 +800,28 @@ export async function resolveSessionAccounts(
       results[index].matchedBy = 'ip';
       results[index].authMethod = 'VOUCHER';
     });
+  }
+
+  // 3b) Holder-name fallback — for Ruijie Cloud voucher sessions whose PIN is
+  // not exposed by the Open API. Only active vouchers with a holder name from
+  // our ledger are considered; ambiguous matches are skipped.
+  if (sessions.some((s, index) => !results[index].code && (s.nameCandidates?.length ?? 0) > 0)) {
+    const activeHolders = await loadActiveVoucherHolders();
+    if (activeHolders.length > 0) {
+      const matched = matchSessionsByHolderName(
+        sessions.map((s, index) => ({ code: results[index].code, nameCandidates: s.nameCandidates })),
+        activeHolders
+      );
+      matched.forEach((m, index) => {
+        if (!m || results[index].code) return;
+        results[index].code = m.code;
+        results[index].holderName = m.holderName;
+        results[index].holderPhone = m.holderPhone;
+        results[index].bindingSource = 'holder_name_match';
+        results[index].matchedBy = 'name';
+        results[index].authMethod = 'VOUCHER';
+      });
+    }
   }
 
   // 4) AUTH for remaining clients: MAC bypass/whitelist vs unclassified.

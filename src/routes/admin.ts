@@ -9,7 +9,7 @@ import { requireAdminAuth, requireRole } from '../middleware/adminAuth';
 import { houseCompanyId, requireHouseCeo } from '../middleware/houseCeo';
 import { isPlanTier, syncPlanModules, tierById } from '../plans/entitlements';
 import { syncSaleToLedgerAndStock } from '../db/accounting';
-import { listDevices, normalizeMac, unbindDevice } from '../services/deviceBinding';
+import { bindDevice, listDevices, normalizeMac, unbindDevice } from '../services/deviceBinding';
 import { resetViewerClaim, getViewerClaim } from '../services/viewerClaim';
 import {
   attachVoucherVerifyUrl,
@@ -1783,6 +1783,67 @@ adminRouter.post('/vouchers/:id/mark-paid', requirePermission(PERMISSIONS.COMPAN
   } finally {
     client.release();
   }
+});
+
+// Link an online client MAC to a voucher PIN from the Sessions table. Writes
+// the same voucher_devices binding the RADIUS auth path uses, so
+// resolveVoucherBindings() resolves this device on the very next sessions poll
+// (and the PIN stops showing "No PIN" permanently).
+adminRouter.post('/sessions/bind', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const macNorm = normalizeMac(typeof body.mac === 'string' ? body.mac : '');
+  const voucherCodeRaw = typeof body.voucherCode === 'string' ? body.voucherCode.trim().toLowerCase() : '';
+  if (!macNorm) { res.status(422).json({ error: 'A valid device MAC is required.' }); return; }
+  if (!voucherCodeRaw) { res.status(422).json({ error: 'Enter the voucher PIN to link.' }); return; }
+
+  const { rows } = await pool.query(
+    `SELECT id, code, package_tier, max_devices
+       FROM vouchers
+      WHERE lower(code) = lower($1)
+        AND deleted_at IS NULL
+        AND (expires_at IS NULL OR expires_at > NOW())
+      LIMIT 1`,
+    [voucherCodeRaw]
+  );
+  if (rows.length === 0) { res.status(404).json({ error: 'Voucher PIN not found or expired.' }); return; }
+  const voucher = rows[0];
+
+  const outcome = await bindDevice({
+    voucherId: voucher.id,
+    voucherCode: voucher.code,
+    tierName: voucher.package_tier,
+    maxDevices: voucher.max_devices,
+    mac: macNorm,
+  });
+  if (!outcome.ok) {
+    if (outcome.reason === 'device_limit_reached') {
+      res.status(409).json({
+        error: `Device limit reached (${outcome.activeDevices}/${outcome.limit} devices). Release an existing binding for this voucher first.`,
+        activeDevices: outcome.activeDevices,
+        limit: outcome.limit,
+      });
+      return;
+    }
+    res.status(422).json({ error: 'Invalid MAC address.' });
+    return;
+  }
+
+  await recordAuditLog(
+    req.adminUser!.id,
+    req.adminUser!.fullName,
+    'voucher_device_bind_manual',
+    'voucher',
+    voucher.id,
+    `Linked device ${macNorm} to voucher ${voucher.code} from Sessions${outcome.bound ? '' : ' (already bound)'}`
+  );
+  res.json({
+    success: true,
+    mac: macNorm,
+    voucherCode: String(voucher.code).toLowerCase(),
+    bound: outcome.bound,
+    activeDevices: outcome.activeDevices,
+    limit: outcome.limit,
+  });
 });
 
 adminRouter.post('/vouchers/:id/reset-mac', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {

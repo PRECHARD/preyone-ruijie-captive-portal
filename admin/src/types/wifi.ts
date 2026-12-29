@@ -106,8 +106,8 @@ export interface WifiSession {
   accountSessionExpiresAt?: string | null;
   /** Which local source produced `code`. */
   bindingSource?: string | null;
-  /** Which fallback stage matched: direct code, MAC binding, or IP/portal. */
-  matchedBy?: 'code' | 'mac' | 'ip' | null;
+  /** Which fallback stage matched: direct code, MAC binding, IP/portal, or holder name. */
+  matchedBy?: 'code' | 'mac' | 'ip' | 'name' | null;
   /** Backend AUTH classification (falls back to code presence). */
   authMethod?: AuthMethod | null;
   /** True when a no-code client is explicitly on the MAC whitelist. */

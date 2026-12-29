@@ -143,16 +143,19 @@ export function pinStateOf(s: WifiSession, connected: boolean): PinDisplay {
   }
   const pin = String(s.code ?? '').trim();
   if (pin) {
+    const matchedByName = s.bindingSource === 'holder_name_match';
     return {
       pin,
       label: pin,
-      title: s.holderName ? `Voucher PIN · ${s.holderName}` : 'Voucher PIN',
+      title: matchedByName
+        ? `Voucher PIN matched by holder name${s.holderName ? ` · ${s.holderName}` : ''}`
+        : s.holderName ? `Voucher PIN · ${s.holderName}` : 'Voucher PIN',
     };
   }
   return {
     pin: null,
     label: 'No PIN',
-    title: 'Connected without a voucher PIN (MAC auto / whitelist)',
+    title: 'Connected without a voucher PIN — link a PIN to bind this device',
   };
 }
 

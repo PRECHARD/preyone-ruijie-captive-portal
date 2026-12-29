@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api, ruijieApi } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import Spinner from '../components/Spinner';
 import EmptyState from '../components/EmptyState';
 import Table from '../components/Table';
@@ -13,6 +14,10 @@ import SessionFilterHeader from '../components/wifi/SessionFilterHeader';
 import SessionTable from '../components/wifi/SessionTable';
 
 export default function Sessions() {
+  const { user } = useAuth();
+  const canBindPin =
+    (user?.permissions || []).includes('company.admin') ||
+    ['CEO', 'Manager', 'SUPER_ADMIN', 'COMPANY_ADMIN'].includes(user?.role || '');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [rg, setRg] = useState<{ users: WifiSession[]; skipped: boolean; reason?: string } | null>(null);
@@ -61,6 +66,19 @@ export default function Sessions() {
     } finally {
       setKicking(null);
     }
+  };
+
+  const bindDevicePin = async (s: WifiSession, voucherCode: string) => {
+    const res = await api.post<{ voucherCode?: string }>('/sessions/bind', {
+      mac: s.mac,
+      voucherCode,
+    });
+    showToast({
+      title: 'Voucher PIN Linked',
+      message: `${String(res?.voucherCode || voucherCode).toUpperCase()} is now linked to ${s.mac}`,
+      type: 'success',
+    });
+    await fetch();
   };
 
   if (loading) return <Spinner />;
@@ -162,6 +180,7 @@ export default function Sessions() {
               sessions={visible}
               kickingMac={kicking}
               onKick={kickClient}
+              onBind={canBindPin ? bindDevicePin : undefined}
               mode={view}
               emptyHint={
                 query
