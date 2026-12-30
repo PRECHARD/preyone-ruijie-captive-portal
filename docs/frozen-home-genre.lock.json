@@ -1,14 +1,14 @@
 {
     "lock":  "home-carbon-control-room-genre",
-    "lockedAt":  "2026-12-13T14:22:33.394Z",
-    "reason":  "User-approved freeze of the Preyone Home (homeautomate.preyone.com) carbon control-room design: carbon/graphite surfaces, electric cyan (#22d3ee) signal color, sky depth, amber energy/warning accent, signal-green live states, Space Grotesk display type + JetBrains Mono telemetry type. Locked after deployment and end-to-end verification on 2026-12-12; re-locked the same day after the approved catalogue/pricing showcase, signup/verify/reset pages and dashboard filter expansion (palette and typography preserved, hashes updated); re-locked again after the approved unified-spinner, white auth-logo and real house photography pass. Re-locked again after the approved Zimbabwe/Africa SEO content, visible FAQ, lead-capture form, scene manager and telemetry-chart pass (palette, typography and control-room genre unchanged; only additive sections and hashes updated). Re-locked again after the approved Zimbabwe/Africa SEO content, visible FAQ, lead-capture form, scene manager and telemetry-chart pass (palette, typography and control-room genre unchanged; only additive sections and hashes updated).",
+    "lockedAt":  "2026-12-30T16:30:00.000Z",
+    "reason":  "User-approved freeze of the Preyone Home (homeautomate.preyone.com) carbon control-room design: carbon/graphite surfaces, electric cyan (#22d3ee) signal color, sky depth, amber energy/warning accent, signal-green live states, Space Grotesk display type + JetBrains Mono telemetry type. Locked after deployment and end-to-end verification on 2026-12-12. Re-locked after approved catalogue/pricing/showcase/signup/verify/reset/dashboard filter expansion. Re-locked after approved unified-spinner, white auth-logo and real house photography pass. Re-locked after approved Zimbabwe/Africa SEO content, visible FAQ, lead-capture form, scene manager and telemetry-chart pass. Re-locked 2026-12-30 after explicit user approval to unlock for UI/UX polish: improved auth/login/create-account logo presentation, premium auth card/layout, and motion delicacy across landing/auth/dashboard surfaces (cyan/carbon genre preserved; no palette/typography change).",
     "unlock":  "Explicit user approval required. Update this manifest with the new SHA-256 hashes in the same change that unlocks it.",
     "hashNote":  "Hashes are SHA-256 of LF-normalized bytes (CRLF-insensitive), so Windows and Linux checkouts agree. Verify with: npm run verify:home-genre-lock",
     "files":  {
                   "homeautomate/index.html":  "04b75cbf4ca928b692dbe9f5fe4ba70bc56e0dfc3604ef866ff4484256ceab90",
                   "homeautomate/src/main.tsx":  "63692395b744974ab1ff11fbcef81d00784f425e3a736b464290976460c33f7c",
-                  "homeautomate/src/styles.css":  "d2b7c21620e3d1e885ae2e7bf5123ca1c2e712d37708537d4ace97309a1a304e",
-                  "homeautomate/src/landing.css":  "97460069f7397639d375d670b8c76fc4e2f51796fc3c147cb125da43de248ca1",
+                  "homeautomate/src/styles.css":  "1b96dbd5121f1e3fea7093de072fc7dc16f1e0f4faad8f26704782a9e99dbef3",
+                  "homeautomate/src/landing.css":  "df2325e8066d59629d33a33baa98ca0e075f518058d9d8a9e2fce9c9cb4a163d",
                   "homeautomate/src/theme.ts":  "39f1fbbcc9a6acfba420103b1b08c762dfb14fea09323abc54fa90e38f186a77"
               }
 }
