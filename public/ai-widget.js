@@ -13,16 +13,28 @@
   var storageKey = 'preyone-ai:' + site;
 
   var STARTERS = {
-    wifi: ['How do I reconnect after buying a voucher?', 'My voucher code is not working', 'What Wi-Fi packages are available?'],
-    starlink: ['What Starlink plans do you offer?', 'How do I pay a Starlink invoice?', 'How do I contact support?'],
-    pos: ['How do I sign in to the till?', 'I forgot my PIN', 'How do I contact support?'],
-    invoice: ['How do I sign in to invoices?', 'What payment methods can customers use?', 'How do I contact support?'],
-    app: ['What is the Preyone app gateway?', 'I cannot sign in', 'How do I contact support?'],
-    transit: ['What is the transit staff portal?', 'How do I contact support?'],
-    homeautomate: ['What is Preyone Home Automation?', 'How do I contact support?'],
-    preyone: ['Which Preyone site should I use?', 'How do I buy a Wi-Fi voucher?', 'How do I contact support?'],
+    wifi: ['How do I reconnect after buying a voucher?', 'My voucher code is not working', 'What Wi-Fi packages are available?', 'How do I buy a voucher?'],
+    starlink: ['What Starlink plans do you offer?', 'How much is Residential Lite?', 'How do I pay my Starlink bill?', 'Contact Starlink support'],
+    pos: ['How do I sign in to the till?', 'I forgot my PIN', 'How do I close a shift?', 'Contact support'],
+    invoice: ['Create an invoice', 'Draft a quote', 'How do I record a payment?', 'Help with an invoice field'],
+    app: ['What is the Preyone app gateway?', 'I cannot sign in', 'Which module do I need?', 'Contact support'],
+    transit: ['What is the transit staff portal?', 'Where do I sign in?', 'Help with my shift', 'How do I contact support?'],
+    homeautomate: ['What is Preyone Home Automation?', 'Help with a device or scene', 'Where do I start?', 'How do I contact support?'],
+    preyone: ['Which Preyone service do I need?', 'How do I buy Wi-Fi?', 'What Starlink plans are available?', 'Contact support'],
     all: ['How do I contact support?', 'Which Preyone site should I use?']
   };
+  var PROFILE_DEFAULTS = {
+    wifi: { name: 'UltraNet Wi-Fi Assistant', role: 'Wi-Fi voucher & captive portal help' },
+    starlink: { name: 'Starlink Support Assistant', role: 'Plans, billing & Preyone Payment' },
+    pos: { name: 'POS Assistant', role: 'Till, shifts & staff help' },
+    invoice: { name: 'Invoice Assistant', role: 'Draft invoices & workspace help' },
+    app: { name: 'Preyone App Assistant', role: 'Gateway & workspace access' },
+    transit: { name: 'Transit Assistant', role: 'Staff portal & shift help' },
+    homeautomate: { name: 'Home Automation Assistant', role: 'Smart home dashboard help' },
+    preyone: { name: 'Preyone Guide', role: 'Find the right Preyone service' },
+    all: { name: 'Preyone Assistant', role: 'Preyone support' }
+  };
+  var profile = PROFILE_DEFAULTS[site] || PROFILE_DEFAULTS.preyone;
 
   function logoUrls() {
     var primary = null;
@@ -41,16 +53,16 @@
       + '</span>';
   }
 
-  function apiUrl() {
-    if (explicitApi) return explicitApi;
+  function apiBase() {
+    if (explicitApi) return explicitApi.replace(/\/chat$/, '');
     var host = (location.hostname || '').toLowerCase();
     var sameStack = host === 'localhost' || host === '127.0.0.1' || /(^|\.)preyone\.com$/.test(host);
-    if (sameStack && (location.protocol === 'http:' || location.protocol === 'https:')) {
-      return location.origin + '/api/ai-support/chat';
-    }
-    if (script && script.src) return new URL('/api/ai-support/chat', script.src).toString();
-    return '/api/ai-support/chat';
+    if (sameStack && (location.protocol === 'http:' || location.protocol === 'https:')) return location.origin + '/api/ai-support';
+    if (script && script.src) return new URL('/api/ai-support', script.src).toString();
+    return '/api/ai-support';
   }
+  function apiUrl() { return apiBase() + '/chat'; }
+  function profileUrl() { return apiBase() + '/profile?site_id=' + encodeURIComponent(site); }
 
   function loadHistory() {
     try {
@@ -107,8 +119,15 @@
     '.bubble{max-width:88%;padding:10px 12px;border-radius:14px;font-size:13.5px;line-height:1.45;white-space:pre-wrap;word-break:break-word;}',
     '.bubble.user{align-self:flex-end;background:rgba(0,240,255,.14);border:1px solid rgba(0,240,255,.28);}',
     '.bubble.assistant{align-self:flex-start;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.05);}',
+    '.meta{font-size:10px;color:rgba(255,255,255,.45);margin:-4px 0 2px 2px;}',
     '.sources{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;}',
     '.source{font-size:10px;color:#10B981;border:1px solid rgba(16,185,129,.35);border-radius:999px;padding:2px 7px;}',
+    '.action{margin-top:10px;padding:10px;border-radius:12px;background:rgba(0,240,255,.06);border:1px solid rgba(0,240,255,.18);}',
+    '.action-title{font-size:12px;font-weight:700;color:#00F0FF;margin-bottom:6px;}',
+    '.action pre{margin:0;white-space:pre-wrap;font:inherit;font-size:12px;color:rgba(255,255,255,.82);}',
+    '.action-btn{margin-top:8px;border:0;border-radius:10px;background:#00F0FF;color:#041016;font-weight:700;padding:8px 12px;cursor:pointer;font:inherit;font-size:12px;}',
+    '.action-btn:disabled{opacity:.5;cursor:default;}',
+    '.action-status{margin-top:6px;font-size:11px;color:rgba(255,255,255,.72);}',
     '.starters{display:flex;flex-direction:column;gap:8px;}',
     '.starter{text-align:left;cursor:pointer;color:#f4f7fb;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:9px 10px;font:inherit;font-size:13px;}',
     '.starter:hover{border-color:rgba(0,240,255,.45);}',
@@ -130,7 +149,7 @@
 
   var head = document.createElement('div');
   head.className = 'head';
-  head.innerHTML = logoMark('markbox--sm') + '<div class="grow"><h2>Preyone Support</h2><p>Answers only from Preyone records</p></div>';
+  head.innerHTML = logoMark('markbox--sm') + '<div class="grow"><h2 id="py-title">Preyone Support</h2><p id="py-sub">Answers only from Preyone records</p></div>';
   var close = document.createElement('button');
   close.className = 'icon-btn';
   close.type = 'button';
@@ -254,7 +273,118 @@
   var history = loadHistory();
   var busy = false;
 
-  function bubble(role, text, sources) {
+  function titleEl(){ return root.getElementById('py-title'); }
+  function subEl(){ return root.getElementById('py-sub'); }
+  function applyProfile(p){
+    if(!p) return;
+    profile = { name: p.name || profile.name, role: p.role || profile.role, greeting: p.greeting || profile.greeting, starters: p.starters || profile.starters, canCreateInvoice: !!p.canCreateInvoice };
+    var t = titleEl(); if (t) t.textContent = profile.name;
+    var sub = subEl(); if (sub) sub.textContent = profile.role || 'Preyone support';
+  }
+  function loadProfile(){
+    fetch(profileUrl(), { headers: { 'Accept': 'application/json' } }).then(function(r){ return r.json(); }).then(function(p){ if(p && p.name){ applyProfile(p); render(); } }).catch(function(){});
+  }
+
+  function getAuthToken(){
+    try {
+      // Invoice uses gateway_token/admin_token; admin uses admin_token.
+      return localStorage.getItem('gateway_token') || localStorage.getItem('admin_token') || '';
+    } catch (e) { return ''; }
+  }
+
+  function actionCard(action){
+    var wrap = document.createElement('div');
+    wrap.className = 'action';
+    var t = document.createElement('div');
+    t.className = 'action-title';
+    t.textContent = action.label || 'Proposed action';
+    wrap.appendChild(t);
+    var pre = document.createElement('pre');
+    pre.textContent = summarizeDraftClient(action.draft);
+    wrap.appendChild(pre);
+    var status = document.createElement('div');
+    status.className = 'action-status';
+    if (action.type === 'create_invoice_draft') {
+      var missing = (action.missing || []);
+      if (missing.length === 0) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'action-btn';
+        btn.textContent = action.draft && action.draft.docType === 'quote' ? 'Create quote' : 'Create invoice';
+        btn.addEventListener('click', function(){ createInvoice(action, btn, status); });
+        wrap.appendChild(btn);
+      } else {
+        status.textContent = 'Missing: ' + missing.join(', ') + '. Reply with the missing details and I will update the draft.';
+      }
+    }
+    wrap.appendChild(status);
+    return wrap;
+  }
+
+  function summarizeDraftClient(d){
+    if(!d) return '';
+    var total = 0;
+    var lines = [];
+    lines.push((d.docType === 'quote' ? 'Quote' : 'Invoice') + ' draft');
+    lines.push('Customer: ' + (d.customerName || '(missing)'));
+    lines.push('Currency: ' + (d.currency || 'USD'));
+    if (d.issueDate) lines.push('Date: ' + d.issueDate);
+    if (d.dueDate) lines.push('Due: ' + d.dueDate);
+    lines.push('');
+    lines.push('Items:');
+    var items = d.items || [];
+    if (!items.length) { lines.push('- (no items yet)'); }
+    for (var i=0;i<items.length;i++){
+      var it = items[i]; var qty = Number(it.qty||0); var price = Number(it.price||0); total += qty*price;
+      lines.push((i+1)+'. '+it.description+' � '+qty+' x '+(d.currency||'USD')+' '+price.toFixed(2));
+    }
+    lines.push('');
+    lines.push('Total: ' + (d.currency||'USD') + ' ' + total.toFixed(2));
+    return lines.join('\n');
+  }
+
+  function createInvoice(action, btn, status){
+    var token = getAuthToken();
+    if (!token) { status.textContent = 'Sign in to the workspace first, then I can create it for you.'; return; }
+    var d = action.draft || {};
+    var items = (d.items || []).map(function(it){ return { description: String(it.description||'').trim(), qty: Number(it.qty||1), price: Number(it.price||0) }; }).filter(function(it){ return it.description; });
+    if (!d.customerName || !items.length) { status.textContent = 'The draft is missing customer or items.'; return; }
+    btn.disabled = true; status.textContent = 'Creating...';
+    fetch(location.origin + '/api/pos/documents', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({
+        docType: d.docType === 'quote' ? 'quote' : 'invoice',
+        status: 'draft',
+        currency: d.currency || 'USD',
+        issueDate: d.issueDate || undefined,
+        dueDate: d.dueDate || undefined,
+        customer: { name: d.customerName },
+        items: items
+      })
+    }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(body){ return { ok:r.ok, status:r.status, body:body }; }); })
+      .then(function(res){
+        if(!res.ok){
+          var msg = (res.body && (res.body.error || res.body.message)) || ('Request failed ('+res.status+')');
+          if (res.status === 401 || res.status === 403) msg += ' � please sign in again.';
+          status.textContent = msg;
+          btn.disabled = false;
+          return;
+        }
+        var doc = res.body || {};
+        var num = doc.doc_number || doc.docNumber || doc.id || '';
+        status.textContent = (d.docType === 'quote' ? 'Quote' : 'Invoice') + ' created' + (num ? (': ' + num) : '') + '. Open it in the workspace to review/send.';
+        btn.textContent = 'Created';
+        history.push({ role:'assistant', content: (d.docType === 'quote' ? 'Quote' : 'Invoice') + ' created' + (num ? (' ('+num+')') : '') + ' for ' + d.customerName + '. You can open it in the workspace to review or send.' });
+        saveHistory(history);
+        render();
+      }).catch(function(){
+        status.textContent = 'Could not create the document. Check your connection and sign-in, then try again.';
+        btn.disabled = false;
+      });
+  }
+
+  function bubble(role, text, sources, action) {
     var node = document.createElement('div');
     node.className = 'bubble ' + role;
     node.textContent = text;
@@ -269,15 +399,20 @@
       });
       node.appendChild(row);
     }
+    if (action && role === 'assistant') node.appendChild(actionCard(action));
     return node;
   }
 
   function render() {
     log.textContent = '';
     if (!history.length) {
+      var intro = document.createElement('div');
+      intro.className = 'meta';
+      intro.textContent = profile.greeting || ('Ask me about ' + site + '.');
+      log.appendChild(intro);
       var wrap = document.createElement('div');
       wrap.className = 'starters';
-      (STARTERS[site] || STARTERS.preyone).forEach(function (question) {
+      (profile.starters || STARTERS[site] || STARTERS.preyone).forEach(function (question) {
         var button = document.createElement('button');
         button.type = 'button';
         button.className = 'starter';
@@ -289,12 +424,12 @@
       return;
     }
     history.forEach(function (item) {
-      log.appendChild(bubble(item.role, item.content, item.sources));
+      log.appendChild(bubble(item.role, item.content, item.sources, item.action));
     });
     if (busy) {
       var typing = document.createElement('div');
       typing.className = 'typing';
-      typing.textContent = 'Checking Preyone records…';
+      typing.textContent = 'Checking Preyone records�';
       log.appendChild(typing);
     }
     log.scrollTop = log.scrollHeight;
@@ -322,7 +457,8 @@
         return body;
       });
     }).then(function (body) {
-      history.push({ role: 'assistant', content: body.reply || 'Please contact support on 0771327202.', sources: body.sources || [] });
+      if (body.profile) applyProfile(body.profile);
+      history.push({ role: 'assistant', content: body.reply || 'Please contact support on 0771327202.', sources: body.sources || [], action: body.action || null });
     }).catch(function () {
       history.push({
         role: 'assistant',
@@ -361,4 +497,7 @@
   root.addEventListener('keydown', function (event) {
     if (event.key === 'Escape') setOpen(false);
   });
+
+  applyProfile(profile);
+  loadProfile();
 })();

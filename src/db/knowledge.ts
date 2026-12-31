@@ -46,11 +46,15 @@ export function knowledgeReady(): Promise<void> {
 
 /** Idempotent CREATE + seed. Safe at boot and from `npm run migrate`. */
 export async function ensureKnowledgeSchema(): Promise<void> {
-  const sqlPath = path.resolve(__dirname, '../../db/migrations/v9_ai_knowledge.sql');
-  if (!fs.existsSync(sqlPath)) {
-    throw new Error(`Knowledge schema file missing: ${sqlPath}`);
+  const files = ['v9_ai_knowledge.sql', 'v14_ai_knowledge_site_profiles.sql'];
+  for (const file of files) {
+    const sqlPath = path.resolve(__dirname, '../../db/migrations', file);
+    if (!fs.existsSync(sqlPath)) {
+      if (file.startsWith('v9')) throw new Error(`Knowledge schema file missing: ${sqlPath}`);
+      continue;
+    }
+    await pool.query(fs.readFileSync(sqlPath, 'utf8'));
   }
-  await pool.query(fs.readFileSync(sqlPath, 'utf8'));
 }
 
 const LIST_COLUMNS = `

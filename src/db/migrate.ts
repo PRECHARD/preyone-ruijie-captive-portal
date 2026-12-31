@@ -2400,7 +2400,13 @@ const SQL = `
       await client.query(fs.readFileSync(v9KnowledgePath, 'utf8'));
       console.log('Applied db/migrations/v9_ai_knowledge.sql (AI support knowledge records).');
     } else {
-      console.warn(`Skipped AI knowledge schema: ${v9KnowledgePath} not found.`);
+      console.warn(`Skipped AI knowledge schema: ${v9KnowledgePath}
+
+    const v14KnowledgePath = path.resolve(__dirname, '../../db/migrations/v14_ai_knowledge_site_profiles.sql');
+    if (fs.existsSync(v14KnowledgePath)) {
+      await client.query(fs.readFileSync(v14KnowledgePath, 'utf8'));
+      console.log('Applied db/migrations/v14_ai_knowledge_site_profiles.sql (per-site AI knowledge).');
+    } not found.`);
     }
 
     // Preyone Budget accounts: budget_users, budget_states and budget_payments.

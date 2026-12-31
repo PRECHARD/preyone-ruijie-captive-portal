@@ -20,6 +20,8 @@ import {
   SUPPORT_PHONE,
   type SiteId,
 } from '../services/aiRetrieval';
+import { buildSiteSystemPrompt, profileForSite } from '../services/aiProfiles';
+import { detectInvoiceAction, summarizeDraft } from '../services/aiActions';
 import { embedText, generateGrounded, llmConfigured } from '../services/aiLlm';
 
 export const aiSupportRouter = Router();
@@ -109,15 +111,64 @@ function parseRecord(body: unknown, partial = false): { value?: RecordInput; err
   };
 }
 
+aiSupportRouter.get('/profile', (req: Request, res: Response) => {
+  const siteId = normalizeSite(req.query.site_id);
+  if (!siteId) { res.status(400).json({ error: 'Unknown site_id.' }); return; }
+  const p = profileForSite(siteId);
+  res.json({ site: siteId, name: p.name, role: p.role, greeting: p.greeting, starters: p.starters, capabilities: p.capabilities, canCreateInvoice: p.canCreateInvoice });
+});
+
 aiSupportRouter.post('/chat', chatLimiter, async (req: Request, res: Response) => {
   const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
   if (message.length < 2 || message.length > 1000) {
-    res.status(400).json({ error: 'Message must be 2–1000 characters.' });
+    res.status(400).json({ error: 'Message must be 2-1000 characters.' });
     return;
   }
   const siteId = normalizeSite(req.body?.site_id);
   if (!siteId || siteId === 'all') {
     res.status(400).json({ error: 'site_id must be a Preyone site such as wifi, starlink, pos, invoice, app, transit, homeautomate, or preyone.' });
+    return;
+  }
+
+  const profile = profileForSite(siteId);
+
+  const smallTalk = message.trim().toLowerCase();
+  if (/^(hi|hello|hey|good (morning|afternoon|evening)|how are you|yo|hie)[!. ]*$/i.test(smallTalk)) {
+    res.json({
+      reply: profile.greeting + " What can I help you with?",
+      sources: [],
+      profile: { name: profile.name, role: profile.role },
+    });
+    return;
+  }
+  if (/^(thanks|thank you|ok thanks|okay thanks|great thanks|cool thanks|cheers)[!. ]*$/i.test(smallTalk)) {
+    res.json({
+      reply: "You're welcome. If you need anything else, I'm here to help.",
+      sources: [],
+      profile: { name: profile.name, role: profile.role },
+    });
+    return;
+  }
+
+  const action = detectInvoiceAction(siteId, message);
+  if (action) {
+    const hasMissing = action.missing.length > 0;
+    const reply = hasMissing
+      ? `I can draft that ${action.draft.docType} for you. I still need: ${action.missing.join(', ')}.
+
+Please reply in this format:
+Create ${action.draft.docType} for <customer name>
+- <item> - <price> x <qty>
+- <item> - <price> x <qty>
+Currency: USD
+Due: YYYY-MM-DD (optional)
+
+Draft so far:
+${summarizeDraft(action.draft)}`
+      : `I've prepared a ${action.draft.docType} draft. Review it below - if it looks right, press **Create ${action.draft.docType}** to create it in your workspace.
+
+${summarizeDraft(action.draft)}`;
+    res.json({ reply, sources: [], action, profile: { name: profile.name, role: profile.role } });
     return;
   }
 
@@ -135,8 +186,10 @@ aiSupportRouter.post('/chat', chatLimiter, async (req: Request, res: Response) =
     records: ranked,
     history: sanitizeHistory(req.body?.history),
     generate: llmConfigured() ? generateGrounded : undefined,
+    siteId,
+    systemPrompt: buildSiteSystemPrompt(siteId),
   });
-  res.json(answer);
+  res.json({ ...answer, profile: { name: profile.name, role: profile.role } });
 });
 
 aiSupportRouter.get('/records', requireAdminAuth, async (req: Request, res: Response) => {
