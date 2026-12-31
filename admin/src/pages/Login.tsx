@@ -190,11 +190,33 @@ export default function Login() {
 
   return (
     <div className="auth-screen">
-      <div className="auth-card">
-        <div className="auth-nav">
-          <img src="/images/preyonenoneglow-logo-zoom-800.webp" alt="Preyone" className="auth-logo" />
-        </div>
-        <div className="auth-body">
+      <div className="auth-shell">
+        <aside className="auth-aside" aria-label="Preyone brand">
+          <div className="auth-aside-inner">
+            <img src="/images/preyone-logo-white-name.png" alt="Preyone" className="auth-aside-logo" />
+            <p className="auth-kicker">Admin Console</p>
+            <h2 className="auth-aside-title">Operations, network, and sales in one place.</h2>
+            <p className="auth-aside-copy">
+              Sign in to manage UltraNet services, vouchers, customers, and team workflows securely.
+            </p>
+            <ul className="auth-aside-points">
+              <li><span className="auth-aside-dot" aria-hidden="true" />Secure staff access with verification</li>
+              <li><span className="auth-aside-dot" aria-hidden="true" />Real-time network and sales operations</li>
+              <li><span className="auth-aside-dot" aria-hidden="true" />Built for the Preyone team</li>
+            </ul>
+          </div>
+          <div className="auth-aside-foot">© {new Date().getFullYear()} Preyone · Authorized access only</div>
+        </aside>
+
+        <main className="auth-main">
+          <div className="auth-card">
+            <div className="auth-nav">
+              <div className="auth-nav-brand">
+                <img src="/images/preyone-logo-white-name.png" alt="Preyone" className="auth-logo" />
+                <span className="auth-nav-label">Admin Console</span>
+              </div>
+            </div>
+            <div className="auth-body">
           {view === 'gate' && (
             <div className="tx-gate" style={{ margin: '6vh auto 0' }}>
               <div className="tx-gate-icon"><FiAlertOctagon /></div>
@@ -411,6 +433,9 @@ export default function Login() {
             </form>
           )}
         </div>
+          </div>
+          <p className="auth-main-foot">Protected system · Activity may be monitored</p>
+        </main>
       </div>
     </div>
   );

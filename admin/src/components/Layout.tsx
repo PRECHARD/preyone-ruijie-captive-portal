@@ -107,15 +107,18 @@ export default function Layout({ activeSection, onNavigate, workspace, onWorkspa
             <FiMenu />
           </button>
           <div className="admin-nav-brand">
-            <img
-              src="/images/preyone-logo-white-name.png"
-              alt="Preyone"
-              className="admin-logo"
-              width={1200}
-              height={372}
-              fetchPriority="high"
-              decoding="async"
-            />
+            <picture className="admin-logo-picture">
+              <source media="(max-width: 768px)" srcSet="/images/preyone-logo-mainInverse.webp" type="image/webp" />
+              <img
+                src="/images/preyone-logo-white-name.png"
+                alt="Preyone"
+                className="admin-logo"
+                width={1200}
+                height={372}
+                fetchPriority="high"
+                decoding="async"
+              />
+            </picture>
           </div>
           <div className="admin-nav-center">
             <WorkspaceSwitcher workspace={workspace} onChange={onWorkspaceChange} />

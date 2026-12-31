@@ -68,9 +68,18 @@
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent);
 }
 
+.admin-logo-picture {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
 .admin-logo {
-  height: 72px;
+  display: block;
+  height: 100px;
   width: auto;
+  max-width: 100%;
   filter: drop-shadow(0 0 8px rgba(168, 85, 247, 0.45)) drop-shadow(0 0 24px rgba(139, 92, 246, 0.5));
   animation: logoGlow 3.4s ease-in-out infinite;
   transition: transform 0.3s ease;
@@ -691,7 +700,7 @@
     border-right: none;
   }
   .admin-logo {
-    height: 60px;
+    height: 80px;
   }
   .admin-nav-center {
     gap: 10px;
@@ -729,7 +738,7 @@
 
 @media (max-width: 768px) {
   :root {
-    --nav-height: 56px;
+    --nav-height: 76px;
   }
   /* Single-row flex header: hamburger + logo far-left, compact tabs in the
      middle, user pill pinned far-right. Nothing wraps or overflows. */
@@ -760,9 +769,9 @@
     background: none;
   }
   .admin-logo {
-    height: 44px;
+    height: 60px;
     width: auto;
-    max-width: 180px;
+    max-width: 220px;
     object-fit: contain;
     object-position: left center;
   }
