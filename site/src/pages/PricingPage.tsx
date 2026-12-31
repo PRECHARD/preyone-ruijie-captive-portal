@@ -58,6 +58,23 @@ export function PricingPage() {
         </div>
       </section>
 
+      <section className="relative py-6">
+        <div className="container-site">
+          <Reveal delay={0.12}>
+            <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-panel">
+              <img src="/images/hardware-laptop-desk.jpg" alt="Preyone business technology" loading="lazy" className="h-48 w-full object-cover opacity-70 sm:h-56" />
+              <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/45 to-transparent" />
+              <div className="absolute inset-0 flex items-end p-6 sm:p-8">
+                <div>
+                  <p className="font-display text-3xl tracking-wide text-white sm:text-4xl">Simple plans. Real support.</p>
+                  <p className="mt-1 text-sm text-slate-300">Pick what you need now and scale when your business grows.</p>
+                </div>
+              </div>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
       <section className="relative py-12">
         <div className="container-site grid gap-6 lg:grid-cols-3">
           {PRICING_PLANS.map((plan, i) => (

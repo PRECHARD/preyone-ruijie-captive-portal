@@ -6,9 +6,9 @@ type LogoProps = {
 
 export function Logo({ size = 60, wordmark = true, className }: LogoProps) {
   return (
-    <div className={`flex items-center ${wordmark ? 'gap-3' : 'justify-center'} ${className ?? ''}`}>
+    <div className={`flex items-center ${wordmark ? 'gap-3' : 'justify-center'} ${className ?? ''}`} style={{ height: '52px' }}>
       <img
-        src="/images/preyonenoneglow-logo-optimized.png"
+        src="/images/preyone-logo-white-name.png"
         alt="Preyone"
         width={80}
         height={80}

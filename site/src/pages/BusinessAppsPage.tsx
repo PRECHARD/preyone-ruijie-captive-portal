@@ -91,7 +91,7 @@ export function BusinessAppsPage() {
 
   usePageMeta(
     'Preyone 360 — One suite for every part of your business',
-    'Preyone 360 brings POS, invoicing, Wi-Fi, transit, home automation and a multi-tenant console together — priced per app, one login, built for Zimbabwe.',
+    'Preyone 360 brings POS, invoicing, Wi-Fi, transit, home automation and a multi-tenant console together ? priced per app, one login, built for Zimbabwe.',
   )
 
   return (
@@ -121,6 +121,29 @@ export function BusinessAppsPage() {
         </div>
       </section>
 
+      <section className="relative py-6">
+        <div className="container-site">
+          <Reveal delay={0.12}>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {[
+                { src: '/images/hardware-laptop-desk.jpg', label: 'Work smarter', note: 'Tools built for real operations' },
+                { src: '/images/hardware-network.jpg', label: 'Stay connected', note: 'Reliable systems, local support' },
+                { src: '/images/hardware-phone.jpg', label: 'Run on the go', note: 'Business apps wherever you are' },
+              ].map((item) => (
+                <div key={item.label} className="group relative overflow-hidden rounded-2xl border border-white/10 bg-panel">
+                  <img src={item.src} alt={item.label} loading="lazy" className="h-44 w-full object-cover transition-transform duration-700 group-hover:scale-[1.05] sm:h-52" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+                  <div className="absolute bottom-4 left-4">
+                    <p className="font-display text-2xl tracking-wide text-white">{item.label}</p>
+                    <p className="text-xs text-slate-300">{item.note}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
       <section className="relative py-10">
         <div className="container-site grid grid-cols-2 gap-4 sm:grid-cols-4">
           {SUITE_STATS.map((stat, i) => (
@@ -143,7 +166,7 @@ export function BusinessAppsPage() {
           <SectionHeading
             label="Live today"
             title="Six apps, one login"
-            desc="These are not mock-ups — every app below is running in production for Preyone customers."
+            desc="These are not mock-ups ? every app below is running in production for Preyone customers."
           />
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {SUITE_PRODUCTS.map((product, i) => (
@@ -179,7 +202,7 @@ export function BusinessAppsPage() {
                     From first enquiry to money in the bank
                   </h2>
                   <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-400">
-                    The same data follows the customer from the first call to the paid invoice — no
+                    The same data follows the customer from the first call to the paid invoice ? no
                     exports, no reconciliation, no re-keying.
                   </p>
                 </div>
@@ -241,7 +264,7 @@ export function BusinessAppsPage() {
                     Priced app by app
                   </h2>
                   <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-400">
-                    Start with one app and add more as you grow. Monthly or yearly — no setup fees,
+                    Start with one app and add more as you grow. Monthly or yearly ? no setup fees,
                     no forced bundle.
                   </p>
                 </div>

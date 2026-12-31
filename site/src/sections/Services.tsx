@@ -9,9 +9,9 @@ export function Services() {
     <section id="services" className="relative py-24">
       <div className="container-site">
         <SectionHeading
-          label="Infrastructure & Support"
-          title="Our Services"
-          desc="End-to-end technology services — from network design and CCTV installation to managed IT support and custom software."
+          label="What We Do"
+          title="Built for Performance"
+          desc="End-to-end technology services — from Starlink and networking to surveillance, managed IT, and custom software built for real-world growth."
         />
 
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">

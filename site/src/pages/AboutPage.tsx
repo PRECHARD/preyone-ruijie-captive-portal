@@ -31,7 +31,7 @@ const VALUES = [
   {
     icon: ShieldCheck,
     title: 'Security First',
-    text: 'Hardened networks, audited code and backups — because your data matters.',
+    text: 'Hardened networks, audited code and backups ? because your data matters.',
     accent: 'text-indigo-300 border-indigo-400/30 bg-indigo-400/8',
   },
   {
@@ -45,7 +45,7 @@ const VALUES = [
 export function AboutPage() {
   usePageMeta(
     'About Us — Preyone | Technology & Connectivity Solutions Zimbabwe',
-    'Learn about Preyone Enterprises — Zimbabwe\'s authorised Starlink reseller and full-stack technology partner since 2019.',
+    'Learn about Preyone Enterprises ? Zimbabwe\'s authorised Starlink reseller and full-stack technology partner since 2019.',
   )
 
   return (
@@ -55,7 +55,7 @@ export function AboutPage() {
           <SectionHeading
             label="Who We Are"
             title="Built in Zimbabwe, for Zimbabwe"
-            desc="Preyone is a technology & connectivity company on a mission to close Zimbabwe's digital divide — one connection, one product at a time."
+            desc="Preyone is a technology & connectivity company on a mission to close Zimbabwe's digital divide ? one connection, one product at a time."
           />
 
           <Reveal delay={0.1}>
@@ -65,6 +65,22 @@ export function AboutPage() {
                 technology should be accessible everywhere — from Harare boardrooms to rural
                 classrooms. That belief drives everything we build.
               </p>
+            </div>
+          </Reveal>
+
+          <Reveal delay={0.14}>
+            <div className="mt-12 grid gap-4 sm:grid-cols-3">
+              {[
+                { src: '/images/hardware-gaming-laptop.jpg', label: 'Performance Hardware' },
+                { src: '/images/hardware-network.jpg', label: 'Network Infrastructure' },
+                { src: '/images/hardware-gaming-rig.jpg', label: 'Next-Gen Setups' },
+              ].map((item) => (
+                <div key={item.label} className="group relative overflow-hidden rounded-2xl border border-white/10 bg-panel">
+                  <img src={item.src} alt={item.label} loading="lazy" className="h-52 w-full object-cover transition-transform duration-700 group-hover:scale-[1.05]" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+                  <p className="absolute bottom-4 left-4 font-display text-2xl tracking-wide text-white">{item.label}</p>
+                </div>
+              ))}
             </div>
           </Reveal>
 

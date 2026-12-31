@@ -21,30 +21,30 @@ export function Hero() {
         <motion.div variants={container} initial="hidden" animate="show" className="flex flex-col items-start gap-6">
           <motion.span variants={item} className="chip">
             <Sparkles size={13} />
-            Technology & Connectivity — Zimbabwe
+            Starlink &amp; Technology Solutions — Zimbabwe
           </motion.span>
 
           <motion.h1
             variants={item}
-            className="font-display text-[clamp(44px,6.5vw,88px)] leading-[0.92] tracking-wide text-white"
+            className="font-display text-[clamp(46px,6.8vw,92px)] leading-[0.9] tracking-wide text-white"
           >
-            Powering Zimbabwe&rsquo;s
+            Connect. Build.
             <br />
-            <span className="text-gradient">Digital Future</span>
+            <span className="text-gradient">Scale with Preyone.</span>
           </motion.h1>
 
-          <motion.p variants={item} className="max-w-xl text-sm leading-relaxed text-slate-400 sm:text-base">
-            From Starlink satellite internet and the latest gaming laptops to enterprise networking,
-            AI surveillance and world-class software — Preyone is your end-to-end technology partner.
+          <motion.p variants={item} className="max-w-xl text-[15px] leading-relaxed text-slate-300/90 sm:text-lg">
+            From Starlink satellite internet and high-performance gaming rigs to flagship devices,
+            enterprise networks, and custom software — Preyone delivers the tech that moves you forward.
           </motion.p>
 
           <motion.div variants={item} className="flex flex-wrap items-center gap-4">
-            <Link to="/#hardware" className="btn-primary px-7 py-3.5 text-sm uppercase tracking-wide">
-              Explore Hardware
+            <Link to="/#starlink" className="btn-primary px-7 py-3.5 text-sm uppercase tracking-wide">
+              Get Starlink
               <ArrowRight size={16} />
             </Link>
-            <Link to="/portfolio" className="btn-ghost px-7 py-3.5 text-sm uppercase tracking-wide">
-              View Our Work
+            <Link to="/hardware" className="btn-ghost px-7 py-3.5 text-sm uppercase tracking-wide">
+              Explore Hardware
             </Link>
           </motion.div>
 
@@ -61,42 +61,84 @@ export function Hero() {
         </motion.div>
 
         <motion.div
-          initial={{ opacity: 0, scale: 0.92 }}
+          initial={{ opacity: 0, scale: 0.94 }}
           animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.8, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
-          className="relative mx-auto w-full max-w-md lg:max-w-none"
+          transition={{ duration: 0.9, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="relative mx-auto w-full max-w-xl lg:max-w-none"
         >
-          <div className="animate-pulse-ring absolute inset-0 rounded-[2rem] border border-fuchsia-400/30" />
-          <div className="animate-pulse-ring absolute inset-0 rounded-[2rem] border border-cyan-400/30 [animation-delay:1.2s]" />
-
-          <div className="glass glow-brand mesh-card relative overflow-hidden rounded-[2rem] p-6 sm:p-8">
-            <div className="relative flex items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-ink/70 p-6">
-              <div className="noise absolute inset-0" />
-              <img
-                src="/images/preyonelogomainzw.png"
-                alt="Preyone Insider Program"
-                width={800}
-                height={800}
-                loading="eager"
-                className="animate-float relative w-full max-w-[17rem] drop-shadow-[0_18px_40px_rgba(0,212,255,0.28)]"
+          <div className="absolute -inset-4 rounded-[2.2rem] bg-gradient-to-r from-cyan-500/15 via-fuchsia-500/10 to-indigo-500/15 blur-2xl" />
+          <div className="glass glow-brand relative overflow-hidden rounded-[2rem] border border-white/12 p-3 sm:p-4">
+            <div className="relative overflow-hidden rounded-[1.4rem] border border-white/10 bg-ink/70">
+              <motion.img
+                src="/images/hardware-gaming-rig.jpg"
+                alt="High-performance gaming rig"
+                className="h-[320px] w-full object-cover sm:h-[420px]"
+                initial={{ scale: 1.04 }}
+                animate={{ scale: 1 }}
+                transition={{ duration: 1.4, ease: 'easeOut' }}
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/10" />
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_80%_15%,rgba(0,212,255,0.35),transparent_28%),radial-gradient(circle_at_20%_80%,rgba(255,0,255,0.25),transparent_30%)]" />
+              <motion.div
+                className="absolute inset-y-0 left-[-30%] w-1/3 bg-gradient-to-r from-transparent via-white/12 to-transparent skew-x-[-18deg]"
+                animate={{ x: ['0%', '420%'] }}
+                transition={{ duration: 5, repeat: Infinity, repeatDelay: 2.2, ease: 'easeInOut' }}
               />
 
-              <span className="animate-float-slow absolute top-4 right-4 flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-cyan-200">
-                <Zap size={11} />
-                Insider Access
-              </span>
-              <span className="animate-float absolute bottom-4 left-4 flex items-center gap-1.5 rounded-full border border-fuchsia-400/30 bg-fuchsia-400/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-fuchsia-200">
-                <ShieldCheck size={11} />
-                Preyone Members
-              </span>
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.6, duration: 0.5 }}
+                className="absolute left-4 top-4 rounded-2xl border border-cyan-400/25 bg-black/35 px-4 py-3 backdrop-blur-md"
+              >
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-200">Preyone Tech</p>
+                <p className="mt-1 font-display text-2xl leading-none tracking-wide text-white">Next-Level Hardware</p>
+              </motion.div>
+
+              <motion.div
+                animate={{ y: [0, -8, 0] }}
+                transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
+                className="absolute right-4 top-4 flex items-center gap-2 rounded-full border border-fuchsia-400/30 bg-black/35 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-fuchsia-100 backdrop-blur-md"
+              >
+                <Zap size={12} className="text-fuchsia-300" />
+                Gaming / Business / Mobile
+              </motion.div>
+
+              <div className="absolute inset-x-4 bottom-4 grid grid-cols-3 gap-3">
+                {[
+                  { src: '/images/hardware-gaming-laptop.jpg', label: 'Gaming Laptops' },
+                  { src: '/images/hardware-phone.jpg', label: 'Flagship Phones' },
+                  { src: '/images/hardware-network.jpg', label: 'Network Gear' },
+                ].map((item, i) => (
+                  <motion.div
+                    key={item.label}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.55 + i * 0.1, duration: 0.45 }}
+                    className="group overflow-hidden rounded-xl border border-white/15 bg-black/35 backdrop-blur-md"
+                  >
+                    <div className="relative h-20 overflow-hidden sm:h-24">
+                      <img src={item.src} alt={item.label} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110" loading="lazy" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
+                    </div>
+                    <p className="px-2 py-2 text-center text-[9px] font-bold uppercase tracking-wider text-slate-200 sm:text-[10px]">{item.label}</p>
+                  </motion.div>
+                ))}
+              </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-3 gap-3 text-center">
-              {['Satellite Internet', 'Latest Hardware', 'Software Dev'].map((t) => (
-                <div key={t} className="rounded-xl border border-white/10 bg-white/4 px-2 py-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-300 sm:text-xs">{t}</p>
+            <div className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
+              <div className="flex items-center gap-3">
+                <img src="/images/preyonelogomainzw.png" alt="Preyone" className="h-10 w-auto" />
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-white">Preyone Enterprises</p>
+                  <p className="text-[11px] text-slate-400">Authorised Starlink reseller &amp; technology partner</p>
                 </div>
-              ))}
+              </div>
+              <span className="hidden items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-200 sm:inline-flex">
+                <ShieldCheck size={11} />
+                Trusted Local Support
+              </span>
             </div>
           </div>
         </motion.div>

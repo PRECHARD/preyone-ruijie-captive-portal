@@ -14,6 +14,7 @@ import { PortfolioPage } from './pages/PortfolioPage'
 import { PricingPage } from './pages/PricingPage'
 import { ProductPage } from './pages/ProductPage'
 import { ServicesPage } from './pages/ServicesPage'
+import { HardwarePage } from './pages/HardwarePage'
 import { I18nProvider } from './lib/i18n'
 
 function ScrollManager() {
@@ -35,8 +36,57 @@ function ScrollManager() {
   return null
 }
 
+function useBootLoader() {
+  const location = useLocation()
+
+  useEffect(() => {
+    let cancelled = false
+    const loader = document.getElementById('boot-loader')
+    if (loader) loader.classList.remove('is-hidden')
+
+    const waitForImages = async () => {
+      await new Promise((r) => setTimeout(r, 60))
+      const images = Array.from(document.images)
+      await Promise.all(
+        images.map(async (img) => {
+          if (img.complete && img.naturalWidth > 0) return
+          if (typeof img.decode === 'function') {
+            try {
+              await img.decode()
+              return
+            } catch {
+              // fall through
+            }
+          }
+          await new Promise<void>((resolve) => {
+            img.addEventListener('load', () => resolve(), { once: true })
+            img.addEventListener('error', () => resolve(), { once: true })
+          })
+        }),
+      )
+    }
+
+    const run = async () => {
+      try {
+        if (document.fonts?.ready) {
+          await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 2500))])
+        }
+        await Promise.race([waitForImages(), new Promise((r) => setTimeout(r, 8000))])
+      } finally {
+        if (!cancelled) document.getElementById('boot-loader')?.classList.add('is-hidden')
+      }
+    }
+
+    void run()
+    return () => {
+      cancelled = true
+    }
+  }, [location.pathname])
+}
+
 export default function App() {
   const location = useLocation()
+  useBootLoader()
 
   return (
     <I18nProvider>
@@ -62,6 +112,8 @@ export default function App() {
               <Route path="/business-apps/:slug" element={<ProductPage />} />
               <Route path="/pricing" element={<PricingPage />} />
               <Route path="/partners" element={<PartnersPage />} />
+              <Route path="/hardware" element={<HardwarePage />} />
+              <Route path="/hardware/:category" element={<HardwarePage />} />
               <Route path="/portfolio" element={<PortfolioPage />} />
               <Route path="/payment" element={<PaymentPage />} />
               <Route path="*" element={<HomePage />} />

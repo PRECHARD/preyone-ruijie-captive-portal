@@ -70,9 +70,10 @@
   body {
     @apply bg-ink text-slate-100 font-sans antialiased;
     background-image:
-      radial-gradient(1100px 640px at 85% -10%, rgba(255, 0, 255, 0.10), transparent 60%),
-      radial-gradient(1000px 620px at -10% 30%, rgba(0, 212, 255, 0.12), transparent 55%),
-      radial-gradient(900px 700px at 60% 110%, rgba(106, 13, 173, 0.16), transparent 60%);
+      radial-gradient(900px 520px at 80% -5%, rgba(255, 0, 255, 0.14), transparent 62%),
+      radial-gradient(900px 560px at -8% 20%, rgba(0, 212, 255, 0.14), transparent 58%),
+      radial-gradient(700px 500px at 55% 105%, rgba(106, 13, 173, 0.20), transparent 62%),
+      linear-gradient(180deg, #050505 0%, #070814 45%, #050505 100%);
     background-attachment: fixed;
     overflow-x: hidden;
   }
@@ -137,17 +138,19 @@
   }
 
   .glass {
-    background: rgba(10, 12, 28, 0.62);
-    backdrop-filter: blur(18px) saturate(1.5);
-    -webkit-backdrop-filter: blur(18px) saturate(1.5);
+    background: linear-gradient(180deg, rgba(16, 20, 40, 0.72) 0%, rgba(10, 12, 28, 0.62) 100%);
+    backdrop-filter: blur(18px) saturate(1.45);
+    -webkit-backdrop-filter: blur(18px) saturate(1.45);
     border: 1px solid rgba(148, 163, 184, 0.14);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.04) inset;
   }
 
   .glass-strong {
-    background: rgba(13, 16, 36, 0.82);
+    background: linear-gradient(180deg, rgba(20, 24, 48, 0.88) 0%, rgba(13, 16, 36, 0.82) 100%);
     backdrop-filter: blur(22px) saturate(1.6);
     -webkit-backdrop-filter: blur(22px) saturate(1.6);
-    border: 1px solid rgba(148, 163, 184, 0.16);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.05) inset;
   }
 
   /* Frosted dropdown, matched to the wifi.preyone.com payment modal. */
@@ -187,10 +190,11 @@
   }
 
   .text-gradient {
-    background: linear-gradient(92deg, #7be0ff 0%, #00d4ff 28%, #ff5fa4 62%, #ff00ff 100%);
+    background: linear-gradient(95deg, #9be8ff 0%, #00d4ff 24%, #d86bff 58%, #ff00ff 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
+    filter: drop-shadow(0 0 18px rgba(0, 212, 255, 0.08));
   }
 
   .text-gradient-cyan {

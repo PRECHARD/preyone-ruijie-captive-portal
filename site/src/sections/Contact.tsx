@@ -7,9 +7,9 @@ export function Contact() {
     <section id="contact" className="relative py-24">
       <div className="container-site">
         <SectionHeading
-          label="Stay Updated"
-          title="Let's Build Something Great"
-          desc="Ready to get connected, buy equipment, or start a project? Reach out to the Preyone team today."
+          label="Let's Talk"
+          title="Ready for Your Next Upgrade?"
+          desc="Need Starlink, hardware, networking, or a custom system² Talk to the Preyone team and we'll help you choose the right solution."
         />
 
         <div className="grid gap-8">

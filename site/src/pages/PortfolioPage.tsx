@@ -35,8 +35,8 @@ export function PortfolioPage() {
         <div className="container-site">
           <SectionHeading
             label="Developed Websites & Platforms"
-            title="Products We've Shipped"
-            desc="Every project below is in production, serving real users daily across Zimbabwe."
+            title="Real Products. Real Impact."
+            desc="Platforms and systems built by Preyone — in production, serving real users and real operations across Zimbabwe."
           />
         </div>
       </section>
@@ -69,7 +69,7 @@ export function PortfolioPage() {
               </div>
               <div className="px-8 pb-8 sm:px-10 sm:pb-10">
                 <p className="text-sm leading-relaxed text-slate-400">
-                  Platform metrics are live aggregates from production systems — uptime, users and
+                  Platform metrics are live aggregates from production systems ? uptime, users and
                   transactions tracked continuously across the network.
                 </p>
               </div>

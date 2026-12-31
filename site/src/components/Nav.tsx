@@ -350,12 +350,19 @@ export function Nav() {
   const [scrolled, setScrolled] = useState(false)
   const [open, setOpen] = useState(false)
   const [openMenu, setOpenMenu] = useState<string | null>(null)
+  const [visible, setVisible] = useState(true)
+  const lastY = useRef(0)
   const location = useLocation()
   const headerRef = useRef<HTMLElement | null>(null)
   const { t } = useI18n()
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24)
+    const onScroll = () => {
+      const y = window.scrollY
+      setScrolled(y > 24)
+      setVisible(true)
+      lastY.current = y
+    }
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
@@ -387,15 +394,18 @@ export function Nav() {
   }, [openMenu])
 
   return (
-    <header
+    <motion.header
       ref={headerRef}
-      className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 ${
-        scrolled ? 'glass-strong py-3 shadow-[0_8px_40px_rgba(5,6,15,0.45)]' : 'bg-transparent py-5'
+      initial={{ y: -100, opacity: 0 }}
+      animate={{ y: visible ? 0 : -120, opacity: visible ? 1 : 0 }}
+      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+      className={`fixed inset-x-0 top-0 z-50 transition-[background-color,box-shadow,padding] duration-300 ${
+        scrolled ? 'glass-strong py-3 shadow-[0_8px_40px_rgba(5,6,15,0.45)]' : 'bg-transparent py-4'
       }`}
     >
       <div className="container-site flex items-center justify-between gap-5">
-        <Link to="/" aria-label="Preyone — home" className="shrink-0">
-          <Logo size={60} />
+        <Link to="/" aria-label="Preyone home" className="shrink-0">
+          <Logo size={140} />
         </Link>
 
         <nav className="hidden items-center gap-3 xl:flex" aria-label="Primary">
@@ -460,6 +470,6 @@ export function Nav() {
           </motion.div>
         )}
       </AnimatePresence>
-    </header>
+    </motion.header>
   )
 }

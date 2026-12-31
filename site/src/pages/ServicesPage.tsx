@@ -16,7 +16,7 @@ const PROCESS = [
     icon: Wrench,
     step: '02',
     title: 'Design & Build',
-    text: 'Architecture, hardware sourcing or code — our engineers deliver working systems fast.',
+    text: 'Architecture, hardware sourcing or code ? our engineers deliver working systems fast.',
   },
   {
     icon: Rocket,
@@ -45,7 +45,7 @@ export function ServicesPage() {
           <SectionHeading
             label="Infrastructure & Support"
             title="Everything Under One Roof"
-            desc="Eight core practices covering the full technology lifecycle for homes, schools, SMEs and enterprises."
+            desc="From Starlink connectivity and hardware to networking, security, software, and managed IT — one team for the full technology lifecycle."
           />
         </div>
       </section>
@@ -113,7 +113,7 @@ export function ServicesPage() {
                 <h3 className="font-display text-3xl tracking-wide text-white sm:text-4xl">
                   Not sure what you need?
                 </h3>
-                <p className="mt-1 text-sm text-slate-400">Book a free consultation — we'll map the right solution.</p>
+                <p className="mt-1 text-sm text-slate-400">Book a free consultation ? we'll map the right solution.</p>
               </div>
               <Link to="/#contact" className="btn-primary shrink-0 px-7 py-3.5 text-sm uppercase tracking-wide">
                 Talk to an Expert
