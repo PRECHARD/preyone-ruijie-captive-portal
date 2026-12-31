@@ -1525,8 +1525,8 @@ a.ha-contact-channel:hover {
 
 @media (max-width: 1360px) {
   .ha-brand--nav { gap: 12px; }
-  .ha-brand--nav .ha-logo { height: 60px; max-width: 290px; }
-  .ha-nav.is-scrolled .ha-brand--nav .ha-logo { height: 52px; }
+  .ha-brand--nav .ha-logo { height: 110px; max-width: 420px; margin-block: -28px; }
+  .ha-nav.is-scrolled .ha-brand--nav .ha-logo { height: 96px; margin-block: -22px; }
   .ha-brand-stack strong { font-size: 13px; letter-spacing: 0.12em; }
   .ha-brand-kicker { font-size: 8px; letter-spacing: 0.24em; }
   .ha-nav-links { font-size: 10px; letter-spacing: 0.1em; }
@@ -1572,7 +1572,7 @@ a.ha-contact-channel:hover {
   .ha-nav-inner { width: calc(100% - 32px); padding: 10px 0; }
   .ha-landing--nav { padding-top: 72px; }
   .ha-brand--nav { gap: 0; }
-  .ha-brand--nav .ha-logo, .ha-nav.is-scrolled .ha-brand--nav .ha-logo { height: 48px; max-width: 230px; }
+  .ha-brand--nav .ha-logo, .ha-nav.is-scrolled .ha-brand--nav .ha-logo { height: 84px; max-width: 300px; margin-block: -18px; }
   .ha-brand-divider, .ha-brand-stack { display: none; }
   .ha-nav-login { display: none; }
   .ha-nav-cta { display: none; }
@@ -1612,7 +1612,7 @@ a.ha-contact-channel:hover {
   .ha-stats { grid-template-columns: 1fr; }
   .ha-btn-lg { width: 100%; }
   .ha-nav-actions .ha-btn-primary { display: none; }
-  .ha-brand--nav .ha-logo, .ha-nav.is-scrolled .ha-brand--nav .ha-logo { height: 42px; max-width: 200px; }
+  .ha-brand--nav .ha-logo, .ha-nav.is-scrolled .ha-brand--nav .ha-logo { height: 72px; max-width: 260px; margin-block: -14px; }
   .ha-nav-inner { width: calc(100% - 24px); }
   .ha-page-hero-copy h1 { letter-spacing: -1.6px; }
   .ha-page-visual { min-height: 240px; }
