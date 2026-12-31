@@ -354,6 +354,12 @@ async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
     if (method !== 'GET' && isNetworkError(err) && path === '/checkout') {
       let body: any = {};
       try { body = opts.body ? JSON.parse(String(opts.body)) : {}; } catch {}
+      const payments = Array.isArray(body?.payments) ? body.payments : [];
+      const hasNonCash = payments.some((p: any) => String(p?.method || 'cash').toLowerCase() !== 'cash');
+      if (hasNonCash) {
+        throw new ApiError('You are offline. Only cash payments can be recorded while offline. Please reconnect for mobile money.', 0, { offline: true, cashOnly: true });
+      }
+      // Stock safety: UI decrements local stock on queued sales; server validates on sync.
       enqueue(path, method, body);
       return queuedCheckoutResult(body) as T;
     }

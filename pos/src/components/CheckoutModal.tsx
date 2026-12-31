@@ -66,6 +66,7 @@ export default function CheckoutModal({
   cashierName,
   shiftId,
   allowUnpaid = false,
+  offline = false,
   onCancel,
   onComplete,
 }: {
@@ -74,6 +75,7 @@ export default function CheckoutModal({
   cashierName: string;
   shiftId?: string | null;
   allowUnpaid?: boolean;
+  offline?: boolean;
   onCancel: () => void;
   onComplete: (payments: PaymentPart[], customerName?: string) => Promise<CheckoutResult>;
 }) {
@@ -97,7 +99,11 @@ export default function CheckoutModal({
   const pollBusy = useRef(false);
 
   const rail = PESEPAY_RAILS.find((r) => r.key === method);
-  const methods = ['cash', ...PESEPAY_RAILS.map((r) => r.key)];
+  const methods = offline ? ['cash'] : ['cash', ...PESEPAY_RAILS.map((r) => r.key)];
+
+  useEffect(() => {
+    if (offline && method !== 'cash') setMethod('cash');
+  }, [offline, method]);
 
   const partsSum = useMemo(() => parts.reduce((s, p) => s + p.amount, 0), [parts]);
   const remaining = Math.max(0, Math.round((total - partsSum) * 100) / 100);
@@ -190,6 +196,10 @@ export default function CheckoutModal({
   }, [pending?.intentId]);
 
   const startRequest = async () => {
+    if (offline) {
+      setIntentError('You are offline. Only cash payments can be recorded right now.');
+      return;
+    }
     if (!rail) return;
     const amount = Math.min(Number(tendered) || remaining, remaining);
     if (!amount || amount <= 0) {
@@ -312,9 +322,21 @@ export default function CheckoutModal({
     (total === 0 || remaining <= 0.005 || parts.length > 0 || allowUnpaid);
 
   const confirm = async () => {
+    if (offline) {
+      const hasNonCash = parts.some((p) => p.method !== 'cash');
+      if (hasNonCash) {
+        setIntentError('You are offline. Remove non-cash payments and use cash only.');
+        return;
+      }
+    }
     setBusy(true);
     try {
-      await onComplete(total === 0 ? [{ amount: 0, method: 'cash' }] : parts, customerName.trim() || undefined);
+      const finalParts = total === 0 ? [{ amount: 0, method: 'cash' as const }] : parts;
+      if (offline && finalParts.some((p) => p.method !== 'cash')) {
+        setIntentError('You are offline. Only cash payments can be recorded right now.');
+        return;
+      }
+      await onComplete(finalParts, customerName.trim() || undefined);
     } finally {
       setBusy(false);
     }
@@ -400,6 +422,12 @@ export default function CheckoutModal({
 
         {remaining > 0 && !pending && (
           <>
+            {offline && (
+              <div className="offline-banner" role="alert" style={{ marginBottom: 12 }}>
+                <strong>Offline mode.</strong>
+                <span>Cash only. Mobile money and online payments require a connection.</span>
+              </div>
+            )}
             <div className="method-tabs" role="tablist" aria-label="Payment method">
               {methods.map((m) => (
                 <button

@@ -199,19 +199,26 @@ export default function App() {
   // Subscription state drives the lapse banner. It is read from the same
   // /api/subscription/plans contract the Settings > Billing pane uses, so the
   // till and the invoice workspace always agree on "expired" vs "suspended".
+  // Cached locally so offline mode can fail closed (no entitlement bypass).
   useEffect(() => {
     if (!user) {
       setPlan(null);
       return;
     }
     let alive = true;
+    try {
+      const cached = localStorage.getItem('pos_plan_cache');
+      if (cached) setPlan(JSON.parse(cached));
+    } catch { /* ignore */ }
     api
       .subscriptionPlans()
       .then((res) => {
-        if (alive) setPlan(res.current);
+        if (!alive) return;
+        setPlan(res.current);
+        try { localStorage.setItem('pos_plan_cache', JSON.stringify(res.current ?? null)); } catch {}
       })
       .catch(() => {
-        /* Billing lookup is advisory: never block the till on it. */
+        /* Keep cached plan. If there is no cache and we're offline, fail closed below. */
       });
     return () => {
       alive = false;

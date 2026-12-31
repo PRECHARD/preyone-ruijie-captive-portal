@@ -243,7 +243,16 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
       notify(queued ? `${result.doc_number} saved offline — will sync when connected` : `${result.doc_number} completed`);
       // Reflect stock decrement immediately so catalogue cards stay in sync
       // with ledger/Pesepay settle (AccountingView also polls /api/accounting).
-      if (!queued) api.products().then(setProducts).catch(() => { /* best-effort */ });
+      if (!queued) {
+        api.products().then(setProducts).catch(() => { /* best-effort */ });
+      } else {
+        // Offline: decrement local stock so counts stay accurate and overselling is blocked.
+        setProducts((prev) => prev.map((p) => {
+          const sold = cart.filter((l) => l.productId === p.id).reduce((s, l) => s + Number(l.qty || 0), 0);
+          if (!sold || !p.track_stock) return p;
+          return { ...p, stock_qty: Math.max(0, Number(p.stock_qty || 0) - sold) };
+        }));
+      }
       // A cash tender opens the physical drawer: log the kick against the
       // shift so the drawer audit trail reconciles with cash-up.
       if (shiftId && payments.some((p) => p.method === 'cash')) {
@@ -514,6 +523,7 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
           cashierName={user.fullName}
           shiftId={shiftId}
           allowUnpaid={docType !== 'sale'}
+          offline={typeof navigator !== 'undefined' ? !navigator.onLine : false}
           onCancel={() => setCheckoutOpen(false)}
           onComplete={completeSale}
         />
