@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Preyone Home Promo</title>
+  <style>
+    :root{--bg:#060a10;--cyan:#22d3ee;--cyan2:#00f0ff;--amber:#ffb020;--text:#f2f8ff;--muted:#9db4c8}
+    *{box-sizing:border-box} body{margin:0;background:#000;display:grid;place-items:center;min-height:100vh;font-family:Inter,Segoe UI,Arial,sans-serif;color:var(--text)}
+    .frame{width:min(100vw,56.25vh);aspect-ratio:9/16;background:radial-gradient(900px 500px at 20% 10%,rgba(34,211,238,.22),transparent 60%),radial-gradient(600px 400px at 80% 80%,rgba(255,176,32,.12),transparent 60%),var(--bg);position:relative;overflow:hidden;border:1px solid rgba(34,211,238,.2);box-shadow:0 30px 100px rgba(0,0,0,.6)}
+    .grid{position:absolute;inset:0;background-image:linear-gradient(rgba(34,211,238,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(34,211,238,.05) 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(circle at 50% 40%,#000 30%,transparent 100%)}
+    .glow{position:absolute;width:60vmin;height:60vmin;border-radius:50%;background:radial-gradient(circle,rgba(34,211,238,.28),transparent 68%);left:-10%;top:5%;filter:blur(10px);animation:float 8s ease-in-out infinite}
+    .glow2{left:auto;right:-10%;top:auto;bottom:10%;background:radial-gradient(circle,rgba(255,176,32,.18),transparent 68%);animation-delay:-3s}
+    .logo{position:absolute;top:6%;left:8%;width:52%;filter:brightness(0) invert(1) drop-shadow(0 0 18px rgba(34,211,238,.18));z-index:5}
+    .tag{position:absolute;top:6.5%;right:8%;font:700 1.5vmin/1 'JetBrains Mono',Consolas,monospace;letter-spacing:.25em;color:#8fb0c6}
+    .slide{position:absolute;inset:0;padding:22% 8% 14%;display:flex;flex-direction:column;justify-content:flex-start;opacity:0;transform:translateY(18px) scale(.985);animation:show 24s infinite}
+    .s1{animation-delay:0s}.s2{animation-delay:6s}.s3{animation-delay:12s}.s4{animation-delay:18s}
+    .kicker{font:700 1.7vmin/1 'JetBrains Mono',Consolas,monospace;letter-spacing:.28em;color:#7fa0b6;margin-bottom:3vmin}
+    h1{margin:0;font-size:7.2vmin;line-height:.98;letter-spacing:-.06em;font-weight:800}
+    h1 .c{color:var(--cyan)}
+    p{margin:3vmin 0 0;font-size:2.4vmin;line-height:1.7;color:var(--muted);max-width:92%}
+    .pills{display:flex;flex-wrap:wrap;gap:1.2vmin;margin-top:4vmin}
+    .pill{padding:1.3vmin 2.2vmin;border-radius:999px;background:rgba(15,26,40,.9);border:1px solid rgba(34,211,238,.28);font-size:1.8vmin;font-weight:600;color:#d9edf7}
+    .pill.amber{border-color:rgba(255,176,32,.35);color:#ffe3a3}
+    .cards{margin-top:5vmin;display:grid;grid-template-columns:1fr 1fr;gap:2vmin}
+    .card{background:linear-gradient(180deg,rgba(17,27,42,.94),rgba(10,17,28,.9));border:1px solid rgba(34,211,238,.16);border-radius:2.2vmin;padding:2.2vmin;box-shadow:0 12px 30px rgba(0,0,0,.28)}
+    .card .l{font:700 1.2vmin/1 'JetBrains Mono',Consolas,monospace;letter-spacing:.16em;color:#7fa0b6;margin-bottom:1.4vmin}
+    .card .v{font-size:4vmin;font-weight:800}
+    .card .f{margin-top:1vmin;font-size:1.7vmin;color:#7dd3fc}
+    .card.amber .f{color:#ffd27a}.card.green .f{color:#7ee7b0}
+    .packages{margin-top:4vmin;display:grid;gap:1.6vmin}
+    .pkg{display:flex;justify-content:space-between;align-items:center;padding:2vmin 2.4vmin;border-radius:2vmin;background:rgba(13,23,36,.88);border:1px solid rgba(34,211,238,.16)}
+    .pkg strong{font-size:2.4vmin} .pkg span{font-size:2.2vmin;color:var(--cyan);font-weight:800}
+    .pkg.featured{border-color:rgba(255,176,32,.35);box-shadow:0 0 0 1px rgba(255,176,32,.12) inset}
+    .cta{margin-top:auto;position:absolute;left:8%;right:8%;bottom:8%}
+    .btn{display:inline-block;padding:2vmin 3.2vmin;border-radius:999px;background:linear-gradient(100deg,#22d3ee,#0ea5e9,#00d4ff);color:#05222b;font-weight:800;font-size:2.2vmin}
+    .url{margin-top:2vmin;font-size:2.1vmin;color:#dbeaf5}
+    .foot{position:absolute;left:8%;right:8%;bottom:3.5%;display:flex;justify-content:space-between;font-size:1.4vmin;color:#6f8aa0;letter-spacing:.04em}
+    @keyframes show{0%{opacity:0;transform:translateY(18px) scale(.985)} 4%{opacity:1;transform:translateY(0) scale(1)} 22%{opacity:1;transform:translateY(0) scale(1)} 26%{opacity:0;transform:translateY(-10px) scale(1)} 100%{opacity:0}}
+    @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-18px)}}
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <div class="grid"></div><div class="glow"></div><div class="glow glow2"></div>
+    <img class="logo" src="../images/preyonenoneglow-logo-800.png" alt="Preyone" />
+    <div class="tag">PREYONE 360</div>
+
+    <section class="slide s1">
+      <div class="kicker">SMART HOME AUTOMATION</div>
+      <h1>Your home,<br><span class="c">thinking ahead.</span></h1>
+      <p>Lighting, climate, security, energy and Starlink — orchestrated from one intelligent command centre.</p>
+      <div class="pills"><span class="pill">Lighting</span><span class="pill">Climate</span><span class="pill">Security</span><span class="pill amber">Energy</span><span class="pill">Starlink</span></div>
+    </section>
+
+    <section class="slide s2">
+      <div class="kicker">LIVE CONTROL</div>
+      <h1>One dashboard.<br><span class="c">Total control.</span></h1>
+      <div class="cards">
+        <div class="card"><div class="l">CLIMATE</div><div class="v">22.5°C</div><div class="f">Lounge · cooling</div></div>
+        <div class="card green"><div class="l">SECURITY</div><div class="v">Armed</div><div class="f">8 sensors · all clear</div></div>
+        <div class="card amber"><div class="l">ENERGY</div><div class="v">4.2 kWh</div><div class="f">31% solar offset</div></div>
+        <div class="card"><div class="l">STARLINK</div><div class="v">99.98%</div><div class="f">42 ms · 186 Mbps</div></div>
+      </div>
+    </section>
+
+    <section class="slide s3">
+      <div class="kicker">PACKAGES</div>
+      <h1>Built for<br><span class="c">every home.</span></h1>
+      <div class="packages">
+        <div class="pkg"><strong>Smart Starter</strong><span>$1,500</span></div>
+        <div class="pkg"><strong>Premium Smart Home</strong><span>$3,000</span></div>
+        <div class="pkg featured"><strong>Executive Smart Home</strong><span>$5,000</span></div>
+        <div class="pkg"><strong>Diamond Smart Estate</strong><span>$10,000</span></div>
+      </div>
+    </section>
+
+    <section class="slide s4">
+      <div class="kicker">PREYONE HOME</div>
+      <h1>Built for Zimbabwe.<br><span class="c">Ready for Africa.</span></h1>
+      <p>Professional installation, local support, and a smart home that works the way you live.</p>
+      <div class="cta"><div class="btn">Book a Free Site Assessment</div><div class="url">homeautomate.preyone.com · WhatsApp +263 77 132 7202</div></div>
+    </section>
+
+    <div class="foot"><span>PREYONE TECHNOLOGIES</span><span>HARARE, ZIMBABWE</span></div>
+  </div>
+</body>
+</html>
