@@ -108,11 +108,11 @@ export default function Layout({ activeSection, onNavigate, workspace, onWorkspa
           </button>
           <div className="admin-nav-brand">
             <img
-              src="/images/preyonenoneglow-logo-zoom-800.webp"
+              src="/images/preyone-logo-white-name.png"
               alt="Preyone"
               className="admin-logo"
-              width={800}
-              height={400}
+              width={1200}
+              height={372}
               fetchPriority="high"
               decoding="async"
             />

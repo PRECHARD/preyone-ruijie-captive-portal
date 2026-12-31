@@ -69,7 +69,7 @@
 }
 
 .admin-logo {
-  height: 68px;
+  height: 72px;
   width: auto;
   filter: drop-shadow(0 0 8px rgba(168, 85, 247, 0.45)) drop-shadow(0 0 24px rgba(139, 92, 246, 0.5));
   animation: logoGlow 3.4s ease-in-out infinite;
@@ -691,7 +691,7 @@
     border-right: none;
   }
   .admin-logo {
-    height: 56px;
+    height: 60px;
   }
   .admin-nav-center {
     gap: 10px;
@@ -760,9 +760,9 @@
     background: none;
   }
   .admin-logo {
-    height: 42px;
+    height: 44px;
     width: auto;
-    max-width: 130px;
+    max-width: 180px;
     object-fit: contain;
     object-position: left center;
   }
