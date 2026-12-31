@@ -59,7 +59,7 @@ interface AuthContextValue {
   unlock: (password: string) => Promise<void>;
   /** "Stay signed in" on the warning dialog — slides the clock immediately. */
   staySignedIn: () => void;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -303,11 +303,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     hideWarning();
   }, [hideWarning]);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
     const token = getToken();
-    if (token) {
-      // Best-effort server-side revocation (kills active_sid + SSO cookie).
-      fetch('/api/admin/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+    // Await server revocation so the httpOnly SSO cookie is cleared before we
+    // drop local state. A fire-and-forget request can be lost on refresh,
+    // which leaves the cookie alive and lets /me restore the session.
+    try {
+      await fetch('/api/admin/auth/logout', {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'same-origin',
+      });
+    } catch {
+      // ignore network errors; local sign-out still proceeds
     }
     setConsoleLocked(false);
     lockedRef.current = false;
