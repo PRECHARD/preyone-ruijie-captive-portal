@@ -4,16 +4,21 @@ type LogoProps = {
   className?: string
 }
 
-export function Logo({ size = 60, wordmark = true, className }: LogoProps) {
+export function Logo({ size = 72, wordmark = true, className }: LogoProps) {
   return (
-    <div className={`flex items-center ${wordmark ? 'gap-3' : 'justify-center'} ${className ?? ''}`} style={{ height: '52px' }}>
+    <div
+      className={`flex items-center ${wordmark ? 'gap-3' : 'justify-center'} ${className ?? ''}`}
+      style={{ height: `${size}px` }}
+    >
       <img
         src="/images/preyone-logo-white-name.png"
         alt="Preyone"
-        width={80}
-        height={80}
+        width={1200}
+        height={372}
         className="shrink-0 object-contain"
         style={{ height: `${size}px`, width: 'auto' }}
+        loading="eager"
+        decoding="async"
       />
     </div>
   )
