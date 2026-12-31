@@ -181,7 +181,7 @@ async function loadOperatorRoster(
     return null;
   }
   const { rows } = await pool.query(
-    `SELECT id, full_name, email, role
+    `SELECT id, full_name, role
        FROM admin_users
       WHERE pin_hash IS NOT NULL AND approved = TRUE AND portal_company_id = $1
       ORDER BY full_name`,
@@ -309,7 +309,7 @@ router.post('/auth/set-pin', requireAdminAuth, requireCompany, async (req, res) 
   const { rows } = await pool.query(
     `UPDATE admin_users SET pin_hash = $1
       WHERE id = $2
-        AND (portal_company_id = $3 OR portal_company_id IS NULL)
+        AND portal_company_id = $3
       RETURNING id, full_name`,
     [hash, targetId, req.company!.id]
   );
@@ -426,9 +426,18 @@ router.post(
   }
 );
 
+const passwordResetLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many password reset requests. Please wait and try again.' },
+});
+
 /** Tenant-scoped password recovery for a team member. */
 router.post(
   '/cashiers/:id/password-reset',
+  passwordResetLimiter,
   requireAdminAuth,
   requireRole(...MANAGER_ROLES),
   requireCompany,
@@ -1941,7 +1950,7 @@ router.get('/documents/:id/events', async (req, res) => {
 // Generates 64-char random hardware token; upserts on device_id conflict.
 // Tenant-scoped to req.company and gated by the subscription guard
 // (plan device cap first, then subscription expiry).
-router.post('/devices/register', requireAdminAuth, async (req, res) => {
+router.post('/devices/register', requireAdminAuth, requireStaff, requireCompany, moduleAccess('pos'), async (req, res) => {
   const hardwareSerial = str(req.body?.hardware_serial);
   const deviceName = str(req.body?.device_name) || 'Unknown Device';
   const deviceType = str(req.body?.device_type) || 'tablet';
@@ -2012,7 +2021,7 @@ function isValidEd25519PublicKey(key: string): boolean {
   return /^[A-Za-z0-9+/=_-]+$/.test(key);
 }
 
-router.post('/devices/auto-register', requireAdminAuth, async (req, res) => {
+router.post('/devices/auto-register', requireAdminAuth, requireStaff, requireCompany, moduleAccess('pos'), async (req, res) => {
   const deviceUuid = str(req.body?.device_uuid);
   const devicePublicKey = str(req.body?.device_public_key);
   const deviceType = str(req.body?.device_type);
@@ -3199,32 +3208,39 @@ router.post('/documents/:id/issue-invoice', async (req, res) => {
       ]
     );
 
-    await client.query(
-      `INSERT INTO pos_document_events (document_id, company_id, event, detail, actor_id)
-       VALUES ($1,$2,'created',$3,$4)`,
-      [
-        invoice.id,
-        cid,
-        JSON.stringify({
-          docType: 'invoice',
-          total,
-          currency: invoice.currency,
-          sourceDocumentNumber: source.doc_number,
-        }),
-        req.adminUser?.id ?? null,
-      ]
-    ).catch(() => undefined);
+    await client.query('SAVEPOINT pos_doc_events');
+    try {
+      await client.query(
+        `INSERT INTO pos_document_events (document_id, company_id, event, detail, actor_id)
+         VALUES ($1,$2,'created',$3,$4)`,
+        [
+          invoice.id,
+          cid,
+          JSON.stringify({
+            docType: 'invoice',
+            total,
+            currency: invoice.currency,
+            sourceDocumentNumber: source.doc_number,
+          }),
+          req.adminUser?.id ?? null,
+        ]
+      );
 
-    await client.query(
-      `INSERT INTO pos_document_events (document_id, company_id, event, detail, actor_id)
-       VALUES ($1,$2,'converted',$3,$4)`,
-      [
-        source.id,
-        cid,
-        JSON.stringify({ invoiceId: invoice.id, invoiceNumber: invoice.doc_number }),
-        req.adminUser?.id ?? null,
-      ]
-    ).catch(() => undefined);
+      await client.query(
+        `INSERT INTO pos_document_events (document_id, company_id, event, detail, actor_id)
+         VALUES ($1,$2,'converted',$3,$4)`,
+        [
+          source.id,
+          cid,
+          JSON.stringify({ invoiceId: invoice.id, invoiceNumber: invoice.doc_number }),
+          req.adminUser?.id ?? null,
+        ]
+      );
+      await client.query('RELEASE SAVEPOINT pos_doc_events');
+    } catch (eventErr) {
+      await client.query('ROLLBACK TO SAVEPOINT pos_doc_events');
+      console.warn('POS document event insert skipped:', (eventErr as Error).message);
+    }
 
     await client.query('COMMIT');
     res.status(201).json({

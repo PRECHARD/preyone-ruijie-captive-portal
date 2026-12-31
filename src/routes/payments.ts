@@ -2271,12 +2271,12 @@ paymentsRouter.post('/pesepay/cancel', async (req: Request, res: Response) => {
   }
   let decoded: { intentId?: string; reference?: string; type?: string } | null = null;
   try {
-    decoded = jwt.verify(token, process.env.JWT_SECRET || '') as any;
+    decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] }) as any;
   } catch {
     res.status(401).json({ error: 'Invalid or missing payment token' });
     return;
   }
-  if (!decoded || decoded.intentId !== intentId) {
+  if (!decoded || decoded.intentId !== intentId || decoded.type !== 'pesepay-status') {
     res.status(401).json({ error: 'Invalid payment token' });
     return;
   }
@@ -2725,6 +2725,16 @@ export async function reconcilePesepayIntentById(intentId: string): Promise<{
   const ageMin = (Date.now() - new Date(intent.created_at).getTime()) / 60_000;
   const expiryMin = Math.max(2, Number(process.env.POS_PAYMENT_EXPIRY_MIN ?? 10));
 
+  const receivedAmount = check.amount;
+  const receivedCurrency = typeof check.currency === 'string' ? check.currency.trim().toUpperCase() : '';
+  const intentCurrency = String(intent.currency || '').trim().toUpperCase();
+  const amountMismatch =
+    receivedAmount !== undefined &&
+    receivedAmount !== null &&
+    Number.isFinite(Number(receivedAmount)) &&
+    Math.abs(Number(intent.amount) - Number(receivedAmount)) > 0.01;
+  const currencyMismatch = !!receivedCurrency && !!intentCurrency && receivedCurrency !== intentCurrency;
+
   if (!check.found) {
     // Not found yet is normal right after the prompt is pushed. Only close the
     // intent once the payment window has fully elapsed.
@@ -2749,6 +2759,27 @@ export async function reconcilePesepayIntentById(intentId: string): Promise<{
   const parsed = parsePesepayStatus(check.status);
 
   if (parsed.state === 'completed') {
+    if (amountMismatch || currencyMismatch) {
+      const reason = currencyMismatch
+        ? `Payment provider reported ${parsed.label} but currency ${receivedCurrency} did not match expected ${intentCurrency}.`
+        : `Payment provider reported ${parsed.label} but amount ${Number(receivedAmount).toFixed(2)} did not match expected ${Number(intent.amount).toFixed(2)}.`;
+      console.error('[payments] reconcile amount/currency mismatch', {
+        intentId: intent.id,
+        reference: intent.reference,
+        expectedAmount: intent.amount,
+        receivedAmount,
+        expectedCurrency: intentCurrency,
+        receivedCurrency,
+      });
+      await pool.query(
+        `UPDATE pesepay_intents
+            SET status = 'failed', failure_reason = $2, last_checked_at = NOW(),
+                check_count = check_count + 1
+          WHERE id = $1 AND status = 'pending'`,
+        [intent.id, reason]
+      );
+      return { status: 'failed', changed: true, providerStatus: parsed.label, failureReason: reason };
+    }
     const client = await pool.connect();
     try {
       await client.query('BEGIN');

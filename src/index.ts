@@ -74,7 +74,22 @@ import {
 const app = express();
 const PORT = process.env.PORT ?? 3000;
 
-app.set('trust proxy', 1);
+// Behind nginx/Cloudflare the real client IP must come from trusted proxy headers.
+// TRUST_PROXY controls Express trust proxy (number of hops, true/false, or subnet list).
+// Default 1 preserves the existing single-hop nginx setup; set TRUST_PROXY=2 (or a
+// trusted proxy list) when Cloudflare sits in front of nginx so req.ip is the client.
+const trustProxyEnv = process.env.TRUST_PROXY;
+const trustProxy: string | number | boolean =
+  trustProxyEnv === undefined
+    ? 1
+    : trustProxyEnv === 'true'
+      ? true
+      : trustProxyEnv === 'false'
+        ? false
+        : Number.isFinite(Number(trustProxyEnv))
+          ? Number(trustProxyEnv)
+          : trustProxyEnv;
+app.set('trust proxy', trustProxy);
 
 // Security headers (CSP + HSTS/nosniff/frameguard) live in one audited module:
 // src/middleware/security.ts. `formAction: ['*']` MUST stay — the captive
@@ -84,7 +99,9 @@ app.use(securityHeaders);
 // Cross-subdomain CORS: reflect only Preyone origins so the SSO cookie can be
 // sent (credentials) without opening the API up to third-party sites.
 const PREYONE_ORIGIN_RE = /^https:\/\/(?:[a-z0-9-]+\.)*preyone\.com(\/|$)/i;
-const isDevOrigin = (origin: string) => /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(\/|$)/.test(origin);
+const isDevOrigin = (origin: string) =>
+  process.env.NODE_ENV !== 'production' &&
+  /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(\/|$)/.test(origin);
 app.use(
   cors({
     origin(origin, callback) {
@@ -135,6 +152,10 @@ function requireJson(req: Request, res: Response, next: NextFunction): void {
 app.use('/api/admin', requireJson as any);
 app.use('/api/pos', requireJson as any);
 app.use('/api/subscription', requireJson as any);
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, service: 'preyone-portal', ts: new Date().toISOString() });
+});
 
 // ── Gateway routes (work on any host, registered before subdomain routing) ──
 app.use(gatewayRouter);
@@ -940,63 +961,74 @@ server.listen(PORT, () => {
     console.error('Ruijie voucher status sync failed to start:', err);
   }
 
-  if (process.env.ENABLE_SESSION_CLEANUP !== 'false') {
-    const intervalMinutes = Number(process.env.SESSION_CLEANUP_INTERVAL_MIN ?? 15);
-    scheduleSessionCleanup(intervalMinutes);
-    console.log(`Session cleanup scheduled every ${intervalMinutes} minute(s).`);
-  }
+  // In PM2 cluster mode every worker runs this file. Background jobs must run
+  // once per cluster unless they are explicitly safe/idempotent under concurrency.
+  const schedulerRole = process.env.SCHEDULER_ROLE || 'leader';
+  const instanceId = process.env.NODE_APP_INSTANCE;
+  const isLeaderWorker = instanceId === undefined || instanceId === '0';
+  const runBackgroundJobs = schedulerRole === 'all' || (schedulerRole !== 'off' && isLeaderWorker);
 
-  if (process.env.ENABLE_ACCESS_LOG_CLEANUP !== 'false') {
-    const intervalMinutes = Number(process.env.ACCESS_LOG_CLEANUP_INTERVAL_MIN ?? 60);
-    const retentionDays = Number(process.env.ACCESS_LOG_RETENTION_DAYS ?? 30);
-    scheduleAccessLogCleanup(intervalMinutes, retentionDays);
-    console.log(`Access log cleanup scheduled every ${intervalMinutes} minute(s), retaining ${retentionDays} day(s).`);
-  }
+  if (!runBackgroundJobs) {
+    console.log(`Background jobs skipped on worker ${instanceId ?? 'single'} (SCHEDULER_ROLE=${schedulerRole}).`);
+  } else {
+    if (process.env.ENABLE_SESSION_CLEANUP !== 'false') {
+      const intervalMinutes = Number(process.env.SESSION_CLEANUP_INTERVAL_MIN ?? 15);
+      scheduleSessionCleanup(intervalMinutes);
+      console.log(`Session cleanup scheduled every ${intervalMinutes} minute(s).`);
+    }
 
-  if (process.env.ENABLE_HANDOVER_REMINDERS !== 'false') {
-    const intervalMinutes = Number(process.env.HANDOVER_REMINDER_INTERVAL_MIN ?? 60);
-    scheduleHandoverReminders(intervalMinutes);
-    console.log(`Handover reminders scheduled every ${intervalMinutes} minute(s).`);
-  }
+    if (process.env.ENABLE_ACCESS_LOG_CLEANUP !== 'false') {
+      const intervalMinutes = Number(process.env.ACCESS_LOG_CLEANUP_INTERVAL_MIN ?? 60);
+      const retentionDays = Number(process.env.ACCESS_LOG_RETENTION_DAYS ?? 30);
+      scheduleAccessLogCleanup(intervalMinutes, retentionDays);
+      console.log(`Access log cleanup scheduled every ${intervalMinutes} minute(s), retaining ${retentionDays} day(s).`);
+    }
 
-  // Hybrid multi-tier voucher alerts (80% / 95%). In-process timer; the
-  // (voucher, tier) claim in the DB makes it exactly-once across clusters.
-  startVoucherMonitor();
-  startPendingPaymentMonitor();
+    if (process.env.ENABLE_HANDOVER_REMINDERS !== 'false') {
+      const intervalMinutes = Number(process.env.HANDOVER_REMINDER_INTERVAL_MIN ?? 60);
+      scheduleHandoverReminders(intervalMinutes);
+      console.log(`Handover reminders scheduled every ${intervalMinutes} minute(s).`);
+    }
 
-  // CEO ledger notices: queue rows are written by the sale hooks; this
-  // worker drains them with retries. Disable with CEO_NOTICE_DISPATCH_DISABLED=1.
-  startCeoNoticeDispatcher();
+    // Hybrid multi-tier voucher alerts (80% / 95%). In-process timer; the
+    // (voucher, tier) claim in the DB makes it exactly-once across clusters.
+    startVoucherMonitor();
+    startPendingPaymentMonitor();
 
-  // Keep a small pre-minted Ruijie stock per active tier. The advisory lock
-  // makes the sweep safe across all PM2 cluster workers.
-  startVoucherPoolWorker();
+    // CEO ledger notices: queue rows are written by the sale hooks; this
+    // worker drains them with retries. Disable with CEO_NOTICE_DISPATCH_DISABLED=1.
+    startCeoNoticeDispatcher();
 
-  // Support inbox acknowledgement: off unless SUPPORT_IMAP_* is configured.
-  startSupportInboxWorker();
+    // Keep a small pre-minted Ruijie stock per active tier. The advisory lock
+    // makes the sweep safe across all PM2 cluster workers.
+    startVoucherPoolWorker();
 
-  // Month-End / Staff report email: 3rd of every month at 08:00 (previous
-  // month), with an hourly catch-up so a restart cannot skip a month.
-  startReportScheduler();
+    // Support inbox acknowledgement: off unless SUPPORT_IMAP_* is configured.
+    startSupportInboxWorker();
 
-  // Re-check abandoned Pesepay checkouts so a paid customer still gets their
-  // voucher when both the webhook and the browser tab went away.
-  try {
-    startPaymentReconciliation();
-  } catch (err) {
-    console.error('Payment reconciliation failed to start:', err);
-  }
+    // Month-End / Staff report email: 3rd of every month at 08:00 (previous
+    // month), with an hourly catch-up so a restart cannot skip a month.
+    startReportScheduler();
 
-  // 3-tier subscription dunning: 3-day warning, 1-day urgent notice and
-  // suspension on expiry, every day at midnight.
-  if (process.env.ENABLE_SUBSCRIPTION_CRON !== 'false') {
-    scheduleSubscriptionCron();
-    console.log('Subscription dunning scheduled daily at midnight.');
-  }
+    // Re-check abandoned Pesepay checkouts so a paid customer still gets their
+    // voucher when both the webhook and the browser tab went away.
+    try {
+      startPaymentReconciliation();
+    } catch (err) {
+      console.error('Payment reconciliation failed to start:', err);
+    }
 
-  // Starlink plan renewals: issue renewal invoices 3 days before each due date.
-  if (process.env.ENABLE_SUBSCRIPTION_CRON !== 'false') {
-    scheduleStarlinkRenewals();
+    // 3-tier subscription dunning: 3-day warning, 1-day urgent notice and
+    // suspension on expiry, every day at midnight.
+    if (process.env.ENABLE_SUBSCRIPTION_CRON !== 'false') {
+      scheduleSubscriptionCron();
+      console.log('Subscription dunning scheduled daily at midnight.');
+    }
+
+    // Starlink plan renewals: issue renewal invoices 3 days before each due date.
+    if (process.env.ENABLE_SUBSCRIPTION_CRON !== 'false') {
+      scheduleStarlinkRenewals();
+    }
   }
 });
 

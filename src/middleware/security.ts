@@ -190,6 +190,19 @@ function isExempt(path: string): boolean {
   return RATE_LIMIT_EXEMPT.some((re) => re.test(path));
 }
 
+function clientIp(req: Request): string {
+  // When trust proxy is correctly configured, req.ip is the real client.
+  // Only honor forwarding headers when Express is configured to trust a proxy.
+  const trustProxy = req.app?.get?.('trust proxy');
+  if (trustProxy) {
+    const cf = String(req.headers['cf-connecting-ip'] || '').trim();
+    if (cf) return cf;
+    const real = String(req.headers['x-real-ip'] || '').trim();
+    if (real) return real;
+  }
+  return String(req.ip || req.socket?.remoteAddress || 'unknown');
+}
+
 function isSanitizeExempt(path: string): boolean {
   return SANITIZE_EXEMPT.some((re) => re.test(path));
 }
@@ -212,23 +225,35 @@ export const API_RATE_LIMIT_OPTIONS = {
   max: intFromEnv(process.env.API_RATE_LIMIT_PER_MIN, 1000, 60),
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req: Request) => clientIp(req),
   skip: (req: Request) => isExempt(requestPath(req)),
   message: { error: 'Too many requests. Please slow down and retry.', retryable: true },
 } as const;
 
 export const apiRateLimit: RequestHandler = rateLimit(API_RATE_LIMIT_OPTIONS as any);
 
+function rateLimitActor(req: any): string {
+  const auth = String(req.headers?.authorization || '');
+  if (req.adminUser?.id) return `admin:${req.adminUser.id}`;
+  // When mounted before auth middleware, use a bearer-token fingerprint so users
+  // sharing one NAT/edge IP do not consume the same bucket.
+  if (auth.startsWith('Bearer ') && auth.length > 20) {
+    return `admin-token:${auth.slice(-24)}`;
+  }
+  return `admin-ip:${req.ip}`;
+}
+
 /**
  * Stricter ceiling for the authenticated admin/v1 surfaces. Keyed by admin id
- * once the token has been decoded, otherwise by IP, so one runaway tab cannot
- * exhaust the budget for the whole company.
+ * once the token has been decoded, otherwise by a bearer-token fingerprint/IP.
+ * Note: mount after auth when possible for true per-user enforcement.
  */
 export const ADMIN_RATE_LIMIT_OPTIONS = {
   windowMs: 60 * 1000,
   max: intFromEnv(process.env.ADMIN_RATE_LIMIT_PER_MIN, 600, 60),
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req: any) => `admin:${req.adminUser?.id || req.ip}`,
+  keyGenerator: (req: any) => rateLimitActor(req),
   message: { error: 'Too many admin requests. Please wait a moment.', retryable: true },
 } as const;
 
