@@ -105,8 +105,8 @@ export function MarketingNav({
             className="ha-logo"
             src="/images/P-White@4x.png"
             alt="Preyone"
-            width={400}
-            height={100}
+            width={560}
+            height={140}
             decoding="async"
           />
           <span className="ha-brand-divider" aria-hidden />

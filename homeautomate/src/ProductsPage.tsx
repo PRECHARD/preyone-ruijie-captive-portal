@@ -69,8 +69,8 @@ export function ProductsPage({
 
         <div className="ha-tier-grid">
           {PACKAGES.map((tier) => (
-            <article className={`ha-tier-card${tier.featured ? ' is-featured' : ''}`} key={tier.id}>
-              {tier.featured && <span className="ha-tier-badge">Most complete</span>}
+            <article className={`ha-tier-card${tier.featured || tier.badge ? ' is-featured' : ''}`} key={tier.id}>
+              {tier.badge && <span className="ha-tier-badge">{tier.badge}</span>}
               <span className="ha-eyebrow"><span className="ha-pulse" /> {tier.level}</span>
               <h3>{tier.name}</h3>
               <p className="ha-tier-best">{tier.bestFor}</p>

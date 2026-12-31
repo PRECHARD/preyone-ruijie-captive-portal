@@ -282,15 +282,15 @@
   filter: brightness(1.18) drop-shadow(0 0 16px rgba(34, 211, 238, 0.55)) drop-shadow(0 0 34px rgba(0, 240, 255, 0.24));
 }
 .ha-brand--nav .ha-logo {
-  height: 100px;
-  max-width: 420px;
-  margin-block: -18px;
+  height: 140px;
+  max-width: 520px;
+  margin-block: -38px;
   filter: brightness(0) invert(1) drop-shadow(0 0 18px rgba(255, 255, 255, 0.2));
-  transition: height 0.24s ease, filter 0.24s ease;
+  transition: height 0.24s ease, filter 0.24s ease, margin 0.24s ease;
 }
 .ha-nav.is-scrolled .ha-brand--nav .ha-logo {
-  height: 88px;
-  margin-block: -14px;
+  height: 110px;
+  margin-block: -26px;
   filter: brightness(0) invert(1) drop-shadow(0 0 16px rgba(255, 255, 255, 0.24));
 }
 .ha-brand-divider {

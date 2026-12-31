@@ -17,6 +17,7 @@ export interface PackageTier {
   leadTime?: string;
   features: string[];
   featured?: boolean;
+  badge?: string;
   cta: string;
 }
 
@@ -67,6 +68,7 @@ export const PACKAGES: PackageTier[] = [
       'Smart window frosting — go from clear to frosted instantly',
     ],
     featured: true,
+    badge: 'Most complete',
     cta: 'Go Premium',
   },
   {
@@ -88,6 +90,7 @@ export const PACKAGES: PackageTier[] = [
       'Custom scenes for family, staff, entertaining and away mode',
       'Priority commissioning, tuning and aftercare support',
     ],
+    badge: 'Most complete',
     cta: 'Choose Executive',
   },
   {
@@ -109,6 +112,7 @@ export const PACKAGES: PackageTier[] = [
       'White-glove installation, commissioning and household training',
       'Dedicated Preyone support and optimisation plan',
     ],
+    badge: 'Totally complete',
     cta: 'Choose Diamond',
   },
 ]
