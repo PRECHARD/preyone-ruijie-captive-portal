@@ -1,102 +1,49 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Preyone Launcher</title>
+    <title>Preyone</title>
     <style>
-      :root {
-        --bg: #081014;
-        --bg2: #0f1820;
-        --card: rgba(17, 26, 34, 0.88);
-        --line: rgba(120, 160, 180, 0.18);
-        --text: #eef6f8;
-        --muted: #9ab0ba;
-        --cyan: #19d3e6;
-        --mint: #43e7a5;
-        --shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
-      }
-      * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        min-height: 100vh;
-        color: var(--text);
-        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-        background:
-          radial-gradient(900px 500px at 15% 10%, rgba(25, 211, 230, 0.16), transparent 60%),
-          radial-gradient(800px 500px at 85% 20%, rgba(67, 231, 165, 0.12), transparent 60%),
-          linear-gradient(180deg, var(--bg), #05090c 100%);
-        display: grid;
-        place-items: center;
-        padding: 32px;
-      }
-      .shell {
-        width: min(980px, 100%);
-        background: linear-gradient(180deg, rgba(16,24,31,0.96), rgba(10,16,21,0.96));
-        border: 1px solid var(--line);
-        border-radius: 28px;
-        box-shadow: var(--shadow);
-        padding: 36px;
-      }
-      .eyebrow {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        color: #bceff5;
-        font-size: 12px;
-        font-weight: 700;
-        letter-spacing: 0.22em;
-        text-transform: uppercase;
-      }
-      .eyebrow::before {
-        content: "";
-        width: 10px;
-        height: 10px;
-        border-radius: 999px;
-        background: linear-gradient(135deg, var(--cyan), var(--mint));
-        box-shadow: 0 0 0 6px rgba(25, 211, 230, 0.08);
-      }
-      h1 { margin: 16px 0 10px; font-size: clamp(32px, 5vw, 52px); line-height: 1.02; letter-spacing: -0.03em; }
-      .sub { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.7; max-width: 720px; }
-      .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 30px; }
-      .card {
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-radius: 22px;
-        padding: 26px;
-        text-align: left;
-        cursor: pointer;
-        transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
-        min-height: 220px;
-      }
-      .card:hover { transform: translateY(-2px); border-color: rgba(25,211,230,.38); box-shadow: 0 16px 40px rgba(0,0,0,.28); }
-      .card:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
-      .badge {
-        display: inline-block;
-        padding: 7px 10px;
-        border-radius: 999px;
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: .12em;
-        text-transform: uppercase;
-      }
-      .badge.pos { color: #7ef2d0; background: rgba(67,231,165,.1); border: 1px solid rgba(67,231,165,.2); }
-      .badge.invoice { color: #8feaf3; background: rgba(25,211,230,.1); border: 1px solid rgba(25,211,230,.2); }
-      .name { display: block; margin-top: 18px; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; color: var(--text); }
-      .desc { display: block; margin-top: 10px; color: var(--muted); font-size: 14px; line-height: 1.75; max-width: 320px; }
-      .url { display: block; margin-top: 22px; color: #cfe7ec; font-size: 12px; font-family: Consolas, ui-monospace, monospace; word-break: break-all; }
-      .actions { margin-top: 26px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-      label { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; cursor: pointer; }
-      input[type="checkbox"] { width: 18px; height: 18px; accent-color: #19d3e6; }
-      .hint { color: #7f97a1; font-size: 12px; }
-      @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .shell { padding: 24px; } }
+      :root { --bg:#081014; --card:rgba(17,26,34,.9); --line:rgba(120,160,180,.18); --text:#eef6f8; --muted:#9ab0ba; --cyan:#19d3e6; --mint:#43e7a5; }
+      *{box-sizing:border-box}
+      body{margin:0;min-height:100vh;color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,sans-serif;background:radial-gradient(900px 500px at 15% 10%,rgba(25,211,230,.16),transparent 60%),radial-gradient(800px 500px at 85% 20%,rgba(67,231,165,.12),transparent 60%),linear-gradient(180deg,var(--bg),#05090c 100%);display:grid;place-items:center;padding:32px}
+      .shell{width:min(980px,100%);background:linear-gradient(180deg,rgba(16,24,31,.96),rgba(10,16,21,.96));border:1px solid var(--line);border-radius:28px;box-shadow:0 24px 80px rgba(0,0,0,.45);padding:36px}
+      .brand{display:flex;align-items:center;gap:16px;margin-bottom:10px}
+      .brand img{width:56px;height:56px;object-fit:contain;border-radius:14px}
+      .brand-name{font-size:14px;font-weight:800;letter-spacing:.22em;text-transform:uppercase;color:#cfeef4}
+      h1{margin:16px 0 10px;font-size:clamp(32px,5vw,52px);line-height:1.02;letter-spacing:-.03em}
+      .sub{margin:0;color:var(--muted);font-size:16px;line-height:1.7;max-width:720px}
+      .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:30px}
+      .card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:26px;text-align:left;cursor:pointer;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease;min-height:220px}
+      .card:hover{transform:translateY(-2px);border-color:rgba(25,211,230,.38);box-shadow:0 16px 40px rgba(0,0,0,.28)}
+      .badge{display:inline-block;padding:7px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+      .badge.pos{color:#7ef2d0;background:rgba(67,231,165,.1);border:1px solid rgba(67,231,165,.2)}
+      .badge.invoice{color:#8feaf3;background:rgba(25,211,230,.1);border:1px solid rgba(25,211,230,.2)}
+      .name{display:block;margin-top:18px;font-size:30px;font-weight:800;letter-spacing:-.02em;color:var(--text)}
+      .desc{display:block;margin-top:10px;color:var(--muted);font-size:14px;line-height:1.75;max-width:320px}
+      .url{display:block;margin-top:22px;color:#cfe7ec;font-size:12px;font-family:Consolas,ui-monospace,monospace;word-break:break-all}
+      .actions{margin-top:26px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+      label{display:inline-flex;align-items:center;gap:10px;color:var(--muted);font-size:14px;cursor:pointer}
+      input[type="checkbox"]{width:18px;height:18px;accent-color:#19d3e6}
+      .footer{margin-top:28px;padding-top:18px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#7f97a1;font-size:12px}
+      .footer a{color:#9fdde6;text-decoration:none}
+      .footer a:hover{text-decoration:underline}
+      .links{display:flex;gap:16px}
+      @media (max-width:760px){.grid{grid-template-columns:1fr}.shell{padding:24px}}
     </style>
   </head>
   <body>
     <main class="shell">
-      <div class="eyebrow">Preyone</div>
+      <div class="brand">
+        <img src="../assets/icon.png" alt="Preyone logo" />
+        <div>
+          <div class="brand-name">Preyone</div>
+          <div style="color:#7f97a1;font-size:12px;margin-top:4px;">Business Software Platform</div>
+        </div>
+      </div>
       <h1>Choose a workspace</h1>
-      <p class="sub">Open Point of Sale for till and checkout operations, or Invoice for quotes, invoices, receipts, and billing. You can change this choice later from the launcher settings.</p>
+      <p class="sub">Open Point of Sale for till and checkout operations, or Invoice for quotes, invoices, receipts, and billing. Your choice can be remembered on this device.</p>
 
       <div class="grid">
         <button class="card" id="open-pos" type="button">
@@ -105,7 +52,6 @@
           <span class="desc">Sell, take payments, print receipts, manage shifts, and run day-to-day counter operations.</span>
           <span class="url" id="pos-url"></span>
         </button>
-
         <button class="card" id="open-invoice" type="button">
           <span class="badge invoice">Billing / Documents</span>
           <span class="name">Preyone Invoice</span>
@@ -115,8 +61,16 @@
       </div>
 
       <div class="actions">
-        <label><input type="checkbox" id="remember" /> Remember my choice on this computer</label>
-        <div class="hint">First launch shows this chooser. Use Ctrl+Shift+L inside the app window to return here.</div>
+        <label><input type="checkbox" id="remember" /> Remember my choice on this device</label>
+        <div style="color:#7f97a1;font-size:12px;">Ctrl+Shift+L returns to this launcher.</div>
+      </div>
+
+      <div class="footer">
+        <div>© 2026 Preyone (Pvt) Ltd. All rights reserved.</div>
+        <div class="links">
+          <a href="#" id="terms-link">Terms & Conditions</a>
+          <a href="https://preyone.com" target="_blank" rel="noreferrer">preyone.com</a>
+        </div>
       </div>
     </main>
     <script src="./launcher.js"></script>

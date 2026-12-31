@@ -1,4 +1,4 @@
-(async function () {
+﻿(async function () {
   const state = await window.preyoneLauncher.getState();
   const apps = state.apps || {};
   document.getElementById('pos-url').textContent = apps.pos ? apps.pos.url : '';
@@ -12,6 +12,8 @@
 
   document.getElementById('open-pos').addEventListener('click', () => open('pos'));
   document.getElementById('open-invoice').addEventListener('click', () => open('invoice'));
+  const terms = document.getElementById('terms-link');
+  if (terms) terms.addEventListener('click', async (e) => { e.preventDefault(); await window.preyoneLauncher.showTerms(); });
 
   window.addEventListener('keydown', async (e) => {
     if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'l') {

@@ -1,9 +1,10 @@
-package com.preyone.launcher
+﻿package com.preyone.launcher
 
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
@@ -16,10 +17,15 @@ class MainActivity : AppCompatActivity() {
         val remember = findViewById<CheckBox>(R.id.rememberChoice)
         val posBtn = findViewById<Button>(R.id.openPos)
         val invoiceBtn = findViewById<Button>(R.id.openInvoice)
+        val terms = findViewById<TextView>(R.id.termsLink)
 
         val saved = prefs.getString("last_app", null)
         val remembered = prefs.getBoolean("remember_choice", false)
         remember.isChecked = remembered
+
+        terms.setOnClickListener {
+            startActivity(Intent(this, TermsActivity::class.java))
+        }
 
         if (saved != null && remembered && savedIntent(saved) != null) {
             startActivity(savedIntent(saved))

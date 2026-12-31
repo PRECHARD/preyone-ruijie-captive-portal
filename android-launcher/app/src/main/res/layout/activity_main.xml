@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -14,13 +14,21 @@
         android:orientation="vertical"
         android:padding="24dp">
 
+        <ImageView
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:src="@drawable/preyone_logo"
+            android:contentDescription="Preyone logo" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
             android:text="PREYONE"
             android:textColor="#8FEAF3"
             android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:letterSpacing="0.2" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -64,6 +72,23 @@
             android:layout_marginTop="16dp"
             android:text="Remember my choice on this device"
             android:textColor="#CFE7EC" />
+
+        <TextView
+            android:id="@+id/termsLink"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Terms &amp; Conditions"
+            android:textColor="#8FEAF3"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="© 2026 Preyone (Pvt) Ltd"
+            android:textColor="#7F97A1"
+            android:textSize="12sp" />
     </LinearLayout>
 
 </LinearLayout>

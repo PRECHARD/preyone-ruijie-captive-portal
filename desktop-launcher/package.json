@@ -1,15 +1,16 @@
 {
   "name": "preyone-desktop-launcher",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "Preyone desktop launcher for POS and Invoice",
+  "description": "Preyone Desktop - POS and Invoice launcher by Preyone (Pvt) Ltd",
   "main": "src/main.js",
-  "author": "Preyone",
+  "author": "Preyone (Pvt) Ltd <support@preyone.com>",
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
     "pack": "electron-builder --dir",
-    "dist": "electron-builder"
+    "dist": "electron-builder --win nsis",
+    "dist:portable": "electron-builder --win portable"
   },
   "devDependencies": {
     "electron": "^31.7.7",
@@ -17,25 +18,34 @@
   },
   "build": {
     "appId": "com.preyone.launcher",
-    "productName": "Preyone Launcher",
+    "productName": "Preyone",
+    "copyright": "Copyright © 2026 Preyone (Pvt) Ltd",
     "files": [
       "src/**/*",
       "assets/**/*",
       "package.json"
     ],
     "directories": {
-      "output": "dist"
+      "output": "dist",
+      "buildResources": "assets"
     },
     "win": {
+      "icon": "assets/icon.png",
       "signAndEditExecutable": false,
       "target": [
-        "nsis",
-        "portable"
+        "nsis"
       ]
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Preyone",
+      "license": "assets/TERMS.txt"
     }
   }
 }
