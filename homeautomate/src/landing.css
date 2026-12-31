@@ -253,7 +253,7 @@
   gap: 22px;
   width: min(1240px, calc(100% - 48px));
   margin-inline: auto;
-  padding: 13px 0;
+  padding: 6px 0;
 }
 
 .ha-brand { display: inline-flex; align-items: center; gap: 12px; }
@@ -282,13 +282,13 @@
   filter: brightness(1.18) drop-shadow(0 0 16px rgba(34, 211, 238, 0.55)) drop-shadow(0 0 34px rgba(0, 240, 255, 0.24));
 }
 .ha-brand--nav .ha-logo {
-  height: 68px;
-  max-width: 330px;
+  height: 80px;
+  max-width: 360px;
   filter: brightness(0) invert(1) drop-shadow(0 0 18px rgba(255, 255, 255, 0.2));
   transition: height 0.24s ease, filter 0.24s ease;
 }
 .ha-nav.is-scrolled .ha-brand--nav .ha-logo {
-  height: 60px;
+  height: 72px;
   filter: brightness(0) invert(1) drop-shadow(0 0 16px rgba(255, 255, 255, 0.24));
 }
 .ha-brand-divider {

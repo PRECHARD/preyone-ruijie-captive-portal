@@ -103,10 +103,10 @@ export function MarketingNav({
           <span className="ha-brand-glow" aria-hidden />
           <img
             className="ha-logo"
-            src="/images/preyonenoneglow-logo-400.png"
+            src="/images/P-White@4x.png"
             alt="Preyone"
-            width={220}
-            height={47}
+            width={320}
+            height={80}
             decoding="async"
           />
           <span className="ha-brand-divider" aria-hidden />

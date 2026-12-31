@@ -1,14 +1,14 @@
 {
     "lock":  "home-carbon-control-room-genre",
-    "lockedAt":  "2026-12-30T16:30:00.000Z",
-    "reason":  "User-approved freeze of the Preyone Home (homeautomate.preyone.com) carbon control-room design: carbon/graphite surfaces, electric cyan (#22d3ee) signal color, sky depth, amber energy/warning accent, signal-green live states, Space Grotesk display type + JetBrains Mono telemetry type. Locked after deployment and end-to-end verification on 2026-12-12. Re-locked after approved catalogue/pricing/showcase/signup/verify/reset/dashboard filter expansion. Re-locked after approved unified-spinner, white auth-logo and real house photography pass. Re-locked after approved Zimbabwe/Africa SEO content, visible FAQ, lead-capture form, scene manager and telemetry-chart pass. Re-locked 2026-12-30 after explicit user approval to unlock for UI/UX polish: improved auth/login/create-account logo presentation, premium auth card/layout, and motion delicacy across landing/auth/dashboard surfaces (cyan/carbon genre preserved; no palette/typography change).",
+    "lockedAt":  "2026-12-31T00:00:00.000Z",
+    "reason":  "User-approved freeze of the Preyone Home (homeautomate.preyone.com) carbon control-room design. Re-locked 2026-12-31 after explicit user approval to update navbar logo to P. White mark (80px) without increasing navbar size (cyan/carbon genre preserved). Prior locks: 2026-12-12 deploy/verification, catalogue/pricing/showcase/signup/verify/reset/dashboard expansion, unified-spinner/white-auth-logo/real-house-photography pass, Zimbabwe/Africa SEO/FAQ/lead-capture/scene-manager/telemetry-chart pass, 2026-12-30 UI/UX polish (auth/home logo, motion delicacy).",
     "unlock":  "Explicit user approval required. Update this manifest with the new SHA-256 hashes in the same change that unlocks it.",
     "hashNote":  "Hashes are SHA-256 of LF-normalized bytes (CRLF-insensitive), so Windows and Linux checkouts agree. Verify with: npm run verify:home-genre-lock",
     "files":  {
                   "homeautomate/index.html":  "04b75cbf4ca928b692dbe9f5fe4ba70bc56e0dfc3604ef866ff4484256ceab90",
                   "homeautomate/src/main.tsx":  "63692395b744974ab1ff11fbcef81d00784f425e3a736b464290976460c33f7c",
                   "homeautomate/src/styles.css":  "1b96dbd5121f1e3fea7093de072fc7dc16f1e0f4faad8f26704782a9e99dbef3",
-                  "homeautomate/src/landing.css":  "df2325e8066d59629d33a33baa98ca0e075f518058d9d8a9e2fce9c9cb4a163d",
+                  "homeautomate/src/landing.css":  "3d552e11e6c01b31018db0f1e81c4f72565b56574d8ecb0386acf8d42314e140",
                   "homeautomate/src/theme.ts":  "39f1fbbcc9a6acfba420103b1b08c762dfb14fea09323abc54fa90e38f186a77"
               }
 }
