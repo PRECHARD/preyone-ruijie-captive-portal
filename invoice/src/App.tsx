@@ -46,6 +46,7 @@ import SettingsPage from './pages/Settings';
 import AccountingPage from './pages/Accounting';
 import DashboardPage, { type DocumentAction } from './pages/Dashboard';
 import UpgradeModal from './components/UpgradeModal';
+import { WhatsAppFab } from './components/WhatsAppFab';
 import './document.css';
 import './glass-theme.css';
 
@@ -4809,6 +4810,7 @@ export default function App() {
           onChanged={refreshAll}
         />
       )}
+      <WhatsAppFab />
     </div>
   );
 }

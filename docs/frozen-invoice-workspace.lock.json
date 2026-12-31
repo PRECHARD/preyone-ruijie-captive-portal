@@ -30,7 +30,7 @@
     "invoice/public/fonts/Poppins-Medium.woff2": "cd36de204aca2d5fa263a731f7c20009b5e3d754ba1f1e03c33e93a48f3e7446",
     "invoice/public/fonts/Poppins-Regular.woff2": "7d93459d86585bfcdbb7e0376056226adb25821ee54b96236fe2123e9560929f",
     "invoice/public/fonts/Poppins-SemiBold.woff2": "f4e80d9dfd374d02989b87a27b5ed4cb78fbb177c27f1478e9a8b0afb7513149",
-    "invoice/src/App.tsx": "e64c4a66b14ded3135679498567012bb3babec564b6b81291a091daa51bb1674",
+    "invoice/src/App.tsx": "973e11f93edaf254b35eacca3a12e78b31769ec7d7c97b27770b36bd81f612bc",
     "invoice/src/ConfirmDialog.tsx": "5ab45be9d1b85fd2415f6e6ff740c603bd731defaf934fd88f289ea31c67649a",
     "invoice/src/components/Modal.tsx": "47d3ac67d9f9761d31ec54bc713087af753337fed959057381b9e6120201c49f",
     "invoice/src/DocumentSheet.tsx": "b44e905649bc340e66e2321cca7981074e7c5f32f6135a7798aae45c2f77074a",
@@ -56,7 +56,7 @@
     "invoice/src/plans.ts": "39496e2d6663386e4be59bf0b0bfc4221c341a9a642a9d12f04538a1e6d1a4b3",
     "invoice/src/responsive.css": "26be8acbbf28e74fcf21dd969419f2751e49888282e80d411541355ca1a8685b",
     "invoice/src/settings.css": "c2d8e5724437fe88cd46bba342dcaaa1bdd11a9a5bb73fd5db6ce215cbc5969c",
-    "invoice/src/styles.css": "6b7d87a9b4e54c29255ff624b5f42fba349740f5d502faad2cba356d0ac84f86",
+    "invoice/src/styles.css": "304ff522ce6cc081d6271acc7bf07f6dfcfa6c0f3d017df0140a966f6b2b4e50",
     "invoice/src/theme.ts": "7db4aa39beb846946410f49c9da9627ebdd742a82a8e9e9f00cce8b11897562e",
     "invoice/src/themeMode.ts": "983a7b02f5725c4dd98e28d1f6a275a9dfa34fec6cc248bd0ce16c86889e1299",
     "invoice/src/upgradeCheckout.css": "73b207018e6036c47494d2f99884c23ecc51bf3d984994fbf12fba13771fcef6",
@@ -78,7 +78,9 @@
     "shared/ui/src/Toast.tsx": "d6a03142cdcad8a36810aa20078abef3bfbc7177111ff0a813dc11a7ec97e879",
     "shared/ui/src/StatusBadge.tsx": "bcfe935388e82e4222f3fbe1fb31d53ffe67f3316d581cf503c5b02963165395",
     "shared/ui/src/Button.tsx": "1bab9f8772838c529e4df0b8d1ea4ad8e654f55dfa56eaa99ef8a4b1960aa559",
-    "shared/ui/src/Input.tsx": "f34596df35d580ea23c8fe291325222f686971d2a33ce043b54268be4c898640"
+    "shared/ui/src/Input.tsx": "f34596df35d580ea23c8fe291325222f686971d2a33ce043b54268be4c898640",
+    "invoice/src/components/WhatsAppFab.tsx": "0455ed04f35009a414d21af1da721d6e1c96680e186bf837c31cef79ca8b1217"
   },
-  "phase2Approval": "2026-12-13: user approved moving to Phase 2. Typography (self-hosted Poppins, type-scale tokens, 12px floor), SVG icons replacing glyph actions, accent restraint, register/dashboard skeletons, search clear button, mobile slide-over navigation. No calculation, numbering, payment-rail or A4 changes; receipt/A4 print densities excluded from the type floor."
+  "phase2Approval": "2026-12-13: user approved moving to Phase 2. Typography (self-hosted Poppins, type-scale tokens, 12px floor), SVG icons replacing glyph actions, accent restraint, register/dashboard skeletons, search clear button, mobile slide-over navigation. No calculation, numbering, payment-rail or A4 changes; receipt/A4 print densities excluded from the type floor.",
+  "whatsAppFabApproval": "2026-12-31: user approved adding the floating WhatsApp FAB (same as site) to POS and Invoice; no calculation, numbering, payment-rail or A4 changes."
 }

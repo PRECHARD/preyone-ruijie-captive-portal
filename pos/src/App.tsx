@@ -24,6 +24,7 @@ import UpgradeModal from './components/UpgradeModal';
 import { applyCssVars } from './theme';
 import Icon from './components/Icon';
 import SharedToast from '../../shared/ui/src/Toast';
+import { WhatsAppFab } from './components/WhatsAppFab';
 import { formatMoney } from './utils/money';
 
 export interface Toast {
@@ -534,6 +535,7 @@ export default function App() {
       )}
 
       <SharedToast toast={toast} onDismiss={dismissToast} />
+      <WhatsAppFab />
     </>
   );
 }
