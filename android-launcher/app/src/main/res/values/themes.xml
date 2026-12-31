@@ -3,5 +3,13 @@
         <item name="android:statusBarColor">#081014</item>
         <item name="android:navigationBarColor">#081014</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#081014</item>
+    </style>
+
+    <style name="Theme.PreyoneLauncher.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#081014</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/preyone_logo</item>
+        <item name="windowSplashScreenAnimationDuration">300</item>
+        <item name="postSplashScreenTheme">@style/Theme.PreyoneLauncher</item>
     </style>
 </resources>

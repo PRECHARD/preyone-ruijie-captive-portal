@@ -1,3 +1,4 @@
-﻿<resources>
+<resources>
     <string name="app_name">Preyone</string>
+    <color name="ic_launcher_background">#081014</color>
 </resources>
