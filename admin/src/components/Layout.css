@@ -77,7 +77,7 @@
 
 .admin-logo {
   display: block;
-  height: 100px;
+  height: 120px;
   width: auto;
   max-width: 100%;
   filter: drop-shadow(0 0 8px rgba(168, 85, 247, 0.45)) drop-shadow(0 0 24px rgba(139, 92, 246, 0.5));
@@ -700,7 +700,7 @@
     border-right: none;
   }
   .admin-logo {
-    height: 80px;
+    height: 96px;
   }
   .admin-nav-center {
     gap: 10px;
@@ -738,7 +738,7 @@
 
 @media (max-width: 768px) {
   :root {
-    --nav-height: 76px;
+    --nav-height: 84px;
   }
   /* Single-row flex header: hamburger + logo far-left, compact tabs in the
      middle, user pill pinned far-right. Nothing wraps or overflows. */
@@ -769,9 +769,9 @@
     background: none;
   }
   .admin-logo {
-    height: 60px;
+    height: 72px;
     width: auto;
-    max-width: 220px;
+    max-width: 240px;
     object-fit: contain;
     object-position: left center;
   }

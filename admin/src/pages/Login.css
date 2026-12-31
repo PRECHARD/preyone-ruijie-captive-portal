@@ -82,9 +82,9 @@
 
 .auth-aside-logo {
   display: block;
-  height: 72px;
+  height: 96px;
   width: auto;
-  max-width: min(320px, 100%);
+  max-width: min(420px, 100%);
   object-fit: contain;
   margin-bottom: 34px;
   filter: drop-shadow(0 0 18px rgba(106, 13, 173, 0.25));
@@ -201,7 +201,7 @@
 
 .auth-logo {
   display: block;
-  height: 44px;
+  height: 56px;
   width: auto;
   max-width: 100%;
   object-fit: contain;
@@ -600,7 +600,7 @@
     border-right: none;
     border-bottom: 1px solid rgba(148, 163, 184, 0.1);
   }
-  .auth-aside-logo { height: 56px; margin-bottom: 22px; }
+  .auth-aside-logo { height: 76px; margin-bottom: 22px; }
   .auth-aside-title { font-size: 30px; max-width: none; }
   .auth-aside-copy { max-width: none; }
   .auth-aside-points { margin-top: 22px; gap: 10px; }
@@ -612,14 +612,14 @@
   .auth-screen { padding: 14px; align-items: flex-start; }
   .auth-shell { border-radius: 22px; }
   .auth-aside { padding: 24px 20px 20px; }
-  .auth-aside-logo { height: 48px; margin-bottom: 18px; }
+  .auth-aside-logo { height: 64px; margin-bottom: 18px; }
   .auth-aside-title { font-size: 24px; }
   .auth-aside-copy { font-size: 14px; margin-top: 12px; }
   .auth-aside-points { display: none; }
   .auth-main { padding: 18px 14px 20px; background: transparent; }
   .auth-card { border-radius: 18px; }
   .auth-nav { padding: 22px 20px 18px; }
-  .auth-logo { height: 38px; }
+  .auth-logo { height: 48px; }
   .auth-nav-label { font-size: 10px; padding-left: 10px; }
   .auth-body { padding: 22px 18px 24px; }
   .auth-step-title { font-size: 22px; }
