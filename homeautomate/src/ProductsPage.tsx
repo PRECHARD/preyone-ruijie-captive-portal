@@ -38,9 +38,9 @@ export function ProductsPage({
           <span className="ha-eyebrow"><span className="ha-pulse" /> Products &amp; packages</span>
           <h1>A smart home, installed.</h1>
           <p className="ha-page-lede">
-            Lighting, curtains, locks, cameras, speakers and energy — designed, installed and
+            Lighting, curtains, locks, cameras, speakers, energy and Starlink visibility — designed, installed and
             programmed as one system, controlled from one app and your voice. Built for Zimbabwean
-            homes, priced upfront, live in a single visit for most Starter homes.
+            homes, priced upfront, and tailored from apartments to full estates.
           </p>
           <div className="ha-cta-row">
             <button className="ha-btn ha-btn-primary ha-btn-lg" type="button" onClick={onSignup}>
@@ -53,9 +53,9 @@ export function ProductsPage({
             </a>
           </div>
           <ul className="ha-proof">
-            <li><Icon name="check" /> From $1,500 installed</li>
+            <li><Icon name="check" /> From $1,500 to $10,000 installed</li>
             <li><Icon name="check" /> Works online and offline</li>
-            <li><Icon name="check" /> No cloud fees on Premium</li>
+            <li><Icon name="check" /> Local design, install &amp; support</li>
           </ul>
         </div>
       </section>
@@ -63,8 +63,8 @@ export function ProductsPage({
       <section className="ha-section" id="packages">
         <div className="ha-section-head">
           <span className="ha-eyebrow"><span className="ha-pulse" /> Packages &amp; pricing</span>
-          <h2>Two ways in. One intelligent home.</h2>
-          <p>Both packages are fully installed and programmed — devices, scenes, app and voice setup included.</p>
+          <h2>Four tiers. One intelligent home.</h2>
+          <p>Every package is fully installed and programmed — devices, scenes, app and voice setup included, with a clear upgrade path as your home grows.</p>
         </div>
 
         <div className="ha-tier-grid">

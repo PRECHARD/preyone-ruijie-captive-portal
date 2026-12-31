@@ -69,7 +69,7 @@ const SERVICE_AREAS = [
 const FAQS = [
   {
     q: 'How much does home automation cost in Zimbabwe?',
-    a: 'Preyone Home packages start at $1,500 installed for a Smart Starter home and $3,000 for a full Premium Smart Home. The final price depends on the number of rooms, circuits, curtains, cameras and access points, and we confirm it after a site survey.',
+    a: 'Preyone Home packages start at $1,500 installed for a Smart Starter home, $3,000 for a Premium Smart Home, $5,000 for an Executive Smart Home, and $10,000 for a Diamond Smart Estate. The final price depends on the number of rooms, circuits, curtains, cameras and access points, and we confirm it after a site survey.',
   },
   {
     q: 'Do you install in Harare, Bulawayo and across Zimbabwe?',
@@ -359,7 +359,7 @@ export function LandingPage({
         <section className="ha-section" id="pricing">
           <div className="ha-section-head">
             <span className="ha-eyebrow"><span className="ha-pulse" /> Packages &amp; pricing</span>
-            <h2>Smart from $1,500. Fully intelligent from $3,000.</h2>
+            <h2>Smart from $1,500. Estate-grade to $10,000.</h2>
             <p>Both packages are designed, installed and programmed for you — devices, scenes, app and voice control included.</p>
           </div>
           <div className="ha-tier-grid">
