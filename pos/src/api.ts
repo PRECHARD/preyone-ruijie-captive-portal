@@ -1,3 +1,4 @@
+﻿import { enqueue, listQueue, removeQueued } from './offlineQueue';
 export interface StaffUser {
   id: string;
   email: string;
@@ -300,25 +301,91 @@ export function installSessionHeartbeat(): void {
   window.setInterval(ping, 4 * 60_000);
 }
 
+function isNetworkError(err: unknown): boolean {
+  return err instanceof TypeError || (err instanceof Error && /failed to fetch|network|load failed/i.test(err.message));
+}
+
+function queuedCheckoutResult(body: any): any {
+  const items = Array.isArray(body?.items) ? body.items : [];
+  const payments = Array.isArray(body?.payments) ? body.payments : [];
+  const subtotal = items.reduce((s: number, it: any) => s + (Number(it.price) * Number(it.qty)), 0);
+  const discount = Number(body?.discount_pct || 0);
+  const tax = Number(body?.tax_pct || 0);
+  const total = Math.max(0, subtotal * (1 - discount / 100) * (1 + tax / 100));
+  const amountPaid = payments.reduce((s: number, p: any) => s + Number(p.amount || 0), 0);
+  return {
+    id: `offline_${Date.now()}`,
+    doc_number: `OFFLINE-${new Date().toISOString().slice(11,19).replace(/:/g,'')}`,
+    doc_type: body?.docType || 'invoice',
+    status: 'queued_offline',
+    verify_code: null,
+    subtotal, discount_pct: discount, tax_pct: tax, total,
+    amount_paid: amountPaid,
+    balanceDue: Math.max(0, total - amountPaid),
+    items: items.map((it: any) => ({ description: it.description, details: it.details || [], price: Number(it.price), qty: Number(it.qty), lineTotal: Number(it.price) * Number(it.qty), trade_in_figure: it.tradeInFigure })),
+    payments,
+    customer_name: body?.customerName || undefined,
+    customer_phone: body?.customerPhone || undefined,
+    offlineQueued: true,
+  };
+}
+
 async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const token = auth.token();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`/api/pos${path}`, { credentials: 'include', ...opts, headers });
-  if (res.status === 401) {
-    auth.clear();
-    throw new ApiError('Session expired — sign in again', 401);
+  try {
+    const res = await fetch(`/api/pos${path}`, { credentials: 'include', ...opts, headers });
+    if (res.status === 401) {
+      auth.clear();
+      throw new ApiError('Session expired - sign in again', 401);
+    }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new ApiError(
+        (data as { error?: string }).error || `Request failed (${res.status})`,
+        res.status,
+        data as Record<string, unknown>
+      );
+    }
+    return (await res.json()) as T;
+  } catch (err) {
+    const method = (opts.method || 'GET').toUpperCase();
+    if (method !== 'GET' && isNetworkError(err) && path === '/checkout') {
+      let body: any = {};
+      try { body = opts.body ? JSON.parse(String(opts.body)) : {}; } catch {}
+      enqueue(path, method, body);
+      return queuedCheckoutResult(body) as T;
+    }
+    if (isNetworkError(err)) {
+      throw new ApiError('You are offline. Check your connection and try again.', 0, { offline: true });
+    }
+    throw err;
   }
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new ApiError(
-      (data as { error?: string }).error || `Request failed (${res.status})`,
-      res.status,
-      data as Record<string, unknown>
-    );
-  }
-  return (await res.json()) as T;
 }
+
+export async function syncOfflineQueue(): Promise<{ synced: number; remaining: number }> {
+  const items = listQueue();
+  let synced = 0;
+  for (const item of items) {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const token = auth.token();
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(`/api/pos${item.path}`, { method: item.method, credentials: 'include', headers, body: JSON.stringify(item.body) });
+      if (res.status === 401) { auth.clear(); break; }
+      if (!res.ok) { removeQueued(item.id); continue; }
+      removeQueued(item.id);
+      synced++;
+    } catch (err) {
+      if (isNetworkError(err)) break;
+      removeQueued(item.id);
+    }
+  }
+  return { synced, remaining: listQueue().length };
+}
+
+export function pendingOfflineCount(): number { return listQueue().length; }
 
 // Same session rules as req(), but for endpoints outside /api/pos that still
 // accept the PIN-session Bearer token (subscription checkout, currency rates).
@@ -329,7 +396,7 @@ async function root<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const res = await fetch(`/api${path}`, { credentials: 'include', ...opts, headers });
   if (res.status === 401) {
     auth.clear();
-    throw new ApiError('Session expired — sign in again', 401);
+    throw new ApiError('Session expired â€” sign in again', 401);
   }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -477,7 +544,7 @@ export const api = {
     notes?: string;
   }) => req<CheckoutResult>('/checkout', { method: 'POST', body: JSON.stringify(payload) }),
 
-  // No type → every document type (sales, invoices, quotations) in one list.
+  // No type â†’ every document type (sales, invoices, quotations) in one list.
   // `opts` carries the Phase 3 history filters: server-side search, a date
   // range and the (created_at, id) cursor used by Load more.
   documents: (
@@ -525,7 +592,7 @@ export const api = {
       body: JSON.stringify(p),
     }),
 
-  // ── Mobile-money payment intents (live status tracking) ────────────────
+  // â”€â”€ Mobile-money payment intents (live status tracking) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   // The till creates an intent, polls it, and only then consumes it in
   // /checkout. Nothing is marked paid until the provider confirms.
   posPaymentIntent: (payload: {
@@ -638,7 +705,7 @@ export const api = {
       body: JSON.stringify({ dataUrl, slot }),
     }),
 
-  // Quotation/sale → invoice conversion (one click from document history)
+  // Quotation/sale â†’ invoice conversion (one click from document history)
   convertToInvoice: (id: string, docType?: string) =>
     req<PosDocument>(
       `/documents/${id}/${docType === 'sale' ? 'convert-to-invoice' : 'issue-invoice'}`,
@@ -652,7 +719,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  // ── Till management (Settings screen) ─────────────────────────────────
+  // â”€â”€ Till management (Settings screen) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   // Change own PIN, or any user's PIN when the session role is Manager/CEO.
   setPin: (pin: string, userId?: string) =>
     req<{ ok: boolean; user: { id: string; full_name: string } }>('/auth/set-pin', {
@@ -663,11 +730,11 @@ export const api = {
   // Manager/CEO: every till operator in the company (has_pin flag included).
   cashiers: () => req<CashierRow[]>('/cashiers'),
 
-  // Recent shifts — own by default, every cashier with ?all=1 (Manager/CEO).
+  // Recent shifts â€” own by default, every cashier with ?all=1 (Manager/CEO).
   shiftHistory: (all = false) =>
     req<ShiftHistoryRow[]>(`/shifts${all ? '?all=1' : ''}`),
 
-  // ── Subscription (outside /api/pos, same PIN-session token) ─────────────
+  // â”€â”€ Subscription (outside /api/pos, same PIN-session token) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   subscriptionPlans: () => root<SubscriptionPlans>('/subscription/plans'),
   subscriptionCheckout: (payload: {
     tier: string;
@@ -695,11 +762,11 @@ export const api = {
     }),
   currencyRates: () => root<{ rates: CurrencyRate[]; fallback: boolean }>('/currency/rates'),
 
-  /** Settings & Branding palette — applies --pos-* CSS vars across the till. */
+  /** Settings & Branding palette â€” applies --pos-* CSS vars across the till. */
   theme: () => req<{ theme: { id: number; name: string }; css: Record<string, string> }>('/theme'),
 };
 
-/** Enterprise accounting endpoints — same PIN Bearer token as POS. */
+/** Enterprise accounting endpoints â€” same PIN Bearer token as POS. */
 export const accountingApi = {
   overview: (params?: { from?: string; to?: string }) => {
     const qs = new URLSearchParams();
@@ -732,3 +799,4 @@ export const accountingApi = {
     return root<any>(`/accounting/tax-summary${q ? `?${q}` : ''}`);
   },
 };
+

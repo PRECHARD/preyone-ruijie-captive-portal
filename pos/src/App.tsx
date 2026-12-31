@@ -4,6 +4,8 @@ import {
   auth,
   ApiError,
   installSessionHeartbeat,
+  syncOfflineQueue,
+  pendingOfflineCount,
   type StaffUser,
   type MethodTotal,
   type Shift,
@@ -76,10 +78,19 @@ export default function App() {
   );
 
   useEffect(() => {
-    const up = () => setOnline(true);
     const down = () => setOnline(false);
+    const up = async () => {
+      setOnline(true);
+      const pending = pendingOfflineCount();
+      if (pending > 0) {
+        notify(`Back online. Syncing ${pending} queued sale(s)...`);
+        const r = await syncOfflineQueue().catch(() => ({ synced: 0, remaining: pending }));
+        if (r.synced > 0) notify(`Synced ${r.synced} queued sale(s).${r.remaining ? ' ' + r.remaining + ' still pending.' : ''}`);
+      }
+    };
     window.addEventListener('online', up);
     window.addEventListener('offline', down);
+    if (navigator.onLine && pendingOfflineCount() > 0) { void up(); }
     return () => {
       window.removeEventListener('online', up);
       window.removeEventListener('offline', down);
@@ -377,11 +388,14 @@ export default function App() {
 
           {!online && (
             <div className="offline-banner" role="alert">
-              <strong>You’re offline.</strong>
-              <span>
-                The till needs a connection to record sales and settle payments. Check the
-                network, then refresh — nothing is queued locally.
-              </span>
+              <strong>You're offline.</strong>
+              <span>Sales you save will be queued locally and synced automatically when the connection returns.</span>
+            </div>
+          )}
+          {online && pendingOfflineCount() > 0 && (
+            <div className="offline-banner" role="status">
+              <strong>Pending sync.</strong>
+              <span>{pendingOfflineCount()} sale(s) saved offline waiting to sync.</span>
             </div>
           )}
 

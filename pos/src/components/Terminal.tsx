@@ -239,10 +239,11 @@ export default function Terminal({ user, notify, onApiError, onShiftChanged, shi
       setCustPhone('');
       setDiscountPct('0');
       setTaxPct('15.5');
-      notify(`${result.doc_number} completed`);
+      const queued = (result as any).offlineQueued === true || result.status === 'queued_offline';
+      notify(queued ? `${result.doc_number} saved offline — will sync when connected` : `${result.doc_number} completed`);
       // Reflect stock decrement immediately so catalogue cards stay in sync
       // with ledger/Pesepay settle (AccountingView also polls /api/accounting).
-      api.products().then(setProducts).catch(() => { /* best-effort */ });
+      if (!queued) api.products().then(setProducts).catch(() => { /* best-effort */ });
       // A cash tender opens the physical drawer: log the kick against the
       // shift so the drawer audit trail reconciles with cash-up.
       if (shiftId && payments.some((p) => p.method === 'cash')) {

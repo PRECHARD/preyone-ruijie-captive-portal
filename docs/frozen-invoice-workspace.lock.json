@@ -46,7 +46,7 @@
     "invoice/src/document.css": "1e47fce6356986a82d9cf02df077dec7281adbfe520b975eec3f024333d360f8",
     "invoice/src/glass-theme.css": "cdde4b9c2d8ee9d85e5bf757ead04ac36cc6de9fc4208bcbca1e41a9d15b413a",
     "invoice/src/light.css": "37ded464defd18bfe3040e80281fc80eb7085f19341cb6585d01a7d8d46c66a1",
-    "invoice/src/main.tsx": "aed83efd72c9048e7edec84697345cba1408d84fa362fdf25aa866d9db877feb",
+    "invoice/src/main.tsx": "8cbb73f1fb632c24ee65f8a37fc272c829543f6796faed62592e20fbd26c3ab1",
     "invoice/src/pageGeometry.ts": "e651c395b8c70ca33542aa40a9a38fc7474c514d1b5473a466ebeaf1f77da225",
     "invoice/src/pages/Accounting.tsx": "1482caa1e633372aa7a52a39fadfb4b609605e0dfa9a81793e8e7e27a292c5b1",
     "invoice/src/pages/Dashboard.tsx": "eb568f8e014c65f3a240f3feff44614c88f65550e055928b31a1694029f92e2d",
@@ -79,8 +79,10 @@
     "shared/ui/src/StatusBadge.tsx": "bcfe935388e82e4222f3fbe1fb31d53ffe67f3316d581cf503c5b02963165395",
     "shared/ui/src/Button.tsx": "1bab9f8772838c529e4df0b8d1ea4ad8e654f55dfa56eaa99ef8a4b1960aa559",
     "shared/ui/src/Input.tsx": "f34596df35d580ea23c8fe291325222f686971d2a33ce043b54268be4c898640",
-    "invoice/src/components/WhatsAppFab.tsx": "0455ed04f35009a414d21af1da721d6e1c96680e186bf837c31cef79ca8b1217"
+    "invoice/src/components/WhatsAppFab.tsx": "0455ed04f35009a414d21af1da721d6e1c96680e186bf837c31cef79ca8b1217",
+    "invoice/public/sw.js": "86f44591b4305d28e8cc0ef99d453752f15829d4ce1dfb8fcec8add7807abafe"
   },
   "phase2Approval": "2026-12-13: user approved moving to Phase 2. Typography (self-hosted Poppins, type-scale tokens, 12px floor), SVG icons replacing glyph actions, accent restraint, register/dashboard skeletons, search clear button, mobile slide-over navigation. No calculation, numbering, payment-rail or A4 changes; receipt/A4 print densities excluded from the type floor.",
-  "whatsAppFabApproval": "2026-12-31: user approved adding the floating WhatsApp FAB (same as site) to POS and Invoice; no calculation, numbering, payment-rail or A4 changes."
+  "whatsAppFabApproval": "2026-12-31: user approved adding the floating WhatsApp FAB (same as site) to POS and Invoice; no calculation, numbering, payment-rail or A4 changes.",
+  "offlineMvpApproval": "2026-12-31: user approved MVP offline mode (A): SW app-shell/GET caching for POS+Invoice, POS offline checkout queue+sync; no calculation, numbering, payment-rail or A4 layout changes."
 }
