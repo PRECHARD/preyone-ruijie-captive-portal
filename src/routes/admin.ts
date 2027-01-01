@@ -1450,11 +1450,51 @@ adminRouter.post('/vouchers/:id/renew', requirePermission(PERMISSIONS.COMPANY_AD
       ]
     );
 
+    // Resolve customer (if any) and snapshot pricing. Discount is applied only when
+    // a known customer is eligible; otherwise this is a transparent snapshot.
+    let renewalCustomerId: string | null = (voucher as any).customer_id ?? null;
+    let discountType: string | null = null;
+    let discountAmount = 0;
+    let finalPrice = priceAmount;
+    try {
+      const { resolveOrCreateCustomer } = await import('../services/customerIdentityService');
+      const { applyMonthlyLoyaltyForSale } = await import('../services/loyaltyService');
+      if (!renewalCustomerId && (voucher.holder_phone || (voucher as any).holder_name)) {
+        const resolved = await resolveOrCreateCustomer({
+          fullName: (voucher as any).holder_name || null,
+          phone: voucher.holder_phone || null,
+          source: 'renewal',
+          allowCreate: false,
+        }, client);
+        renewalCustomerId = resolved?.customer?.id ?? null;
+      }
+      if (renewalCustomerId) {
+        const pkgCode = requestedTier || voucher.package_tier || '';
+        const loyalty = await applyMonthlyLoyaltyForSale(client, {
+          customerId: renewalCustomerId,
+          packageCode: pkgCode,
+          listPrice: priceAmount,
+          purchasedAt: new Date(),
+          expiresAt: rows[0]?.expires_at ? new Date(rows[0].expires_at) : null,
+          renewal: true,
+        });
+        if (loyalty.quote.eligible) {
+          discountType = loyalty.quote.discountType;
+          discountAmount = loyalty.quote.discountAmount;
+          finalPrice = loyalty.quote.finalPrice;
+        }
+      }
+    } catch (e) {
+      console.error('[renewal] loyalty snapshot failed (non-fatal):', e);
+    }
+
     const { rows: saleRows } = await client.query(
-      `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference, sale_type)
-       VALUES ($1, $2, $3, $4, $5, 'USD', $6, $7, 'renewal')
-       RETURNING id, amount, currency, sale_type, sold_at`,
-      [voucher.id, voucher.code, req.adminUser!.id, req.adminUser!.fullName, priceAmount, saleMethod, saleReference]
+      `INSERT INTO sales (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency, payment_method, payment_reference, sale_type,
+                          customer_id, list_price, discount_type, discount_amount, final_price, commission_base_amount)
+       VALUES ($1, $2, $3, $4, $5, 'USD', $6, $7, 'renewal', $8, $9, $10, $11, $12, $12)
+       RETURNING id, amount, currency, sale_type, sold_at, discount_amount, final_price`,
+      [voucher.id, voucher.code, req.adminUser!.id, req.adminUser!.fullName, finalPrice, saleMethod, saleReference,
+       renewalCustomerId, priceAmount, discountType, discountAmount, finalPrice]
     );
 
     if (saleRows[0]?.id) {

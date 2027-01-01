@@ -190,12 +190,28 @@ customerApiRouter.post('/auth/forgot-password', async (req: Request, res: Respon
   if (row) {
     const token = jwt.sign({ sub: row.customer_id, email, typ: 'wifi_customer_reset' }, JWT_SECRET, { expiresIn: '1h' });
     await recordCustomerEvent(pool, row.customer_id, 'customer_password_reset_requested', { email });
-    // TODO: wire Brevo send using existing notification service in follow-up; event stored for audit.
+    const resetUrl = `https://mywifi.preyone.com/reset-password?token=${encodeURIComponent(token)}`;
+    try {
+      const { buildEmailShell, sendTransactionalEmail } = await import('../services/notificationService');
+      const body = `
+        <p style="margin:0 0 14px;color:#e5e7eb;font-size:15px;line-height:1.7">We received a request to reset your Preyone WiFi account password.</p>
+        <p style="margin:0 0 22px"><a href="${resetUrl}" style="display:inline-block;background:#7c3aed;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:700">Reset password</a></p>
+        <p style="margin:0;color:#94a3b8;font-size:13px;line-height:1.7">This link expires in 1 hour. If you didn’t request this, you can ignore this email.</p>
+        <p style="margin:16px 0 0;color:#64748b;font-size:12px;word-break:break-all">${resetUrl}</p>`;
+      await sendTransactionalEmail({
+        to: email,
+        subject: 'Reset your Preyone WiFi password',
+        html: buildEmailShell('Reset your password', body),
+      });
+    } catch (e) {
+      console.error('[customerApi] forgot-password email failed:', e);
+    }
     if (process.env.NODE_ENV !== 'production') {
       res.json({ ok: true, devResetToken: token });
       return;
     }
   }
+  // Always generic response.
   res.json({ ok: true });
 });
 
@@ -255,12 +271,67 @@ customerApiRouter.get('/loyalty/status', requireCustomerAuth, async (req: Reques
 });
 
 customerApiRouter.post('/loyalty/redeem-prelite', requireCustomerAuth, async (req: Request, res: Response) => {
-  // Redemption issuance is wired in follow-up (needs mint path); this endpoint is safe + atomic on credit decrement.
   const auth = (req as any).customerAuth as CustomerAuth;
   const result = await redeemFreePreliteCredit(pool, { customerId: auth.customerId });
   if (!result.ok) { res.status(400).json({ error: result.error }); return; }
-  await recordCustomerEvent(pool, auth.customerId, 'prelite_free_credit_redeemed', { freeCreditsRemaining: result.freeCredits });
-  res.json({ ok: true, freeCredits: result.freeCredits, issuance: 'pending_wiring' });
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const pkgRes = await client.query(
+      `SELECT tier_name, duration_min, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, max_devices
+         FROM packages WHERE lower(tier_name)=lower('PreLite') AND deleted_at IS NULL LIMIT 1`
+    );
+    const pkg = pkgRes.rows[0];
+    if (!pkg) throw new Error('PreLite package not found');
+
+    let code: string | null = null;
+    // Prefer Ruijie mint when configured.
+    try {
+      const { isRuijieCloudConfigured, mintRuijieVoucherForTier } = await import('../services/ruijieMint');
+      if (isRuijieCloudConfigured()) {
+        const minted = await mintRuijieVoucherForTier('PreLite', 'Loyalty reward PreLite');
+        code = minted.codeNo;
+      }
+    } catch (e) {
+      console.error('[customerApi] Ruijie reward mint failed, falling back to local voucher:', e);
+    }
+
+    if (!code) {
+      // Local fallback code.
+      code = Math.random().toString(36).slice(2, 10).toUpperCase();
+    }
+
+    const vRes = await client.query(
+      `INSERT INTO vouchers (code, duration_min, max_uses, data_limit_gb, is_uncapped, bandwidth_mbps_up, bandwidth_mbps_down, max_devices, price_amount, package_tier, customer_id, source)
+       VALUES ($1,$2,1,$3,$4,$5,$6,$7,0,'PreLite',$8,'loyalty_reward')
+       RETURNING id, code, serial_no`,
+      [code, pkg.duration_min, pkg.data_limit_gb, pkg.is_uncapped, pkg.bandwidth_mbps_up, pkg.bandwidth_mbps_down, pkg.max_devices ?? 1, auth.customerId]
+    );
+    const voucher = vRes.rows[0];
+
+    const saleRes = await client.query(
+      `INSERT INTO sales (voucher_id, voucher_code, amount, currency, sale_type, payment_method, customer_id, list_price, discount_type, discount_amount, final_price, commission_base_amount, sold_by_name)
+       VALUES ($1,$2,0,'USD','new','Loyalty Reward',$3,1.00,'loyalty_reward',1.00,0,0,'System')
+       RETURNING id`,
+      [voucher.id, voucher.code, auth.customerId]
+    );
+
+    await client.query(`UPDATE vouchers SET customer_id=$1 WHERE id=$2`, [auth.customerId, voucher.id]);
+    await client.query(`UPDATE sales SET customer_id=$1 WHERE id=$2`, [auth.customerId, saleRes.rows[0].id]);
+
+    await recordCustomerEvent(client, auth.customerId, 'prelite_free_credit_redeemed', { freeCreditsRemaining: result.freeCredits, voucherCode: voucher.code, saleId: saleRes.rows[0].id });
+    await client.query('COMMIT');
+    res.json({ ok: true, freeCredits: result.freeCredits, voucher: { code: voucher.code, package: 'PreLite', durationMin: pkg.duration_min, dataLimitGb: pkg.data_limit_gb, isUncapped: pkg.is_uncapped } });
+  } catch (e: any) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    // refund credit on failure
+    await pool.query(`UPDATE wifi_customer_loyalty_profiles SET free_prelite_credits = free_prelite_credits + 1, updated_at=NOW() WHERE customer_id=$1`, [auth.customerId]).catch(() => undefined);
+    console.error('[customerApi] redeem-prelite failed:', e);
+    res.status(500).json({ error: 'Could not issue free PreLite voucher. Credit was restored.' });
+  } finally {
+    client.release();
+  }
 });
 
 customerApiRouter.get('/consents', requireCustomerAuth, async (req: Request, res: Response) => {

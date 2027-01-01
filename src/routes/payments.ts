@@ -626,12 +626,48 @@ async function completePayment(paymentId: string): Promise<string> {
       [code, owner?.id ?? null]
     );
 
+    // Resolve customer identity for portal sale (additive, non-blocking).
+    let portalCustomerId: string | null = null;
+    let portalDiscountType: string | null = null;
+    let portalDiscountAmount = 0;
+    let portalFinalPrice = Number(pay.amount);
+    try {
+      const { resolveOrCreateCustomer } = await import('../services/customerIdentityService');
+      const { applyMonthlyLoyaltyForSale } = await import('../services/loyaltyService');
+      const resolved = await resolveOrCreateCustomer({
+        fullName: (pay.customer_name && String(pay.customer_name).trim()) || null,
+        phone: pay.phone_number || null,
+        source: 'portal_payment',
+        allowCreate: true,
+      }, client);
+      portalCustomerId = resolved?.customer?.id ?? null;
+      if (portalCustomerId) {
+        const loyalty = await applyMonthlyLoyaltyForSale(client, {
+          customerId: portalCustomerId,
+          packageCode: String(pay.tier_name || ''),
+          listPrice: Number(pay.amount),
+          purchasedAt: completedAt instanceof Date ? completedAt : new Date(completedAt),
+          expiresAt: null,
+          renewal: false,
+        });
+        if (loyalty.quote.eligible) {
+          portalDiscountType = loyalty.quote.discountType;
+          portalDiscountAmount = loyalty.quote.discountAmount;
+          portalFinalPrice = loyalty.quote.finalPrice;
+        }
+      }
+    } catch (e) {
+      console.error('[payments] customer/loyalty snapshot failed (non-fatal):', e);
+    }
+
     const saleInsert: any = await client.query(
       `INSERT INTO sales
          (voucher_id, voucher_code, sold_by, sold_by_name, amount, currency,
-          payment_method, payment_reference, sold_at)
+          payment_method, payment_reference, sold_at,
+          customer_id, list_price, discount_type, discount_amount, final_price, commission_base_amount)
        SELECT v.id, v.code, $2::uuid, $3::text, $4::numeric, $5::text,
-              $6::text, $7::text, $8::timestamptz
+              $6::text, $7::text, $8::timestamptz,
+              $9::uuid, $10::numeric, $11::text, $12::numeric, $13::numeric, $13::numeric
        FROM vouchers v
        WHERE v.code = $1
          AND NOT EXISTS (SELECT 1 FROM sales WHERE voucher_code = $1)
@@ -640,13 +676,34 @@ async function completePayment(paymentId: string): Promise<string> {
         code,
         owner?.id ?? null,
         owner?.fullName ?? null,
-        pay.amount,
+        portalFinalPrice,
         pay.currency || 'USD',
         normalizeSaleMethod(pay.payment_method),
         pay.pesepay_reference || null,
         completedAt,
+        portalCustomerId,
+        Number(pay.amount),
+        portalDiscountType,
+        portalDiscountAmount,
+        portalFinalPrice,
       ]
     );
+
+    // Link voucher/user and award PreLite stamp after sale insert (idempotent).
+    try {
+      if (portalCustomerId) {
+        const { linkSaleAndVoucher } = await import('../services/customerIdentityService');
+        const { recordPreLiteStamp, isPreLitePackage } = await import('../services/loyaltyService');
+        const insertedSaleId = saleInsert?.rows?.[0]?.id ? String(saleInsert.rows[0].id) : null;
+        const voucherRow = await client.query(`SELECT id FROM vouchers WHERE code=$1 LIMIT 1`, [code]);
+        await linkSaleAndVoucher(client, { customerId: portalCustomerId, saleId: insertedSaleId, voucherId: voucherRow.rows[0]?.id ?? null, voucherCode: code, userId: pay.user_id ?? null, source: 'portal_payment' });
+        if (insertedSaleId && isPreLitePackage(String(pay.tier_name || '')) && Number(pay.amount) >= 1) {
+          await recordPreLiteStamp(client, { customerId: portalCustomerId, saleId: insertedSaleId, voucherCode: code });
+        }
+      }
+    } catch (e) {
+      console.error('[payments] post-sale loyalty link failed (non-fatal):', e);
+    }
 
     // Queue the CEO ledger notice in the same transaction. The helper takes a
     // savepoint, so an outbox problem can never roll back a paid sale. When the
