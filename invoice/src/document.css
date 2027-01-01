@@ -968,24 +968,27 @@ html[data-preyone-plan='blocked'] .a4-plan-watermark { display: grid; }
 @page { size: A4 portrait; margin: 8mm; }
 
 
-/* Document verification QR (Preyone Enterprise) - compact, no footer size change */
-.a4-sheet-footer { position: relative; }
-.a4-footer-verify-qr {
+/* Document verification QR (Preyone Enterprise) - inside footer band, under the
+   company name; absolutely positioned so the band/footer size never changes. */
+.a4-band-col .a4-band-verify-qr {
   position: absolute;
-  right: 16mm;
-  bottom: 14mm;
-  width: 11mm;
-  height: 11mm;
+  top: 3.9mm;
+  right: 0;
+  display: block;
+  width: 8.6mm;
+  height: 8.6mm;
   margin: 0;
-  padding: 1mm;
+  padding: .8mm;
   background: #ffffff;
-  border-radius: 1mm;
+  border-radius: .8mm;
   line-height: 0;
   box-sizing: border-box;
+  overflow-wrap: normal;
+  word-break: normal;
 }
-.a4-footer-verify-qr .a4-verify-qr,
-.a4-footer-verify-qr .a4-verify-qr svg {
+.a4-band-verify-qr .a4-verify-qr,
+.a4-band-verify-qr .a4-verify-qr svg {
   display: block;
-  width: 9mm !important;
-  height: 9mm !important;
+  width: 7mm !important;
+  height: 7mm !important;
 }

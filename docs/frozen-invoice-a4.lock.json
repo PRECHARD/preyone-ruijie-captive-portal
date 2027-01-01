@@ -1,11 +1,11 @@
 {
   "lock": "invoice-a4-document-layout",
   "lockedAt": "2026-12-01T12:30:00.000Z",
-  "reason": "User-approved freeze of the invoice A4 single-page print/PDF footer layout: 8mm A4 margins, no /verify URL, document ID beneath the website, and aligned footer divider. Updated 2027-01-01: added Preyone Enterprise verify QR in footer (user-approved). Updated 2027-01-01: added Preyone Enterprise verify QR in footer (user-approved). Updated 2027-01-01: added Preyone Enterprise verify QR in footer (user-approved).",
+  "reason": "User-approved freeze of the invoice A4 single-page print/PDF footer layout: 8mm A4 margins, no /verify URL, document ID beneath the website, and aligned footer divider. Updated 2027-01-01: added Preyone Enterprise verify QR in footer (user-approved). Updated 2027-01-01: added Preyone Enterprise verify QR in footer (user-approved). Updated 2027-01-01: added Preyone Enterprise verify QR in footer (user-approved). Updated 2027-01-01: added Preyone Enterprise verify QR in footer (user-approved).",
   "unlock": "Explicit user approval required. Update this manifest with the new SHA-256 hashes when unlocking.",
   "files": {
-    "invoice/src/DocumentSheet.tsx": "1c68ee8c141e38e43ced125cbda2453fd03ba816b4681d73885da840ea1027ba",
-    "invoice/src/document.css": "a28f7497f785127685e8c33ab4633ff1dd26486b505f9957d029e07471e09037",
+    "invoice/src/DocumentSheet.tsx": "e6fcb0845c8821987c3883c97501e9a4a8cabaa324bc41e781de1820e7ea5055",
+    "invoice/src/document.css": "23215c1228597d48b3ce3da9b16266349c30a63b912f6bc38a42e90df4cd2f94",
     "invoice/src/pageGeometry.ts": "e651c395b8c70ca33542aa40a9a38fc7474c514d1b5473a466ebeaf1f77da225",
     "invoice/src/pdf.ts": "fb263b0347bbb8dcb5657f5e29daaaabbad3cdafac35ce9d0440f935c3603fd8",
     "tests/rcp0125DocumentLayout.test.ts": "114fa981246e530b029ce93c6b09e576564580f1117edc0efd570b042689e068",

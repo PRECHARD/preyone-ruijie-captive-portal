@@ -664,11 +664,6 @@ export function DocumentSheet({
       <div className="a4-terms-note">Terms &amp; conditions</div>
       {company.terms_text && <p className="a4-terms-text">{company.terms_text}</p>}
       {company.tagline && <div className="a4-tagline">{company.tagline}</div>}
-      {doc.verifyCode && /preyone/i.test(String(company.name || '')) && (
-        <div className="a4-footer-verify-qr" aria-hidden="false">
-          <VerifyQr url={`https://invoice.preyone.com/verify/${encodeURIComponent(doc.verifyCode)}`} size={34} dark="#1a1240" light="#ffffff" />
-        </div>
-      )}
       <div className={`a4-footer-band ${legacy ? 'a4-legacy-band' : ''}`}>
         <div className="a4-band-grid">
           {bandAddress.length > 0 ? (
@@ -676,6 +671,11 @@ export function DocumentSheet({
               {bandAddress.map((line, lineIndex) => (
                 <span key={lineIndex}>{line}</span>
               ))}
+              {doc.verifyCode && /preyone/i.test(String(company.name || '')) && (
+                <span className="a4-band-verify-qr" aria-label="Document verification QR code">
+                  <VerifyQr url={`https://invoice.preyone.com/verify/${encodeURIComponent(doc.verifyCode)}`} size={34} dark="#1a1240" light="#ffffff" />
+                </span>
+              )}
             </div>
           ) : (
             <div className="a4-band-col a4-band-address" aria-hidden="true" />
