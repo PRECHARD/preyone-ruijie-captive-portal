@@ -1840,7 +1840,7 @@ interface EditDocState {
   dueDate: string;
   notes: string;
   taxPct: string;
-  discountPct: string;
+  discountAmount: string;
   poNumber: string;
   reference: string;
   items: EditDocLine[];
@@ -1886,6 +1886,14 @@ function DocumentDrawer({
   const [editSaving, setEditSaving] = useState(false);
   const [edit, setEdit] = useState<EditDocState | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  // Autosave edit-drawer progress so session interruptions do not lose work.
+  useEffect(() => {
+    if (!editMode || !edit) return;
+    try {
+      localStorage.setItem(`invoice-edit-draft-${id}`, JSON.stringify(edit));
+    } catch {}
+  }, [editMode, edit, id]);
   const printHostRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -1929,8 +1937,8 @@ function DocumentDrawer({
   const startEdit = () => {
     if (!doc) return;
     const rawMeta = (doc.doc_meta ?? {}) as Record<string, unknown>;
-    const rawDoc = doc as unknown as { tax_pct?: string | number; discount_pct?: string | number };
-    setEdit({
+    const rawDoc = doc as unknown as { tax_pct?: string | number; discount_pct?: string | number; subtotal?: string | number };
+    const baseEdit: EditDocState = {
       customerName: doc.customer?.name || doc.customer_name || '',
       customerEmail: doc.customer?.email || '',
       customerPhone: doc.customer?.phone || '',
@@ -1939,7 +1947,7 @@ function DocumentDrawer({
       dueDate: doc.due_date ? String(doc.due_date).slice(0, 10) : '',
       notes: doc.notes || '',
       taxPct: String(Number(rawDoc.tax_pct) || 0),
-      discountPct: String(Number(rawDoc.discount_pct) || 0),
+      discountAmount: String(Math.round(((Number(rawDoc.subtotal) || 0) * (Number(rawDoc.discount_pct) || 0) / 100) * 100) / 100 || 0),
       poNumber: String(rawMeta.poNumber || rawMeta.po_number || ''),
       reference: String(rawMeta.reference || ''),
       items: doc.items.map((item, index) => ({
@@ -1951,7 +1959,20 @@ function DocumentDrawer({
         trade_in_figure: Number(item.trade_in_figure) ? String(item.trade_in_figure) : '',
         productId: item.product_id || null,
       })),
-    });
+    };
+    try {
+      const raw = localStorage.getItem(`invoice-edit-draft-${id}`);
+      if (raw) {
+        const saved = JSON.parse(raw) as any;
+        if (saved && typeof saved === 'object' && Array.isArray(saved.items)) {
+          setEdit({ ...baseEdit, ...saved, items: saved.items });
+          setEditMode(true);
+          setError(null);
+          return;
+        }
+      }
+    } catch {}
+    setEdit(baseEdit);
     setEditMode(true);
     setError(null);
   };
@@ -2000,7 +2021,7 @@ function DocumentDrawer({
           : {
               items,
               taxPct: Number(edit.taxPct) || 0,
-              discountPct: Number(edit.discountPct) || 0,
+              discountPct: (() => { const sub = edit.items.reduce((sum, l) => sum + ((Number(l.qty)||0)*(Number(l.price)||0) - Math.abs(Number(l.trade_in_figure)||0)), 0); const amt = Math.min(Number(edit.discountAmount)||0, sub); return sub>0 ? (amt/sub)*100 : 0; })(),
             }),
         ...(customer ? { customer } : {}),
         issueDate,
@@ -2044,6 +2065,7 @@ function DocumentDrawer({
           items: nextItems,
         };
       });
+      try { localStorage.removeItem(`invoice-edit-draft-${id}`); } catch {}
       setEditMode(false);
       setSavedAt(Date.now());
       await load();
@@ -2163,7 +2185,8 @@ function DocumentDrawer({
       Math.round(
         items.reduce((sum, line) => sum + line.line_total, 0) * 100
       ) / 100;
-    const discount = (subtotal * (Number(edit.discountPct) || 0)) / 100;
+    const discount = Math.min(Math.max(Number(edit.discountAmount) || 0, 0), subtotal);
+    const discountPct = subtotal > 0 ? (discount / subtotal) * 100 : 0;
     return {
       docType: doc.doc_type,
       number: doc.doc_number,
@@ -2180,7 +2203,7 @@ function DocumentDrawer({
       poNumber: edit.poNumber.trim() || null,
       reference: edit.reference.trim() || null,
       subtotal,
-      discountPct: Number(edit.discountPct) || 0,
+      discountPct: discountPct,
       taxPct: Number(edit.taxPct) || 0,
       total: subtotal - discount,
       amountPaid: Number(doc.amount_paid) || 0,
@@ -2641,15 +2664,15 @@ function DocumentDrawer({
                       />
                     </label>
                     <label className="field">
-                      <span>Discount %</span>
+                      <span>Discount (amount)</span>
                       <input
                         className="input"
                         type="number"
                         step="0.01"
                         min={0}
                         disabled={itemsLocked}
-                        value={edit.discountPct}
-                        onChange={(e) => setEdit({ ...edit, discountPct: e.target.value })}
+                        value={edit.discountAmount}
+                        onChange={(e) => setEdit({ ...edit, discountAmount: e.target.value })}
                       />
                     </label>
                     <label className="field">
