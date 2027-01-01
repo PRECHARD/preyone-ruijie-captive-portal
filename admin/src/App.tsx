@@ -53,6 +53,9 @@ import PosDevices from './pages/PosDevices';
 import PosCompanyProfile from './pages/PosCompanyProfile';
 import Accounting from './pages/Accounting';
 import KnowledgeBaseManager from './pages/KnowledgeBaseManager';
+import CustomersLoyalty from './pages/CustomersLoyalty';
+import Promotions from './pages/Promotions';
+import DiscountCommissions from './pages/DiscountCommissions';
 import type { AuthUser } from './context/AuthContext';
 import { FiAlertOctagon } from 'react-icons/fi';
 import { WORKSPACE_KEY, type Workspace, loadWorkspace, persistWorkspace, workspaceForSection } from './workspace';
@@ -93,6 +96,9 @@ const sectionRoles: Record<string, string[]> = {
   accounting: ['CEO', 'Manager', 'Cashier'],
   starlink: ['Manager', 'CEO'],
   'knowledge-base': ['Manager', 'CEO'],
+  'wifi-customers': ['Manager', 'CEO'],
+  'wifi-promotions': ['Manager', 'CEO'],
+  'wifi-discounts': ['Manager', 'CEO'],
 };
 
 /** Platform (Level 0) sections — CEO operators with no company binding only. */
@@ -303,6 +309,9 @@ export default function App() {
         <Reports onNavigate={go} canPeakHours={sectionAllowed(user, 'peak-hours')} />
       )}
       {safeSection === 'ceo-notices' && <CeoNotices />}
+      {safeSection === 'wifi-customers' && <CustomersLoyalty />}
+      {safeSection === 'wifi-promotions' && <Promotions />}
+      {safeSection === 'wifi-discounts' && <DiscountCommissions />}
       {safeSection === 'admin-users' && <AdminUsers />}
       {safeSection === 'packages' && <Packages />}
       {safeSection === 'ap-devices' && <ApDevices />}

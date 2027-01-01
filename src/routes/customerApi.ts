@@ -371,3 +371,19 @@ customerApiRouter.post('/push/subscribe', requireCustomerAuth, async (req: Reque
   await recordCustomerEvent(pool, auth.customerId, 'push_subscribed', { endpointHost: (() => { try { return new URL(endpoint).host; } catch { return null; } })() });
   res.json({ ok: true });
 });
+
+// Public signed unsubscribe (from promotional email).
+customerApiRouter.get('/consents/unsubscribe', async (req: Request, res: Response) => {
+  const token = String(req.query.token || '');
+  const { verifyUnsubscribeToken } = await import('../services/promotionsService');
+  const parsed = verifyUnsubscribeToken(token);
+  if (!parsed) { res.status(400).send('Invalid or expired unsubscribe link.'); return; }
+  await pool.query(
+    `INSERT INTO wifi_customer_consents (customer_id, purpose, granted, policy_version, source, withdrawn_at)
+     VALUES ($1,$2,false,'v1','email_unsubscribe',NOW())`,
+    [parsed.customerId, parsed.purpose]
+  );
+  await recordCustomerEvent(pool, parsed.customerId, 'consent_unsubscribed', { purpose: parsed.purpose, source: 'email_link' });
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unsubscribed</title></head><body style="font-family:system-ui;background:#0D0F18;color:#eef4ff;display:grid;place-items:center;min-height:100vh;margin:0"><div style="max-width:520px;padding:28px;border:1px solid rgba(148,163,184,.2);border-radius:18px;background:#111827"><h2 style="margin:0 0 10px">You’re unsubscribed</h2><p style="color:#94a7bf;line-height:1.7">You will no longer receive promotional offers for this Preyone WiFi account. You can re-enable them anytime in My WiFi settings.</p></div></body></html>`);
+});

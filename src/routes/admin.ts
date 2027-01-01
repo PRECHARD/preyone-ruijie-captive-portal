@@ -6757,3 +6757,183 @@ adminRouter.post('/ceo-notices/test', requireRole('CEO'), async (req: Request, r
     res.status(500).json({ error: e.message });
   }
 });
+
+// ── Phase 3: Customers & Loyalty / Promotions (admin) ─────────────────────
+
+adminRouter.get('/wifi-customers/search', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) { res.json({ customers: [] }); return; }
+  const like = `%${q.toLowerCase()}%`;
+  const { rows } = await pool.query(
+    `SELECT DISTINCT c.*
+       FROM wifi_customers c
+       LEFT JOIN wifi_customer_identities i ON i.customer_id = c.id
+       LEFT JOIN vouchers v ON v.customer_id = c.id
+      WHERE lower(c.full_name) LIKE $1
+         OR lower(i.value) LIKE $1
+         OR lower(v.code) LIKE $1
+         OR lower(v.serial_no) LIKE $1
+      ORDER BY c.created_at DESC
+      LIMIT 50`,
+    [like]
+  );
+  res.json({ customers: rows });
+});
+
+adminRouter.get('/wifi-customers/:id', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const id = req.params.id;
+  const c = await pool.query(`SELECT * FROM wifi_customers WHERE id=$1`, [id]);
+  if (!c.rows[0]) { res.status(404).json({ error: 'Customer not found' }); return; }
+  const [identities, loyalty, consents, vouchers, sales, events] = await Promise.all([
+    pool.query(`SELECT * FROM wifi_customer_identities WHERE customer_id=$1 ORDER BY created_at DESC`, [id]),
+    pool.query(`SELECT * FROM wifi_customer_loyalty_profiles WHERE customer_id=$1`, [id]),
+    pool.query(`SELECT * FROM wifi_customer_consents WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 50`, [id]),
+    pool.query(`SELECT id, code, package_tier, price_amount, duration_min, data_limit_gb, is_uncapped, expires_at, created_at, activated_at, is_disabled FROM vouchers WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 100`, [id]),
+    pool.query(`SELECT id, voucher_code, amount, list_price, discount_type, discount_amount, final_price, commission_base_amount, currency, payment_method, sale_type, sold_at FROM sales WHERE customer_id=$1 ORDER BY sold_at DESC LIMIT 100`, [id]),
+    pool.query(`SELECT * FROM wifi_customer_events WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 100`, [id]),
+  ]);
+  await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'wifi_customer_view', 'wifi_customer', id, `Viewed customer 360 ${id}`);
+  await pool.query(`INSERT INTO wifi_customer_events (customer_id, event_type, metadata) VALUES ($1,'customer_pii_viewed',$2::jsonb)`, [id, JSON.stringify({ by: req.adminUser!.id, byName: req.adminUser!.fullName })]);
+  res.json({ customer: c.rows[0], identities: identities.rows, loyalty: loyalty.rows[0] || null, consents: consents.rows, vouchers: vouchers.rows, sales: sales.rows, events: events.rows });
+});
+
+adminRouter.post('/wifi-customers/:id/adjust-loyalty', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const id = req.params.id;
+  const reason = String(req.body?.reason || '').trim();
+  if (!reason) { res.status(400).json({ error: 'Reason is required' }); return; }
+  const fields: string[] = [];
+  const vals: any[] = [id];
+  const add = (col: string, val: any) => { vals.push(val); fields.push(`${col}=$${vals.length}`); };
+  if (req.body?.consecutive_months != null) add('consecutive_months', Math.max(0, Number(req.body.consecutive_months)||0));
+  if (req.body?.prelite_stamps != null) add('prelite_stamps', Math.max(0, Number(req.body.prelite_stamps)||0));
+  if (req.body?.free_prelite_credits != null) add('free_prelite_credits', Math.max(0, Number(req.body.free_prelite_credits)||0));
+  if (req.body?.current_tier_streak != null) add('current_tier_streak', Math.max(0, Number(req.body.current_tier_streak)||0));
+  if (fields.length === 0) { res.status(400).json({ error: 'No adjustment fields provided' }); return; }
+  await pool.query(`INSERT INTO wifi_customer_loyalty_profiles (customer_id) VALUES ($1) ON CONFLICT (customer_id) DO NOTHING`, [id]);
+  const before = await pool.query(`SELECT * FROM wifi_customer_loyalty_profiles WHERE customer_id=$1`, [id]);
+  const after = await pool.query(`UPDATE wifi_customer_loyalty_profiles SET ${fields.join(', ')}, updated_at=NOW() WHERE customer_id=$1 RETURNING *`, vals);
+  await pool.query(`INSERT INTO wifi_customer_events (customer_id, event_type, metadata) VALUES ($1,'loyalty_adjusted',$2::jsonb)`, [id, JSON.stringify({ reason, before: before.rows[0], after: after.rows[0], by: req.adminUser!.id, byName: req.adminUser!.fullName })]);
+  await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'wifi_loyalty_adjust', 'wifi_customer', id, reason);
+  res.json({ ok: true, loyalty: after.rows[0] });
+});
+
+adminRouter.get('/wifi-ambiguous-identities', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (_req: Request, res: Response) => {
+  const { rows } = await pool.query(`SELECT * FROM wifi_ambiguous_identities_review ORDER BY created_at DESC LIMIT 200`);
+  res.json({ items: rows });
+});
+
+adminRouter.post('/wifi-ambiguous-identities/:id/resolve', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const id = req.params.id;
+  const action = String(req.body?.action || 'dismiss'); // dismiss | link
+  const customerId = req.body?.customerId ? String(req.body.customerId) : null;
+  const note = String(req.body?.note || '').trim() || null;
+  const row = await pool.query(`SELECT * FROM wifi_ambiguous_identities_review WHERE id=$1`, [id]);
+  if (!row.rows[0]) { res.status(404).json({ error: 'Not found' }); return; }
+  const item = row.rows[0];
+
+  if (action === 'link' && customerId) {
+    // Manual merge/link: attach identity to selected customer (audited).
+    await pool.query(`INSERT INTO wifi_customer_identities (customer_id, type, value, is_primary) VALUES ($1,$2,$3,false) ON CONFLICT (type, value) DO NOTHING`, [customerId, item.identity_type, item.identity_value]);
+    await pool.query(`UPDATE wifi_ambiguous_identities_review SET status='resolved', notes=$2, resolved_at=NOW() WHERE id=$1`, [id, note || `linked to ${customerId}`]);
+    await pool.query(`INSERT INTO wifi_customer_events (customer_id, event_type, metadata) VALUES ($1,'identity_manually_linked',$2::jsonb)`, [customerId, JSON.stringify({ reviewId: id, type: item.identity_type, value: item.identity_value, by: req.adminUser!.id, byName: req.adminUser!.fullName, note })]);
+    await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'wifi_identity_link', 'wifi_customer', customerId, `Linked ${item.identity_type} ${item.identity_value} (${id})`);
+  } else {
+    await pool.query(`UPDATE wifi_ambiguous_identities_review SET status='dismissed', notes=$2, resolved_at=NOW() WHERE id=$1`, [id, note || 'dismissed']);
+    await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'wifi_identity_review_dismiss', 'wifi_ambiguous_identity', id, note || 'dismissed');
+  }
+  res.json({ ok: true });
+});
+
+adminRouter.get('/wifi-promotions', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (_req: Request, res: Response) => {
+  const { rows } = await pool.query(`SELECT * FROM wifi_promotions ORDER BY created_at DESC LIMIT 200`);
+  res.json({ promotions: rows });
+});
+
+adminRouter.post('/wifi-promotions', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name) { res.status(400).json({ error: 'Name is required' }); return; }
+  // Never store PII in payload; only rules/message metadata.
+  const payload = {
+    filter: req.body?.filter || {},
+    channel: req.body?.channel || 'email',
+    subject: String(req.body?.subject || name),
+    message: String(req.body?.message || ''),
+    actionUrl: req.body?.actionUrl ? String(req.body.actionUrl) : null,
+  };
+  const { rows } = await pool.query(
+    `INSERT INTO wifi_promotions (name, status, payload, starts_at, ends_at) VALUES ($1,'draft',$2::jsonb,$3,$4) RETURNING *`,
+    [name, JSON.stringify(payload), req.body?.startsAt || null, req.body?.endsAt || null]
+  );
+  await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'wifi_promotion_create', 'wifi_promotion', rows[0].id, name);
+  res.json({ promotion: rows[0] });
+});
+
+adminRouter.post('/wifi-promotions/:id/preview', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const { rows } = await pool.query(`SELECT * FROM wifi_promotions WHERE id=$1`, [req.params.id]);
+  if (!rows[0]) { res.status(404).json({ error: 'Promotion not found' }); return; }
+  const promo = rows[0];
+  const filter = (promo.payload?.filter || req.body?.filter || {});
+  const channel = (req.body?.channel || promo.payload?.channel || 'email');
+  const { previewPromotionAudience } = await import('../services/promotionsService');
+  const preview = await previewPromotionAudience(filter);
+  res.json({ ok: true, audienceCount: preview.count, channel, filter });
+});
+
+adminRouter.post('/wifi-promotions/:id/dispatch', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const { rows } = await pool.query(`SELECT * FROM wifi_promotions WHERE id=$1`, [req.params.id]);
+  if (!rows[0]) { res.status(404).json({ error: 'Promotion not found' }); return; }
+  const promo = rows[0];
+  const payload = promo.payload || {};
+  const channel = String(req.body?.channel || payload.channel || 'email') as any;
+  const filter = req.body?.filter || payload.filter || {};
+  const { dispatchPromotion } = await import('../services/promotionsService');
+  const result = await dispatchPromotion({
+    promotionId: promo.id,
+    channel,
+    filter,
+    subject: String(req.body?.subject || payload.subject || promo.name),
+    message: String(req.body?.message || payload.message || ''),
+    actionUrl: req.body?.actionUrl || payload.actionUrl || null,
+    actorId: req.adminUser!.id,
+    actorName: req.adminUser!.fullName,
+  });
+  await recordAuditLog(req.adminUser!.id, req.adminUser!.fullName, 'wifi_promotion_dispatch', 'wifi_promotion', promo.id, `channel=${channel} sent=${result.sent} failed=${result.failed}`);
+  res.json(result);
+});
+
+adminRouter.get('/wifi-promotions/:id/metrics', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const id = req.params.id;
+  const [promo, logs, redemptions] = await Promise.all([
+    pool.query(`SELECT * FROM wifi_promotions WHERE id=$1`, [id]),
+    pool.query(`SELECT status, channel, COUNT(*)::int AS n FROM wifi_notification_log WHERE template_key=$1 GROUP BY status, channel ORDER BY channel, status`, [id]),
+    pool.query(`SELECT COUNT(*)::int AS n FROM wifi_promotion_redemptions WHERE promotion_id=$1`, [id]),
+  ]);
+  if (!promo.rows[0]) { res.status(404).json({ error: 'Promotion not found' }); return; }
+  res.json({ promotion: promo.rows[0], logs: logs.rows, redemptions: redemptions.rows[0]?.n || 0 });
+});
+
+adminRouter.get('/wifi-discount-commission-summary', requirePermission(PERMISSIONS.COMPANY_ADMIN), async (req: Request, res: Response) => {
+  const { rows } = await pool.query(
+    `SELECT s.id, s.sold_at, s.sold_by_name, s.voucher_code, v.package_tier,
+            s.list_price, s.discount_type, s.discount_amount, s.final_price, s.commission_base_amount,
+            s.amount, s.currency, s.sale_type,
+            COALESCE(sc.commission_pct, CASE WHEN a.role='CEO' THEN 0 ELSE 10 END)::float AS commission_pct,
+            ROUND(COALESCE(s.commission_base_amount, s.final_price, s.amount) * COALESCE(sc.commission_pct, CASE WHEN a.role='CEO' THEN 0 ELSE 10 END) / 100.0, 2)::float AS commission_due
+       FROM sales s
+       LEFT JOIN vouchers v ON v.id = s.voucher_id
+       LEFT JOIN admin_users a ON a.id = s.sold_by
+       LEFT JOIN staff_commissions sc ON sc.staff_id = s.sold_by
+      WHERE s.voided_at IS NULL
+      ORDER BY s.sold_at DESC
+      LIMIT 200`
+  );
+  const totals = await pool.query(
+    `SELECT
+        COALESCE(SUM(list_price),0)::float AS list_price,
+        COALESCE(SUM(discount_amount),0)::float AS discount_amount,
+        COALESCE(SUM(COALESCE(final_price, amount)),0)::float AS final_price,
+        COALESCE(SUM(COALESCE(commission_base_amount, final_price, amount)),0)::float AS commission_base_amount
+       FROM sales WHERE voided_at IS NULL`
+  );
+  res.json({ rows, totals: totals.rows[0] });
+});

@@ -79,6 +79,7 @@ const groups: LinkGroup[] = [
     links: [
       { label: 'My Sales', section: 'my-sales', roles: ['Staff', 'Manager', 'CEO'], icon: <FiDollarSign /> },
       { label: 'Reports', section: 'reports', roles: ['Manager', 'CEO'], icon: <FiPieChart />, badgeKey: 'pendingHandovers' },
+      { label: 'Discounts & Commissions', section: 'wifi-discounts', roles: ['Manager', 'CEO'], icon: <FiDollarSign /> },
       { label: 'CEO Notices', section: 'ceo-notices', roles: ['CEO'], icon: <FiMail /> },
     ],
   },
@@ -87,6 +88,8 @@ const groups: LinkGroup[] = [
     workspace: 'ultranet',
     links: [
       { label: 'Users', section: 'users', roles: ['Staff', 'Manager', 'CEO'], icon: <FiUsers /> },
+      { label: 'Customers & Loyalty', section: 'wifi-customers', roles: ['Manager', 'CEO'], icon: <FiUserCheck /> },
+      { label: 'Promotions', section: 'wifi-promotions', roles: ['Manager', 'CEO'], icon: <FiMessageSquare /> },
       { label: 'Packages', section: 'packages', roles: ['CEO'], icon: <FiPackage /> },
     ],
   },
