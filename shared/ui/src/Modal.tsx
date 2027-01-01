@@ -38,6 +38,12 @@ export default function Modal({
   closeOnEscape = true,
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  // Keep a stable ref so callers passing an inline onClose don't retrigger
+  // the focus/keyboard effect on every render (which would steal focus).
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
@@ -58,7 +64,7 @@ export default function Modal({
         // inline document-number editor) keep the keystroke.
         if ((event.target as HTMLElement | null)?.closest?.('.doc-number-edit')) return;
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !panel) return;
@@ -83,8 +89,7 @@ export default function Modal({
       document.removeEventListener('keydown', onKeyDown, true);
       previouslyFocused?.focus?.({ preventScroll: true });
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [closeOnEscape, onClose]);
+  }, [closeOnEscape]);
 
   if (variant === 'overlay') {
     return (
