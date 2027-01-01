@@ -2164,6 +2164,7 @@ function DocumentDrawer({
         reference: (meta.reference as string) || null,
         subtotal: Number(doc.subtotal) || 0,
         discountPct: Number(raw?.discount_pct) || 0,
+        discountName: (meta.discountName as string) || (meta.discount_name as string) || null,
         taxPct: Number(raw?.tax_pct) || 0,
         total: Number(doc.total) || 0,
         amountPaid: Number(doc.amount_paid) || 0,
@@ -2179,8 +2180,14 @@ function DocumentDrawer({
   const proofSheet: SheetDoc | null = (() => {
     if (!doc) return null;
     if (!editMode || !edit) return drawerSheet;
-    const items = edit.items
+    const items = [...edit.items]
       .filter((line) => line.description.trim())
+      .sort((a, b) => {
+        const pa = Number(a.price) || 0;
+        const pb = Number(b.price) || 0;
+        if (pb !== pa) return pb - pa;
+        return (Number(b.qty) || 0) - (Number(a.qty) || 0);
+      })
       .map((line) => {
         const tradeIn = Math.abs(Number(line.trade_in_figure) || 0);
         return {
@@ -2215,6 +2222,7 @@ function DocumentDrawer({
       reference: edit.reference.trim() || null,
       subtotal,
       discountPct: discountPct,
+      discountName: edit.discountName.trim() || undefined,
       taxPct: Number(edit.taxPct) || 0,
       total: subtotal - discount,
       amountPaid: Number(doc.amount_paid) || 0,

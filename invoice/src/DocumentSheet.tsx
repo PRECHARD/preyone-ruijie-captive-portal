@@ -598,7 +598,7 @@ export function DocumentSheet({
         </div>
         {discountPct > 0 && (
           <div className="a4-row">
-            <span className="a4-lbl">Discount ({discountPct}%)</span>
+            <span className="a4-lbl">Discount{doc.discountName ? ` (${doc.discountName})` : ''} ({discountPct.toFixed(2)}%)</span>
             <span className="a4-val">−{money(discountAmount, doc.currency)}</span>
           </div>
         )}
