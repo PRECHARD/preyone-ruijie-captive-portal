@@ -1549,6 +1549,27 @@
         <a href="/" class="btn-secondary">PORTAL</a>
       </div>
 
+      <style>
+        .mywifi-card{display:flex;align-items:center;gap:14px;margin-top:16px;padding:16px 18px;border-radius:18px;border:1px solid rgba(0,240,255,.22);background:linear-gradient(135deg,rgba(0,240,255,.08),rgba(52,211,153,.06));color:#eef4ff;text-decoration:none;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+        .mywifi-card:hover{border-color:rgba(0,240,255,.4);transform:translateY(-1px)}
+        .mywifi-card-icon{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:rgba(0,240,255,.12);color:#00F0FF;flex-shrink:0}
+        .mywifi-card-copy{display:flex;flex-direction:column;gap:4px;min-width:0}
+        .mywifi-card-copy strong{font-size:14px;letter-spacing:.01em}
+        .mywifi-card-copy span{font-size:12px;color:#b8cbe0;line-height:1.55}
+        .mywifi-card-arrow{margin-left:auto;color:#00F0FF;font-size:20px;font-weight:700}
+        @media (max-width:640px){.mywifi-card{padding:14px}.mywifi-card-arrow{display:none}}
+      </style>
+      <a href="https://mywifi.preyone.com" class="mywifi-card" aria-label="Open My WiFi">
+        <div class="mywifi-card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v5c0 5-3 7.5-7 9-4-1.5-7-4-7-9V6l7-3z"/><path d="M9 12l2 2 4-5"/></svg>
+        </div>
+        <div class="mywifi-card-copy">
+          <strong>My WiFi account</strong>
+          <span>Track all your vouchers, collect 15 PreLite stamps for 1 FREE day, and unlock up to $5/mo off.</span>
+        </div>
+        <span class="mywifi-card-arrow" aria-hidden="true">→</span>
+      </a>
+
     </main>
 
     <div class="portal-shell data-foot-shell">

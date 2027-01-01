@@ -22,7 +22,10 @@
     "verify:receipt-lock": "node scripts/verify-pos-receipt-lock.mjs",
     "verify:invoice-lock": "node scripts/verify-invoice-a4-lock.mjs",
     "verify:invoice-workspace-lock": "node scripts/verify-invoice-workspace-lock.mjs",
-    "verify:voucher-security-lock": "node scripts/verify-voucher-security-lock.mjs"
+    "verify:voucher-security-lock": "node scripts/verify-voucher-security-lock.mjs",
+    "dev:mywifi": "cd my && npm run dev",
+    "build:mywifi": "cd my && npm run build",
+    "install:mywifi": "cd my && npm install"
   },
   "dependencies": {
     "axios": "^1.18.1",
@@ -44,13 +47,13 @@
     "jsonwebtoken": "^9.0.3",
     "mailparser": "^3.15.9",
     "morgan": "^1.10.0",
-    "nodemailer": "^8.0.10",
+    "nodemailer": "^11.4.1",
     "pg": "^8.12.0",
     "qrcode": "^1.5.4",
     "sanitize-html": "^2.19.0",
     "ts-node": "^10.9.2",
     "ts-node-dev": "^2.0.0",
-    "uuid": "^10.0.0",
+    "uuid": "^11.1.1",
     "web-push": "^3.6.7",
     "ws": "^8.23.0"
   },
@@ -82,5 +85,12 @@
   },
   "optionalDependencies": {
     "@rollup/rollup-linux-x64-gnu": "^4.60.3"
+  },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "^0.12.5",
+      "uuid": "^11.1.1"
+    },
+    "qs": "^6.17.2"
   }
 }
