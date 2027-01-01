@@ -666,7 +666,7 @@ export function DocumentSheet({
       {company.tagline && <div className="a4-tagline">{company.tagline}</div>}
       {doc.verifyCode && /preyone/i.test(String(company.name || '')) && (
         <div className="a4-footer-verify-qr" aria-hidden="false">
-          <VerifyQr url={`https://invoice.preyone.com/verify/${encodeURIComponent(doc.verifyCode)}`} size={34} dark="#ffffff" light="#0000" />
+          <VerifyQr url={`https://invoice.preyone.com/verify/${encodeURIComponent(doc.verifyCode)}`} size={34} dark="#1a1240" light="#ffffff" />
         </div>
       )}
       <div className={`a4-footer-band ${legacy ? 'a4-legacy-band' : ''}`}>

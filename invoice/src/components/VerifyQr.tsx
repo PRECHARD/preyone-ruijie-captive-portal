@@ -2,7 +2,7 @@
 // @ts-ignore - qrcode types may not be installed in all environments
 import QRCode from 'qrcode';
 
-export default function VerifyQr({ url, size = 72, dark = '#ffffff', light = '#0000' }: { url: string; size?: number; dark?: string; light?: string }) {
+export default function VerifyQr({ url, size = 72, dark = '#1a1240', light = '#ffffff' }: { url: string; size?: number; dark?: string; light?: string }) {
   const [svg, setSvg] = useState<string>('');
   useEffect(() => {
     let alive = true;

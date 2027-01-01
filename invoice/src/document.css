@@ -972,13 +972,16 @@ html[data-preyone-plan='blocked'] .a4-plan-watermark { display: grid; }
 .a4-sheet-footer { position: relative; }
 .a4-footer-verify-qr {
   position: absolute;
-  right: 18mm;
-  bottom: 18mm;
-  width: 9mm;
-  height: 9mm;
+  right: 16mm;
+  bottom: 14mm;
+  width: 11mm;
+  height: 11mm;
   margin: 0;
-  padding: 0;
+  padding: 1mm;
+  background: #ffffff;
+  border-radius: 1mm;
   line-height: 0;
+  box-sizing: border-box;
 }
 .a4-footer-verify-qr .a4-verify-qr,
 .a4-footer-verify-qr .a4-verify-qr svg {
