@@ -1,24 +1,25 @@
-{
-  "name": "preyone-invoice",
-  "private": true,
-  "version": "1.0.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "html-to-image": "^1.11.13",
-    "jspdf": "^4.2.1",
-    "react": "^19.2.6",
-    "react-dom": "^19.2.6"
-  },
-  "devDependencies": {
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^6.0.1",
-    "typescript": "~6.0.2",
-    "vite": "^8.0.12"
-  }
+﻿{
+    "name":  "preyone-invoice",
+    "private":  true,
+    "version":  "1.0.0",
+    "type":  "module",
+    "scripts":  {
+                    "dev":  "vite",
+                    "build":  "tsc --noEmit \u0026\u0026 vite build",
+                    "preview":  "vite preview"
+                },
+    "dependencies":  {
+                         "html-to-image":  "^1.11.13",
+                         "jspdf":  "^4.2.1",
+                         "react":  "^19.2.6",
+                         "react-dom":  "^19.2.6",
+                         "qrcode":  "^1.5.4"
+                     },
+    "devDependencies":  {
+                            "@types/react":  "^19.2.14",
+                            "@types/react-dom":  "^19.2.3",
+                            "@vitejs/plugin-react":  "^6.0.1",
+                            "typescript":  "~6.0.2",
+                            "vite":  "^8.0.12"
+                        }
 }

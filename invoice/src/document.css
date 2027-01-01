@@ -966,3 +966,26 @@ html[data-preyone-plan='blocked'] .a4-plan-watermark { display: grid; }
 
 /* Physical A4 margin gives border breathing room in print and PDF. */
 @page { size: A4 portrait; margin: 8mm; }
+
+
+/* Document verification QR (Preyone Enterprise) */
+.a4-band-verify-qr {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2mm;
+  margin-top: 2mm;
+}
+.a4-band-verify-qr .a4-verify-qr,
+.a4-band-verify-qr .a4-verify-qr svg {
+  display: block;
+  width: 16mm;
+  height: 16mm;
+}
+.a4-band-verify-label {
+  font-size: 6.5pt;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #43356a;
+}

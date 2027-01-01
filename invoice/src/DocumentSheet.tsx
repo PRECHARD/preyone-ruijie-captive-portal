@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { InvoiceTemplate } from './api';
 import { A4_SHEET_HEIGHT_MM, A4_SHEET_WIDTH_MM } from './pageGeometry';
+import VerifyQr from './components/VerifyQr';
 
 /**
  * A4 document sheet.
@@ -684,6 +685,12 @@ export function DocumentSheet({
                 <span className="a4-band-doc-id">
                   <span className="a4-band-doc-id-label">Document ID</span>
                   <span className="a4-band-doc-id-code">{doc.verifyCode}</span>
+                </span>
+              )}
+              {doc.verifyCode && /preyone/i.test(String(company.name || '')) && (
+                <span className="a4-band-verify-qr">
+                  <VerifyQr url={`https://invoice.preyone.com/verify/${encodeURIComponent(doc.verifyCode)}`} size={64} />
+                  <span className="a4-band-verify-label">Scan to verify</span>
                 </span>
               )}
             </div>
