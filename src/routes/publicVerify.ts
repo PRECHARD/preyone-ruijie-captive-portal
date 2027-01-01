@@ -1126,7 +1126,7 @@ function voucherPageShell(inner: string, script = ''): string {
   }
   .head-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
   .brand { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: #9fd8e8; font-weight: 700; }
-  .head-logo { height: 42px; width: auto; max-width: 180px; object-fit: contain; filter: drop-shadow(0 0 14px rgba(0,240,255,.12)); flex-shrink: 0; }
+  .head-logo { height: 100px; width: auto; max-width: 320px; object-fit: contain; filter: drop-shadow(0 0 14px rgba(0,240,255,.12)); flex-shrink: 0; }
   h1 { margin: 10px 0 0; font-size: clamp(26px, 4vw, 34px); letter-spacing: -.02em; line-height: 1.1; }
   .sub { margin: 10px 0 0; color: #b9cadb; font-size: 14px; line-height: 1.65; max-width: 720px; }
   .body { padding: 24px 30px 30px; }
