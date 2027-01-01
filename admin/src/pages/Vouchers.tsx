@@ -1222,13 +1222,18 @@ const codes = a.voucher_data?.codes;
       }
       showToast({
         title: 'Voucher renewed',
-        message: data?.message || `${lc(renewTarget.code)} resold for $${price.toFixed(2)} — sale recorded`,
+        message: data?.message || `${lc(renewTarget.code)} resold for $${price.toFixed(2)} - sale recorded`,
         type: 'success',
       });
       setRenewTarget(null);
       const id = renewTarget.id;
-      setVouchers(prev => prev.map(x => (x.id === id ? { ...x, ...data, sale: undefined } : x)));
-      setDetailVoucher(prev => (prev && prev.id === id ? { ...prev, ...data, sale: undefined } : prev));
+      // The API returns the updated voucher row at `data.voucher` (plus sale/meta
+      // fields at top level). Merge the actual voucher row so package/price/
+      // duration/data/expiry changes from an upgrade are reflected everywhere
+      // (detail, share PNG/text, lists) immediately.
+      const updated = { ...(data?.voucher ?? data), id, sale: undefined };
+      setVouchers(prev => prev.map(x => (x.id === id ? { ...x, ...updated } : x)));
+      setDetailVoucher(prev => (prev && prev.id === id ? { ...prev, ...updated } : prev));
       refreshVouchers();
     } catch (err: any) {
       setRenewError(err.message || 'Could not renew this voucher.');
