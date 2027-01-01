@@ -1430,8 +1430,9 @@ adminRouter.post('/vouchers/:id/renew', requirePermission(PERMISSIONS.COMPANY_AD
               is_uncapped    = CASE WHEN $3::text IS NULL THEN is_uncapped ELSE $5::boolean END,
               bandwidth_mbps_up   = COALESCE($6::int, bandwidth_mbps_up),
               bandwidth_mbps_down = COALESCE($7::int, bandwidth_mbps_down),
-              max_devices    = CASE WHEN $3::text IS NULL THEN max_devices ELSE $8::int END
-        WHERE id = $9
+              max_devices    = CASE WHEN $3::text IS NULL THEN max_devices ELSE $8::int END,
+              price_amount   = $9::numeric
+        WHERE id = $10
         RETURNING id, code, expires_at, used_count, max_uses, price_amount, duration_min,
                   is_disabled, package_tier, data_limit_gb, is_uncapped, activated_at,
                   bandwidth_mbps_up, bandwidth_mbps_down, max_devices`,
@@ -1444,6 +1445,7 @@ adminRouter.post('/vouchers/:id/renew', requirePermission(PERMISSIONS.COMPANY_AD
         pkg?.bandwidth_mbps_up ?? null,
         pkg?.bandwidth_mbps_down ?? null,
         pkg?.max_devices ?? null,
+        priceAmount,
         voucher.id,
       ]
     );

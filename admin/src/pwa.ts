@@ -15,7 +15,8 @@ export function registerServiceWorker(): void {
   if (window.location.hostname.startsWith('starlink.')) return;
 
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((error: unknown) => {
+    // Versioned URL busts Cloudflare/browser-cached SW scripts so deploys activate.
+    navigator.serviceWorker.register('/sw.js?v=5', { scope: '/' }).catch((error: unknown) => {
       console.warn('[pwa] service worker registration failed', error);
     });
   });
