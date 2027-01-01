@@ -801,7 +801,7 @@ function Composer({
   const [currency, setCurrency] = useState(catalog.company.currency || 'USD');
   const [exchangeRate, setExchangeRate] = useState('1');
   const [taxPct, setTaxPct] = useState(String(Number(catalog.company.tax_pct) || 0));
-  const [discountPct, setDiscountPct] = useState('0');
+  const [discountAmount, setDiscountAmount] = useState('0');
   const [poNumber, setPoNumber] = useState('');
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
@@ -828,6 +828,46 @@ function Composer({
   });
   const [stockBusy, setStockBusy] = useState(false);
   const [stockError, setStockError] = useState<string | null>(null);
+
+  // Autosave composer draft so a session interruption does not lose work.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('invoice-composer-draft-v1');
+      if (!raw) return;
+      const d = JSON.parse(raw) as any;
+      if (d && typeof d === 'object') {
+        if (typeof d.docType === 'string') setDocType(d.docType);
+        if (typeof d.docNumber === 'string') setDocNumber(d.docNumber);
+        if (typeof d.customerName === 'string') setCustomerName(d.customerName);
+        if (typeof d.customerEmail === 'string') setCustomerEmail(d.customerEmail);
+        if (typeof d.customerAddress === 'string') setCustomerAddress(d.customerAddress);
+        if (typeof d.issueDate === 'string') setIssueDate(d.issueDate);
+        if (typeof d.netDays === 'string') setNetDays(d.netDays);
+        if (typeof d.currency === 'string') setCurrency(d.currency);
+        if (typeof d.exchangeRate === 'string') setExchangeRate(d.exchangeRate);
+        if (typeof d.taxPct === 'string') setTaxPct(d.taxPct);
+        if (typeof d.discountAmount === 'string') setDiscountAmount(d.discountAmount);
+        if (typeof d.poNumber === 'string') setPoNumber(d.poNumber);
+        if (typeof d.reference === 'string') setReference(d.reference);
+        if (typeof d.notes === 'string') setNotes(d.notes);
+        if (Array.isArray(d.lines) && d.lines.length > 0) setLines(d.lines);
+        if (typeof d.customerMode === 'string') setCustomerMode(d.customerMode);
+        if (typeof d.customerId === 'string') setCustomerId(d.customerId);
+      }
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    try {
+      const payload = {
+        docType, docNumber, customerName, customerEmail, customerAddress,
+        issueDate, netDays, currency, exchangeRate, taxPct, discountAmount,
+        poNumber, reference, notes, lines, customerMode, customerId,
+      };
+      localStorage.setItem('invoice-composer-draft-v1', JSON.stringify(payload));
+    } catch {}
+  }, [docType, docNumber, customerName, customerEmail, customerAddress, issueDate, netDays, currency, exchangeRate, taxPct, discountAmount, poNumber, reference, notes, lines, customerMode, customerId]);
 
   useEffect(() => {
     let alive = true;
@@ -859,7 +899,8 @@ function Composer({
       ) / 100,
     [lines]
   );
-  const discount = (subtotal * (Number(discountPct) || 0)) / 100;
+  const discount = Math.min(Math.max(Number(discountAmount) || 0, 0), subtotal);
+  const discountPct = subtotal > 0 ? (discount / subtotal) * 100 : 0;
   const total = subtotal - discount;
   const taxPortion = total - total / (1 + (Number(taxPct) || 0) / 100);
 
@@ -879,6 +920,13 @@ function Composer({
 
   // The live A4 proof. It uses the exact same component as the saved document
   // and print view, so what the user sees while typing is what gets issued.
+  const sortedLines = [...lines].sort((a, b) => {
+    const pa = Number(a.price) || 0;
+    const pb = Number(b.price) || 0;
+    if (pb !== pa) return pb - pa;
+    return (Number(b.qty) || 0) - (Number(a.qty) || 0);
+  });
+
   const previewDoc: SheetDoc = {
     docType,
     number: docNumber.trim() || `${types.find((t) => t.type === docType)?.prefix ?? 'DOC'}-0000`,
@@ -889,7 +937,7 @@ function Composer({
     customerName: customerName.trim() || 'Customer name',
     customerAddress: customerAddress.trim() || undefined,
     customerEmail: customerEmail.trim() || undefined,
-    items: lines.map((l) => {
+    items: sortedLines.map((l) => {
       const tradeIn = Math.abs(Number(l.trade_in_figure) || 0);
       return {
         description: l.description.trim() || 'Line item description',
@@ -1021,15 +1069,23 @@ function Composer({
         reference: reference || undefined,
         notes: notes || undefined,
         status: 'draft',
-        items: clean.map((l) => ({
-          description: l.description.trim(),
-          details: parseDetails(l.details),
-          qty: Number(l.qty) || 1,
-          price: Number(l.price) || 0,
-          trade_in_figure: Number(l.trade_in_figure) || 0,
-          productId: l.productId || undefined,
-        })),
+        items: [...clean]
+          .sort((a, b) => {
+            const pa = Number(a.price) || 0;
+            const pb = Number(b.price) || 0;
+            if (pb !== pa) return pb - pa;
+            return (Number(b.qty) || 0) - (Number(a.qty) || 0);
+          })
+          .map((l) => ({
+            description: l.description.trim(),
+            details: parseDetails(l.details),
+            qty: Number(l.qty) || 1,
+            price: Number(l.price) || 0,
+            trade_in_figure: Number(l.trade_in_figure) || 0,
+            productId: l.productId || undefined,
+          })),
       });
+      try { localStorage.removeItem('invoice-composer-draft-v1'); } catch {}
       onCreated(created.id);
     } catch (err) {
       setError(errorText(err));
@@ -1213,8 +1269,8 @@ function Composer({
             <input className="input" type="number" step="0.01" min={0} value={taxPct} onChange={(e) => setTaxPct(e.target.value)} />
           </label>
           <label className="field">
-            <span>Discount %</span>
-            <input className="input" type="number" step="0.01" min={0} value={discountPct} onChange={(e) => setDiscountPct(e.target.value)} />
+            <span>Discount (amount)</span>
+            <input className="input" type="number" step="0.01" min={0} value={discountAmount} onChange={(e) => setDiscountAmount(e.target.value)} />
           </label>
           <label className="field">
             <span>PO number</span>
@@ -1407,7 +1463,7 @@ function Composer({
               {lines.filter((l) => l.description.trim()).length === 1 ? '' : 's'}
             </span>
             <span className="calc-pill">
-              Discount {Number(discountPct) || 0}% · {money(discount, currency)}
+              Discount {discountPct.toFixed(2)}% ({money(discount, currency)})
             </span>
             <span className="calc-pill">Tax included {money(taxPortion, currency)}</span>
             <span className="calc-pill strong">{money(total, currency)} due</span>
