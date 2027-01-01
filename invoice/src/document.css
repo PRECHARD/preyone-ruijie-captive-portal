@@ -968,24 +968,21 @@ html[data-preyone-plan='blocked'] .a4-plan-watermark { display: grid; }
 @page { size: A4 portrait; margin: 8mm; }
 
 
-/* Document verification QR (Preyone Enterprise) */
-.a4-band-verify-qr {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2mm;
-  margin-top: 2mm;
+/* Document verification QR (Preyone Enterprise) - compact, no footer size change */
+.a4-sheet-footer { position: relative; }
+.a4-footer-verify-qr {
+  position: absolute;
+  right: 18mm;
+  bottom: 18mm;
+  width: 9mm;
+  height: 9mm;
+  margin: 0;
+  padding: 0;
+  line-height: 0;
 }
-.a4-band-verify-qr .a4-verify-qr,
-.a4-band-verify-qr .a4-verify-qr svg {
+.a4-footer-verify-qr .a4-verify-qr,
+.a4-footer-verify-qr .a4-verify-qr svg {
   display: block;
-  width: 16mm;
-  height: 16mm;
-}
-.a4-band-verify-label {
-  font-size: 6.5pt;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #43356a;
+  width: 9mm !important;
+  height: 9mm !important;
 }
