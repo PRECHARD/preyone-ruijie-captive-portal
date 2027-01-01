@@ -563,13 +563,15 @@ export async function buildMonthEndSummary(
               -- rate; the CEO remains at 0%.
               COALESCE(sc.commission_pct, CASE WHEN a.role = 'CEO' THEN 0 ELSE 10 END)::float AS commission_pct,
               COALESCE(sa.sales_count, 0)::int    AS sales_count,
-              COALESCE(sa.gross, 0)::float        AS gross
+              COALESCE(sa.gross, 0)::float        AS gross,
+              COALESCE(sa.commission_base, 0)::float AS commission_base
          FROM admin_users a
          LEFT JOIN staff_commissions sc ON sc.staff_id = a.id
          LEFT JOIN (
                SELECT s.sold_by,
                       COUNT(*)::int AS sales_count,
-                      COALESCE(SUM(s.amount), 0)::float AS gross
+                      COALESCE(SUM(s.amount), 0)::float AS gross,
+                      COALESCE(SUM(COALESCE(s.commission_base_amount, s.final_price, s.amount)), 0)::float AS commission_base
                  FROM sales s
                 WHERE s.sold_by IS NOT NULL AND s.voided_at IS NULL
                   AND (s.payment_status IS NULL OR s.payment_status = 'paid')
@@ -605,6 +607,7 @@ export async function buildMonthEndSummary(
     const name = String(c.staff_name ?? 'Unknown staff');
     const pct = Number(c.commission_pct) || 0;
     const gross = Number(c.gross) || 0;
+    const commissionBase = Number(c.commission_base ?? c.gross) || 0;
     return {
       staffId: c.staff_id ?? null,
       staffName: name,
@@ -612,7 +615,7 @@ export async function buildMonthEndSummary(
       salesCount: Number(c.sales_count) || 0,
       gross: Math.round(gross * 100) / 100,
       commissionPct: pct,
-      commissionDue: Math.round(gross * (pct / 100) * 100) / 100,
+      commissionDue: Math.round(commissionBase * (pct / 100) * 100) / 100,
     };
   });
 

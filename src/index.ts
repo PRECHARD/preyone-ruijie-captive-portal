@@ -35,6 +35,7 @@ import { accountingRouter } from './routes/accounting';
 import { portalRouter } from './routes/portal';
 import { alertsRouter } from './routes/alerts';
 import { usageRouter } from './routes/usage';
+import { customerApiRouter } from './routes/customerApi';
 import { voucherAnalyticsRouter } from './routes/voucherAnalytics';
 import { reportsRouter } from './routes/reports';
 import { publicVerifyRouter, redirectDocumentVerifyShort, renderDocumentVerifyLookup, renderDocumentVerifyPage, renderVoucherVerifyPage, voucherPageLimiter } from './routes/publicVerify';
@@ -810,6 +811,8 @@ app.use('/api/alerts', alertsRouter);
 // PWA usage portal (/data) — public, rate-limited, reads only the caller's own
 // voucher. Mounted at the exact /api/check-usage path the portal fetches.
 app.use('/api/check-usage', usageRouter);
+// Standalone customer PWA API (mywifi.preyone.com) — isolated auth/cookies.
+app.use('/api/customer/v1', customerApiRouter);
 app.use('/api/admin/voucher-analytics', voucherAnalyticsRouter);
 app.use('/api/admin/reports', reportsRouter);
 app.use('/api/admin/starlink', starlinkAdminRouter);

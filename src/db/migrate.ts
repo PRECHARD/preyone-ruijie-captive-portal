@@ -1322,6 +1322,8 @@ const SQL = `
     -- Public, globally unique document identifier (PVN-…). Resolves through
     -- /verify/<code> on every Preyone host.
     verify_code  TEXT,
+    -- Client-generated checkout key so offline retries replay the same sale.
+    client_checkout_key TEXT,
     doc_type     TEXT NOT NULL CHECK (doc_type IN (
                    'sale', 'invoice', 'tax_invoice', 'proforma', 'quote', 'quotation',
                    'estimate', 'receipt', 'sales_receipt', 'cash_receipt',
@@ -1357,6 +1359,9 @@ const SQL = `
   ALTER TABLE pos_documents ADD COLUMN IF NOT EXISTS verify_code TEXT;
   CREATE UNIQUE INDEX IF NOT EXISTS idx_pos_documents_verify_code
     ON pos_documents (verify_code) WHERE verify_code IS NOT NULL;
+  ALTER TABLE pos_documents ADD COLUMN IF NOT EXISTS client_checkout_key TEXT;
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_pos_documents_checkout_key
+    ON pos_documents (company_id, client_checkout_key) WHERE client_checkout_key IS NOT NULL;
 
   CREATE INDEX IF NOT EXISTS idx_pos_documents_number   ON pos_documents (doc_number);
   CREATE INDEX IF NOT EXISTS idx_pos_documents_customer ON pos_documents (customer_id);
@@ -2582,6 +2587,209 @@ const SQL = `
       ON CONFLICT (key) DO NOTHING;
     `);
     console.log('Applied pending-payment sales + PWA notice tables.');
+
+    // ---------------------------------------------------------------------
+    // Phase 0/1 (additive): WiFi customer identity, loyalty, drift guards.
+    // Non-breaking: nullable FKs only, no existing flow changes.
+    // ---------------------------------------------------------------------
+    await client.query(`
+      -- Drift guards: runtime-used tables that were missing from migrations.
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        voucher_code  TEXT NOT NULL,
+        endpoint      TEXT NOT NULL UNIQUE,
+        p256dh        TEXT NOT NULL,
+        auth          TEXT NOT NULL,
+        user_agent    TEXT,
+        last_used_at  TIMESTAMPTZ,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_push_subscriptions_voucher_code
+        ON push_subscriptions (voucher_code);
+
+      CREATE TABLE IF NOT EXISTS voucher_alert_events (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        voucher_code     TEXT NOT NULL,
+        tier             INTEGER NOT NULL,
+        pct              NUMERIC(8,2),
+        used_mb          NUMERIC(14,2),
+        total_mb         NUMERIC(14,2),
+        push_status      TEXT,
+        push_detail      TEXT,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        acknowledged_at  TIMESTAMPTZ
+      );
+      CREATE INDEX IF NOT EXISTS idx_voucher_alert_events_pending
+        ON voucher_alert_events (voucher_code, acknowledged_at, created_at DESC);
+
+      -- WiFi customer identity (separate from pos_customers / starlink_customers).
+      CREATE TABLE IF NOT EXISTS wifi_customers (
+        id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        full_name          TEXT,
+        status             TEXT NOT NULL DEFAULT 'active',
+        strict_device_lock BOOLEAN NOT NULL DEFAULT true,
+        created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_wifi_customers_status') THEN
+          ALTER TABLE wifi_customers ADD CONSTRAINT chk_wifi_customers_status
+            CHECK (status IN ('active', 'disabled', 'merged'));
+        END IF;
+      END $$;
+
+      CREATE TABLE IF NOT EXISTS wifi_customer_identities (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        customer_id  UUID NOT NULL REFERENCES wifi_customers(id) ON DELETE CASCADE,
+        type         TEXT NOT NULL,
+        value        TEXT NOT NULL,
+        verified_at  TIMESTAMPTZ,
+        is_primary   BOOLEAN NOT NULL DEFAULT false,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_wifi_customer_identities_type') THEN
+          ALTER TABLE wifi_customer_identities ADD CONSTRAINT chk_wifi_customer_identities_type
+            CHECK (type IN ('email', 'phone'));
+        END IF;
+      END $$;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_wifi_customer_identities_type_value
+        ON wifi_customer_identities (type, value);
+      CREATE INDEX IF NOT EXISTS idx_wifi_customer_identities_customer
+        ON wifi_customer_identities (customer_id);
+
+      CREATE TABLE IF NOT EXISTS wifi_ambiguous_identities_review (
+        id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        identity_type   TEXT NOT NULL,
+        identity_value  TEXT NOT NULL,
+        reason          TEXT NOT NULL,
+        source_table    TEXT,
+        source_ids      JSONB NOT NULL DEFAULT '[]'::jsonb,
+        status          TEXT NOT NULL DEFAULT 'pending',
+        notes           TEXT,
+        resolved_at     TIMESTAMPTZ,
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_wifi_ambiguous_identities_status
+        ON wifi_ambiguous_identities_review (status, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS wifi_customer_consents (
+        id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        customer_id    UUID NOT NULL REFERENCES wifi_customers(id) ON DELETE CASCADE,
+        purpose        TEXT NOT NULL,
+        granted        BOOLEAN NOT NULL DEFAULT false,
+        policy_version TEXT,
+        source         TEXT,
+        ip_address     TEXT,
+        user_agent     TEXT,
+        created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        withdrawn_at   TIMESTAMPTZ
+      );
+      CREATE INDEX IF NOT EXISTS idx_wifi_customer_consents_customer_purpose
+        ON wifi_customer_consents (customer_id, purpose, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS wifi_customer_events (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        customer_id  UUID REFERENCES wifi_customers(id) ON DELETE SET NULL,
+        event_type   TEXT NOT NULL,
+        metadata     JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_wifi_customer_events_customer
+        ON wifi_customer_events (customer_id, created_at DESC);
+
+      -- Nullable attribution links (additive only).
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS customer_id UUID REFERENCES wifi_customers(id) ON DELETE SET NULL;
+      CREATE INDEX IF NOT EXISTS idx_users_customer_id ON users (customer_id);
+
+      ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS customer_id UUID REFERENCES wifi_customers(id) ON DELETE SET NULL;
+      ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS source TEXT;
+      ALTER TABLE vouchers ADD COLUMN IF NOT EXISTS campaign_id UUID;
+      CREATE INDEX IF NOT EXISTS idx_vouchers_customer_id ON vouchers (customer_id);
+
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS customer_id UUID REFERENCES wifi_customers(id) ON DELETE SET NULL;
+      CREATE INDEX IF NOT EXISTS idx_sales_customer_id ON sales (customer_id);
+
+      -- Pricing snapshot for discounts/commission integrity.
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS list_price NUMERIC(12,2);
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS discount_type TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(12,2) NOT NULL DEFAULT 0;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS final_price NUMERIC(12,2);
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS commission_base_amount NUMERIC(12,2);
+
+      -- Backfill historical rows safely (no recompute from mutable package prices).
+      UPDATE sales
+         SET list_price = COALESCE(list_price, amount),
+             discount_amount = COALESCE(discount_amount, 0),
+             final_price = COALESCE(final_price, amount),
+             commission_base_amount = COALESCE(commission_base_amount, final_price, amount)
+       WHERE list_price IS NULL OR final_price IS NULL OR commission_base_amount IS NULL;
+
+      -- Push subscriptions: future customer/device linkage (additive).
+      ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS customer_id UUID REFERENCES wifi_customers(id) ON DELETE SET NULL;
+      ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS device_id TEXT;
+      CREATE INDEX IF NOT EXISTS idx_push_subscriptions_customer_id ON push_subscriptions (customer_id);
+
+      -- Loyalty profiles & PreLite stamps.
+      CREATE TABLE IF NOT EXISTS wifi_customer_loyalty_profiles (
+        customer_id              UUID PRIMARY KEY REFERENCES wifi_customers(id) ON DELETE CASCADE,
+        consecutive_months       INTEGER NOT NULL DEFAULT 0,
+        current_tier_streak      INTEGER NOT NULL DEFAULT 0,
+        min_qualifying_price     NUMERIC(12,2),
+        last_monthly_package_code TEXT,
+        last_monthly_expires_at  TIMESTAMPTZ,
+        grace_deadline_at        TIMESTAMPTZ,
+        prelite_stamps           INTEGER NOT NULL DEFAULT 0,
+        lifetime_prelite_stamps  INTEGER NOT NULL DEFAULT 0,
+        free_prelite_credits     INTEGER NOT NULL DEFAULT 0,
+        updated_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS wifi_prelite_stamps (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        customer_id   UUID NOT NULL REFERENCES wifi_customers(id) ON DELETE CASCADE,
+        sale_id       UUID UNIQUE REFERENCES sales(id) ON DELETE SET NULL,
+        voucher_code  TEXT,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_wifi_prelite_stamps_customer
+        ON wifi_prelite_stamps (customer_id, created_at DESC);
+
+      -- Future-ready promotions/notifications (schema only).
+      CREATE TABLE IF NOT EXISTS wifi_promotions (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name        TEXT NOT NULL,
+        status      TEXT NOT NULL DEFAULT 'draft',
+        payload     JSONB NOT NULL DEFAULT '{}'::jsonb,
+        starts_at   TIMESTAMPTZ,
+        ends_at     TIMESTAMPTZ,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS wifi_promotion_redemptions (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        promotion_id  UUID NOT NULL REFERENCES wifi_promotions(id) ON DELETE CASCADE,
+        customer_id   UUID NOT NULL REFERENCES wifi_customers(id) ON DELETE CASCADE,
+        redeemed_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        metadata      JSONB NOT NULL DEFAULT '{}'::jsonb,
+        UNIQUE (promotion_id, customer_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS wifi_notification_log (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        customer_id   UUID REFERENCES wifi_customers(id) ON DELETE SET NULL,
+        channel       TEXT NOT NULL,
+        purpose       TEXT,
+        template_key  TEXT,
+        status        TEXT NOT NULL DEFAULT 'queued',
+        payload       JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_wifi_notification_log_customer
+        ON wifi_notification_log (customer_id, created_at DESC);
+    `);
+    console.log('Applied Phase 0/1 wifi customer/loyalty schema (additive).');
 
     console.log('Migration complete. Packages + transit + RBAC seeded.');
   } finally {

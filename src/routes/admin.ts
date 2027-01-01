@@ -2799,7 +2799,7 @@ adminRouter.get('/staff-sales', requirePermission(PERMISSIONS.COMPANY_ADMIN), as
            COUNT(s.id)::int AS total_sales,
            COALESCE(SUM(s.amount), 0)::float AS total_amount,
            COALESCE(sc.commission_pct, 0)::float AS commission_pct,
-           ROUND(COALESCE(SUM(s.amount), 0) * COALESCE(sc.commission_pct, 0) / 100.0, 2)::float AS commission_due
+           ROUND(COALESCE(SUM(COALESCE(s.commission_base_amount, s.final_price, s.amount)), 0) * COALESCE(sc.commission_pct, 0) / 100.0, 2)::float AS commission_due
     FROM admin_users a
     INNER JOIN sales s ON s.sold_by = a.id AND s.voided_at IS NULL
       AND (s.payment_status IS NULL OR s.payment_status = 'paid')
