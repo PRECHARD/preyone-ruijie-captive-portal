@@ -35,9 +35,9 @@ function Shell({ customer, onLogout, children }: { customer: Customer | null; on
     <div className="shell">
       <div className="topbar">
         <div className="brand">
-          <div className="logo-dot"><span style={{ color: "var(--cyan)", fontWeight: 900 }}>◌</span></div>
+          <img src="https://wifi.preyone.com/images/preyonelogomainzw.png" alt="Preyone" style={{height:54, width:'auto'}} />
           <div>
-            <h1>Preyone <span style={{ color: "var(--cyan)" }}>My WiFi</span></h1>
+            <h1><span style={{ color: "var(--cyan)" }}>My WiFi</span></h1>
             <p>{t.tagline}</p>
           </div>
         </div>
@@ -56,7 +56,94 @@ function Shell({ customer, onLogout, children }: { customer: Customer | null; on
         </nav>
       )}
       {children}
-      <div className="footer-note">Preyone UltraNet WiFi · mywifi.preyone.com · Secure customer account</div>
+      <Footer />
+      <WhatsAppFab />
+      <AiWidget />
+    </div>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="portal-footer">
+      <div className="footer-grid">
+        <div className="footer-col brand-col">
+          <img src="https://wifi.preyone.com/images/preyonelogomainzw.png" alt="Preyone" className="footer-brand-mark" width={180} />
+          <p className="footer-tagline">Fast, reliable internet for homes and businesses across Zimbabwe. Stay connected with Preyone UltraNet.</p>
+        </div>
+        <div className="footer-col">
+          <h3>CONTACT</h3>
+          <div className="footer-contact-cards">
+            <a href="mailto:support@preyone.com" className="footer-card glass"><span className="footer-card-label">Email</span><span className="footer-card-value">support@preyone.com</span></a>
+            <a href="tel:+263771327202" className="footer-card glass"><span className="footer-card-label">Call Us</span><span className="footer-card-value">+263 771 327 202</span></a>
+            <div className="footer-card glass"><span className="footer-card-label">Location</span><span className="footer-card-value">Harare, Zimbabwe</span></div>
+          </div>
+        </div>
+        <div className="footer-col">
+          <h3>QUICK LINKS</h3>
+          <ul className="footer-links">
+            <li><a href="https://wifi.preyone.com/data">Check My Data</a></li>
+            <li><a href="https://wifi.preyone.com/site/" target="_blank" rel="noreferrer">Main Website</a></li>
+            <li><a href="https://wifi.preyone.com/terms.html" target="_blank" rel="noreferrer">Terms of Service</a></li>
+            <li><a href="https://wifi.preyone.com/#packages-section">View Packages</a></li>
+          </ul>
+        </div>
+        <div className="footer-col">
+          <h3>FOLLOW US</h3>
+          <div className="footer-follow-panel glass">
+            <div className="footer-follow-links">
+              <a href="https://www.facebook.com/preyoneenterprise" className="social-icon" target="_blank" rel="noreferrer" aria-label="Facebook">f</a>
+              <a href="https://www.instagram.com/preyoneenterprise" className="social-icon" target="_blank" rel="noreferrer" aria-label="Instagram">ig</a>
+              <a href="https://x.com/preyonetech" className="social-icon" target="_blank" rel="noreferrer" aria-label="X">x</a>
+              <a href="https://youtube.com/@preyonenterprises" className="social-icon" target="_blank" rel="noreferrer" aria-label="YouTube">yt</a>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="footer-bottom"><span>© {new Date().getFullYear()} Preyone UltraNet WiFi. All rights reserved.</span><span>Built for Zimbabwe</span></div>
+    </footer>
+  );
+}
+
+function WhatsAppFab() {
+  return (
+    <a className="whatsapp-fab" href="https://wa.me/263771327202" target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp">
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.94 11.94 0 0012.02 0C5.4 0 .02 5.37.02 12c0 2.12.55 4.19 1.6 6.02L0 24l6.15-1.6A11.95 11.95 0 0012.02 24C18.63 24 24 18.63 24 12c0-3.2-1.25-6.21-3.48-8.52zM12.02 21.8c-1.86 0-3.68-.5-5.27-1.44l-.38-.23-3.65.95.97-3.56-.25-.37A9.75 9.75 0 012.2 12c0-5.4 4.4-9.8 9.82-9.8 2.62 0 5.08 1.02 6.93 2.88A9.73 9.73 0 0121.82 12c0 5.41-4.4 9.8-9.8 9.8zm5.38-7.34c-.3-.15-1.75-.86-2.02-.96-.27-.1-.47-.15-.66.15-.2.3-.77.96-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.25-.46-2.38-1.47-.88-.78-1.48-1.75-1.65-2.04-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.6-.91-2.2-.24-.57-.48-.5-.66-.5h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48 0 1.47 1.07 2.89 1.22 3.09.15.2 2.1 3.2 5.08 4.49.71.31 1.27.49 1.7.63.72.23 1.37.2 1.88.12.57-.08 1.75-.72 2-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>
+    </a>
+  );
+}
+
+function AiWidget() {
+  const [open, setOpen] = useState(false);
+  const [input, setInput] = useState("");
+  const [msgs, setMsgs] = useState<{role:"user"|"assistant"; text:string}[]>([{role:"assistant", text:"Hi! I'm the Preyone support assistant. How can I help you today?"}]);
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    const text = input.trim(); if(!text || busy) return;
+    setInput(""); setMsgs(m=>[...m,{role:"user",text}]); setBusy(true);
+    try {
+      const r = await fetch("/api/ai-support", { method:"POST", headers:{"Content-Type":"application/json"}, credentials:"include", body: JSON.stringify({ message: text, history: msgs.slice(-6) }) });
+      const j = await r.json().catch(()=>({}));
+      setMsgs(m=>[...m,{role:"assistant", text: j.reply || j.message || "I couldn't reach support right now. Please try again or WhatsApp us."}]);
+    } catch {
+      setMsgs(m=>[...m,{role:"assistant", text:"I couldn't reach support right now. Please try again or WhatsApp us."}]);
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className={`ai-widget ${open ? "open" : ""}`}>
+      {open && (
+        <div className="ai-panel">
+          <div className="ai-head"><div><strong>Preyone Support</strong><div className="muted" style={{fontSize:11}}>AI assistant</div></div><button className="pill" onClick={()=>setOpen(false)}>×</button></div>
+          <div className="ai-msgs">{msgs.map((m,i)=><div key={i} className={`ai-msg ${m.role}`}>{m.text}</div>)}</div>
+          <div className="ai-input-row">
+            <input className="input" value={input} onChange={e=>setInput(e.target.value)} placeholder="Ask about vouchers, data, payments..." onKeyDown={e=>{ if(e.key==='Enter') send(); }} />
+            <button className="btn primary" onClick={send} disabled={busy}>Send</button>
+          </div>
+        </div>
+      )}
+      <button className="ai-fab" onClick={()=>setOpen(v=>!v)} aria-label="Open support chat">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      </button>
     </div>
   );
 }
