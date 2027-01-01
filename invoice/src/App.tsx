@@ -1179,7 +1179,7 @@ function Composer({
           </label>
           <label className="field">
             <span>Customer address</span>
-            <textarea
+            <textarea spellCheck={true}
               className="textarea"
               rows={2}
               value={customerAddress}
@@ -1283,7 +1283,7 @@ function Composer({
                 </label>
                 <label className="field span-2">
                   <span>Description (optional)</span>
-                  <textarea
+                  <textarea spellCheck={true}
                     className="textarea"
                     rows={Math.min(8, Math.max(2, newStock.description.split(/\r?\n/).length + 1))}
                     value={newStock.description}
@@ -1379,7 +1379,7 @@ function Composer({
                       {detailCount ? `${detailCount} bullet${detailCount === 1 ? '' : 's'}` : 'optional'}
                     </span>
                   </span>
-                  <textarea
+                  <textarea spellCheck={true}
                     className="textarea line-details-input"
                     rows={Math.min(10, Math.max(5, detailCount + 2))}
                     value={line.details}
@@ -1441,7 +1441,7 @@ function Composer({
 
             <label className="field" style={{ marginTop: 18 }}>
               <span>Notes / payment instructions</span>
-              <textarea className="textarea" value={notes} onChange={(e) => setNotes(e.target.value)} />
+              <textarea spellCheck={true} className="textarea" value={notes} onChange={(e) => setNotes(e.target.value)} />
             </label>
 
             <div className="form-actions">
@@ -1736,7 +1736,7 @@ function SendDocumentModal({
 
         <label className="field">
           <span>Message</span>
-          <textarea
+          <textarea spellCheck={true}
             className="textarea"
             rows={7}
             value={note}
@@ -2547,7 +2547,7 @@ function DocumentDrawer({
                     </label>
                     <label className="field">
                       <span>Client address</span>
-                      <textarea
+                      <textarea spellCheck={true}
                         className="textarea"
                         rows={2}
                         value={edit.customerAddress}
@@ -2739,7 +2739,7 @@ function DocumentDrawer({
                                 {parseDetails(line.details).length || 'optional'}
                               </span>
                             </span>
-                            <textarea
+                            <textarea spellCheck={true}
                               className="textarea line-details-input"
                               rows={5}
                               value={line.details}
@@ -2790,7 +2790,7 @@ function DocumentDrawer({
 
                   <label className="field" style={{ marginTop: 18 }}>
                     <span>Notes / payment instructions</span>
-                    <textarea
+                    <textarea spellCheck={true}
                       className="textarea"
                       value={edit.notes}
                       onChange={(e) => setEdit({ ...edit, notes: e.target.value })}
@@ -3349,7 +3349,7 @@ function SettingsPanel({
               </label>
               <label className="field span-2">
                 <span>Terms &amp; conditions</span>
-                <textarea className="textarea" rows={3} value={terms} onChange={(e) => setTerms(e.target.value)} />
+                <textarea spellCheck={true} className="textarea" rows={3} value={terms} onChange={(e) => setTerms(e.target.value)} />
               </label>
             </div>
           </div>
@@ -3484,7 +3484,7 @@ function SettingsPanel({
               </label>
               <label className="field span-2">
                 <span>Address</span>
-                <textarea
+                <textarea spellCheck={true}
                   className="textarea"
                   rows={2}
                   value={receipt.address || ''}
