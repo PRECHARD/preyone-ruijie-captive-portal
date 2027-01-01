@@ -909,6 +909,7 @@ interface VoucherVerifyRecord {
   max_devices: number | null;
   used_count: number;
   max_uses: number;
+  data_consumed_mb: string | number | null;
   expires_at: string | null;
   shelf_expires_at: string | null;
   activated_at: string | null;
@@ -924,7 +925,8 @@ async function lookupVoucher(code: string): Promise<VoucherVerifyRecord | null> 
     `SELECT v.code, v.serial_no, v.signature, v.package_tier, v.price_amount,
             v.duration_min, v.data_limit_gb, v.is_uncapped,
             v.bandwidth_mbps_up, v.bandwidth_mbps_down, v.max_devices,
-            v.used_count, v.max_uses, v.expires_at, v.shelf_expires_at,
+            v.used_count, v.max_uses, v.data_consumed_mb,
+            v.expires_at, v.shelf_expires_at,
             v.activated_at, v.is_disabled, v.deleted_at, v.created_at
        FROM vouchers v
       WHERE lower(v.code) = $1 AND v.deleted_at IS NULL
@@ -968,12 +970,50 @@ async function evaluateVoucher(
 const STATUS_REASON: Record<VoucherSecurityStatus, string | null> = {
   unused: null,
   active: null,
+  depleted: 'DEPLETED',
   expired: 'EXPIRED',
   shelf_expired: 'SHELF_EXPIRED',
   disabled: 'DISABLED',
 };
 
+function dataFacts(row: VoucherVerifyRecord) {
+  const isUncapped = !!row.is_uncapped;
+  const limitGb = row.data_limit_gb == null ? null : Number(row.data_limit_gb);
+  const usedMb = row.data_consumed_mb == null ? null : Number(row.data_consumed_mb);
+  const limitMb = !isUncapped && limitGb != null && Number.isFinite(limitGb) && limitGb > 0 ? limitGb * 1024 : null;
+  const remainingMb = limitMb != null && usedMb != null && Number.isFinite(usedMb)
+    ? Math.max(0, Math.round((limitMb - usedMb) * 100) / 100)
+    : null;
+  const usedPct = limitMb != null && usedMb != null && limitMb > 0
+    ? Math.min(100, Math.max(0, Math.round((usedMb / limitMb) * 1000) / 10))
+    : null;
+  return { isUncapped, limitGb, usedMb, limitMb, remainingMb, usedPct };
+}
+
+function fmtMb(mb: number | null): string {
+  if (mb == null || !Number.isFinite(mb)) return '—';
+  if (mb >= 1024) return `${Math.round((mb / 1024) * 100) / 100} GB`;
+  return `${Math.round(mb * 100) / 100} MB`;
+}
+
+function fmtMoneyAmount(value: unknown): string {
+  if (value == null || value === '') return '—';
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return `$${n.toFixed(2)}`;
+}
+
+function fmtSpeed(up: number | null, down: number | null): string {
+  const u = up != null && Number(up) > 0 ? Number(up) : null;
+  const d = down != null && Number(down) > 0 ? Number(down) : null;
+  if (u && d) return `${d} Mbps down / ${u} Mbps up`;
+  if (d) return `${d} Mbps down`;
+  if (u) return `${u} Mbps up`;
+  return '—';
+}
+
 function voucherPayload(row: VoucherVerifyRecord, status: VoucherSecurityStatus) {
+  const d = dataFacts(row);
   return {
     valid: status === 'unused' || status === 'active',
     reason: STATUS_REASON[status],
@@ -988,6 +1028,9 @@ function voucherPayload(row: VoucherVerifyRecord, status: VoucherSecurityStatus)
       durationMin: row.duration_min,
       dataLimitGb: row.data_limit_gb == null ? null : Number(row.data_limit_gb),
       isUncapped: !!row.is_uncapped,
+      dataUsedMb: d.usedMb,
+      dataRemainingMb: d.remainingMb,
+      dataUsedPct: d.usedPct,
       bandwidthMbpsUp: row.bandwidth_mbps_up,
       bandwidthMbpsDown: row.bandwidth_mbps_down,
       maxDevices: row.max_devices,
@@ -1045,66 +1088,87 @@ publicVerifyRouter.get('/voucher/:code', verifyLimiter, async (req: Request, res
   }
 });
 
-function voucherPageShell(inner: string): string {
+function voucherPageShell(inner: string, script = ''): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Verify a Preyone WiFi voucher</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
-  :root { color-scheme: dark; }
+  :root { color-scheme: dark; --bg:#080b14; --card:#0f1422; --line:rgba(148,163,184,.14); --cyan:#00f0ff; --green:#71ff2f; --text:#eef4ff; --muted:#94a7bf; }
   * { box-sizing: border-box; }
   body {
-    margin: 0; min-height: 100vh; padding: 28px 16px;
-    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-    color: #eef6ff;
+    margin: 0; min-height: 100vh; padding: 28px 16px 40px;
+    font-family: 'Montserrat', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    color: var(--text);
     background:
-      radial-gradient(900px 500px at 12% -10%, rgba(0,240,255,.14), transparent 65%),
-      radial-gradient(800px 460px at 105% 8%, rgba(16,185,129,.12), transparent 60%),
-      #0D0F18;
-    display: grid; place-items: center;
+      radial-gradient(900px 500px at 12% -10%, rgba(0,240,255,.16), transparent 65%),
+      radial-gradient(800px 460px at 105% 8%, rgba(113,255,47,.10), transparent 60%),
+      radial-gradient(700px 420px at 50% 110%, rgba(106,13,173,.22), transparent 65%),
+      var(--bg);
   }
+  .wrap { width: min(980px, 100%); margin: 0 auto; display: grid; gap: 18px; }
   .card {
-    width: min(620px, 100%);
-    border-radius: 22px;
-    border: 1px solid rgba(0,240,255,.25);
-    background: linear-gradient(160deg, rgba(13,15,24,.96), rgba(10,15,29,.97));
-    box-shadow: 0 30px 90px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
+    border-radius: 24px;
+    border: 1px solid rgba(0,240,255,.18);
+    background: linear-gradient(180deg, rgba(18,24,40,.96), rgba(10,14,24,.98));
+    box-shadow: 0 30px 90px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.05);
     overflow: hidden;
   }
   .head {
-    padding: 26px 28px 22px;
-    border-bottom: 1px solid rgba(0,240,255,.16);
-    background: linear-gradient(100deg, #0a0f1d, #062a33 70%, #06392a);
+    padding: 28px 30px 24px;
+    border-bottom: 1px solid rgba(0,240,255,.14);
+    background: linear-gradient(100deg, #0a0f1d 0%, #082531 55%, #102218 100%);
   }
-  .brand { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: #9fd8e8; opacity: .85; }
-  h1 { margin: 8px 0 0; font-size: 24px; letter-spacing: -.02em; }
-  .body { padding: 26px 28px 30px; }
+  .brand { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: #9fd8e8; font-weight: 700; }
+  h1 { margin: 10px 0 0; font-size: clamp(26px, 4vw, 34px); letter-spacing: -.02em; line-height: 1.1; }
+  .sub { margin: 10px 0 0; color: #b9cadb; font-size: 14px; line-height: 1.65; max-width: 720px; }
+  .body { padding: 24px 30px 30px; }
   .state {
     display: inline-flex; align-items: center; gap: 8px;
-    padding: 7px 12px; border-radius: 999px;
-    font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    padding: 8px 14px; border-radius: 999px;
+    font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
   }
   .state.ok { color: #8af7c7; border: 1px solid rgba(52,211,153,.45); background: rgba(16,185,129,.12); }
   .state.warn { color: #ffe1a8; border: 1px solid rgba(245,197,66,.45); background: rgba(245,197,66,.10); }
   .state.bad { color: #ff9fb0; border: 1px solid rgba(244,63,94,.45); background: rgba(244,63,94,.12); }
-  .code {
-    margin: 18px 0 2px; font-family: ui-monospace, Consolas, monospace;
-    font-size: 20px; font-weight: 700; letter-spacing: .08em; color: #00F0FF;
-    word-break: break-all;
-  }
-  .serial { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #9fd8e8; letter-spacing: .06em; }
-  .hint { color: #b8c7dd; font-size: 13px; line-height: 1.55; }
-  dl { display: grid; grid-template-columns: 140px 1fr; gap: 10px 14px; margin: 22px 0 0; font-size: 14px; }
-  dt { color: #8fa6bd; }
-  dd { margin: 0; font-weight: 600; }
-  .foot { padding: 16px 28px 22px; border-top: 1px solid rgba(0,240,255,.14); color: #7e93a8; font-size: 11px; }
+  .identity { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; }
+  .code { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: clamp(22px,4vw,30px); font-weight: 800; letter-spacing: .08em; color: var(--cyan); word-break: break-all; }
+  .serial { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #9fd8e8; letter-spacing: .06em; padding-bottom: 4px; }
+  .hint { color: #bfd0e2; font-size: 14px; line-height: 1.7; margin: 16px 0 0; max-width: 820px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 20px; margin-top: 22px; align-items: start; }
+  .panel { border: 1px solid var(--line); border-radius: 18px; background: rgba(255,255,255,.025); padding: 18px; }
+  .panel h2 { margin: 0 0 14px; font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: #9fb3c9; }
+  .facts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+  .fact { padding: 13px 14px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(148,163,184,.1); min-width: 0; }
+  .fact .k { display: block; font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #8fa6bd; margin-bottom: 6px; }
+  .fact .v { display: block; font-size: 15px; font-weight: 700; color: #f8fbff; line-height: 1.35; word-break: break-word; }
+  .fact .v.good { color: #86efac; }
+  .fact .v.warn { color: #fde68a; }
+  .fact .v.bad { color: #fca5a5; }
+  .fact.wide { grid-column: span 2; }
+  .meter { margin-top: 10px; height: 10px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; border: 1px solid rgba(148,163,184,.12); }
+  .meter > span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #71ff2f, #13d8ff); }
+  .meter.warn > span { background: linear-gradient(90deg, #f59e0b, #fb7185); }
+  .card-preview { display: grid; gap: 14px; }
+  .canvas-wrap { border-radius: 18px; overflow: hidden; border: 1px solid rgba(148,163,184,.16); background: #050604; box-shadow: 0 16px 40px rgba(0,0,0,.35); }
+  canvas { display: block; width: 100%; height: auto; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn { appearance: none; border: 1px solid rgba(0,240,255,.28); background: rgba(0,240,255,.08); color: #dffcff; padding: 11px 16px; border-radius: 12px; font: inherit; font-size: 12px; font-weight: 800; letter-spacing: .04em; cursor: pointer; text-decoration: none; }
+  .btn:hover { background: rgba(0,240,255,.14); }
+  .btn.primary { background: linear-gradient(135deg, #0ea5a5, #2563eb); border-color: rgba(255,255,255,.12); color: #fff; }
+  .note { font-size: 12px; color: #93a8bf; line-height: 1.65; margin: 0; }
+  .foot { padding: 18px 30px 24px; border-top: 1px solid rgba(0,240,255,.14); color: #7e93a8; font-size: 12px; line-height: 1.7; display:flex; flex-wrap:wrap; gap:6px 18px; justify-content:space-between; }
   .foot a { color: #00F0FF; text-decoration: none; }
-  @media (max-width: 480px) { dl { grid-template-columns: 110px 1fr; } h1 { font-size: 21px; } }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  @media (max-width: 640px) { .body,.head,.foot { padding-left: 18px; padding-right: 18px; } .facts { grid-template-columns: 1fr; } .fact.wide { grid-column: span 1; } }
 </style>
 </head>
-<body><main class="card">${inner}</main></body>
+<body><main class="wrap">${inner}</main>${script}</body>
 </html>`;
 }
 
@@ -1129,12 +1193,13 @@ function fmtDuration(minutes: number | null): string {
   return `${minutes} minute(s) from first use`;
 }
 
-const STATUS_COPY: Record<VoucherSecurityStatus, { pill: string; tone: 'ok' | 'warn' | 'bad'; heading: string }> = {
-  unused: { pill: 'Authentic — not yet redeemed', tone: 'ok', heading: 'Voucher verified' },
-  active: { pill: 'Authentic — active', tone: 'ok', heading: 'Voucher verified' },
-  shelf_expired: { pill: 'Expired before first use', tone: 'warn', heading: 'Voucher expired' },
-  expired: { pill: 'Expired', tone: 'bad', heading: 'Voucher expired' },
-  disabled: { pill: 'Disabled', tone: 'bad', heading: 'Voucher disabled' },
+const STATUS_COPY: Record<VoucherSecurityStatus, { pill: string; tone: 'ok' | 'warn' | 'bad'; heading: string; note: string }> = {
+  unused: { pill: 'Authentic · Not yet used', tone: 'ok', heading: 'Voucher verified', note: 'This voucher is genuine and has not been used yet. Service time starts at first connection.' },
+  active: { pill: 'Authentic · Active', tone: 'ok', heading: 'Voucher verified', note: 'This voucher is genuine and currently active.' },
+  depleted: { pill: 'Authentic · Data depleted', tone: 'warn', heading: 'Voucher data used up', note: 'This voucher is genuine, but its data allowance has been fully used. A top-up/renewal is needed to continue browsing.' },
+  shelf_expired: { pill: 'Expired before first use', tone: 'warn', heading: 'Voucher expired', note: 'This voucher was genuine but was not redeemed before its redeem-by date.' },
+  expired: { pill: 'Expired', tone: 'bad', heading: 'Voucher expired', note: 'This voucher was genuine but its validity period has ended.' },
+  disabled: { pill: 'Disabled', tone: 'bad', heading: 'Voucher disabled', note: 'This voucher exists but has been disabled. Contact Preyone support for help.' },
 };
 
 export async function renderVoucherVerifyPage(req: Request, res: Response): Promise<void> {
@@ -1142,24 +1207,28 @@ export async function renderVoucherVerifyPage(req: Request, res: Response): Prom
   res.setHeader('X-Robots-Tag', 'noindex');
   const code = String(req.params.code || '').trim();
 
-  const shell = (heading: string, inner: string) =>
+  const simple = (heading: string, tone: 'ok'|'warn'|'bad', pill: string, codeValue: string, hint: string) =>
     voucherPageShell(`
-      <header class="head">
-        <div class="brand">Preyone UltraNet WiFi · Official voucher check</div>
-        <h1>${esc(heading)}</h1>
-      </header>
-      <div class="body">${inner}</div>
-      <footer class="foot">
-        Verified by Preyone UltraNet WiFi · ${esc(new Date().toISOString().slice(0, 10))}<br>
-        Need help? <a href="mailto:support@preyone.com">support@preyone.com</a> · +263 771 327 202
-      </footer>
+      <section class="card">
+        <header class="head">
+          <div class="brand">Preyone UltraNet WiFi &middot; Official voucher check</div>
+          <h1>${esc(heading)}</h1>
+          <p class="sub">Use the signed QR code or link printed with the voucher for the official result.</p>
+        </header>
+        <div class="body">
+          <span class="state ${tone}">${esc(pill)}</span>
+          ${codeValue ? `<div class=\"identity\"><div class=\"code\">${esc(codeValue)}</div></div>` : ''}
+          <p class="hint">${hint}</p>
+        </div>
+        <footer class="foot">
+          <span>Verified by Preyone UltraNet WiFi &middot; ${esc(new Date().toISOString().slice(0, 10))}</span>
+          <span>Need help? <a href=\"mailto:support@preyone.com\">support@preyone.com</a> &middot; +263 771 327 202</span>
+        </footer>
+      </section>
     `);
 
   if (!VOUCHER_CODE_RE.test(code)) {
-    res.status(422).type('html').send(shell('Voucher verification', `
-      <span class="state bad">Invalid code</span>
-      <p class="hint">That does not look like a Preyone voucher code. Check the ACCESS VOUCHER PIN printed on the voucher, or scan its QR code.</p>
-    `));
+    res.status(422).type('html').send(simple('Voucher verification', 'bad', 'Invalid code', '', 'That does not look like a Preyone voucher code. Check the ACCESS VOUCHER PIN printed on the voucher, or scan its QR code.'));
     return;
   }
 
@@ -1170,53 +1239,140 @@ export async function renderVoucherVerifyPage(req: Request, res: Response): Prom
     result = await evaluateVoucher(code, serial, signature);
   } catch (err) {
     console.error('Voucher verification page failed:', err);
-    res.status(503).type('html').send(shell('Voucher verification', `
-      <span class="state warn">Temporarily unavailable</span>
-      <p class="hint">Verification is temporarily unavailable. Please try again in a minute, or contact support.</p>
-    `));
+    res.status(503).type('html').send(simple('Voucher verification', 'warn', 'Temporarily unavailable', '', 'Verification is temporarily unavailable. Please try again in a minute, or contact support.'));
     return;
   }
 
   if (result.kind === 'not_found') {
-    res.status(404).type('html').send(shell('Voucher verification', `
-      <span class="state bad">Not found</span>
-      <div class="code">${esc(code.toLowerCase())}</div>
-      <p class="hint">No issued Preyone voucher matches this code. It may have been mistyped, or it does not belong to a Preyone record.</p>
-    `));
+    res.status(404).type('html').send(simple('Voucher not found', 'bad', 'Not found', code.toLowerCase(), 'No issued Preyone voucher matches this code. It may have been mistyped, or it does not belong to a Preyone record.')); 
     return;
   }
 
   if (result.kind === 'invalid_signature') {
-    // No voucher details on a failed signature — not even the package name.
-    res.status(403).type('html').send(shell('Voucher verification', `
-      <span class="state bad">Could not be verified</span>
-      <div class="code">${esc(code.toLowerCase())}</div>
-      <p class="hint">This link does not match a voucher we issued. Use the signed QR code or link printed with the voucher, and do not pay for a code that cannot be verified.</p>
-    `));
+    // No voucher details on a failed signature - not even the package name.
+    res.status(403).type('html').send(simple('Could not be verified', 'bad', 'Signature mismatch', code.toLowerCase(), 'This link does not match a voucher we issued. Use the signed QR code or link printed with the voucher, and do not pay for a code that cannot be verified.'));
     return;
   }
 
   const { row, status } = result;
   const copy = STATUS_COPY[status];
-  const rows: Array<[string, string]> = [
-    ['Package', row.package_tier ? String(row.package_tier) : 'Custom'],
-    ['Service time', fmtDuration(row.duration_min)],
-    ['Data', row.is_uncapped ? 'Uncapped' : row.data_limit_gb != null ? `${Number(row.data_limit_gb)} GB` : 'Unlimited'],
-    ['Issued', fmtVoucherDate(row.created_at)],
-  ];
-  if (status === 'unused' && row.shelf_expires_at) {
-    rows.push(['Redeem by', fmtVoucherDate(row.shelf_expires_at)]);
-  }
-  if (row.activated_at) rows.push(['First used', fmtVoucherDate(row.activated_at)]);
-  if (row.expires_at) rows.push(['Valid until', fmtVoucherDate(row.expires_at)]);
+  const df = dataFacts(row);
+  const verifyUrl = row.serial_no && row.signature
+    ? buildVoucherVerifyUrl({ code: row.code, serialNo: row.serial_no, signature: row.signature })
+    : null;
 
-  res.type('html').send(shell(copy.heading, `
-    <span class="state ${copy.tone}">${esc(copy.pill)}</span>
-    <div class="code">${esc(row.code)}</div>
-    ${row.serial_no ? `<div class="serial">Serial ${esc(row.serial_no)}</div>` : ''}
-    <p class="hint">This code is stored against a voucher issued by Preyone UltraNet WiFi. Opening this page does not use the voucher — service time starts at first connection.</p>
-    <dl>
-      ${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
-    </dl>
-  `));
+  const dataValue = df.isUncapped ? 'Unlimited (Uncapped)' : df.limitGb != null ? `${df.limitGb} GB` : '—';
+  const usedValue = df.isUncapped ? 'Uncapped plan' : fmtMb(df.usedMb);
+  const remainingValue = df.isUncapped ? 'Unlimited' : fmtMb(df.remainingMb);
+  const usesValue = `${Number(row.used_count || 0)}${row.max_uses ? ` / ${row.max_uses}` : ''}`;
+  const statusClass = status === 'active' || status === 'unused' ? 'good' : status === 'depleted' || status === 'shelf_expired' ? 'warn' : 'bad';
+
+  const facts: Array<[string, string, string?, boolean?]> = [
+    ['Package', row.package_tier ? String(row.package_tier) : 'Custom', '', false],
+    ['Price', fmtMoneyAmount(row.price_amount), '', false],
+    ['Status', copy.pill.replace('Authentic · ', ''), statusClass, false],
+    ['Service time', fmtDuration(row.duration_min), '', false],
+    ['Data allowance', dataValue, '', false],
+    ['Data used', usedValue, status === 'depleted' ? 'warn' : '', false],
+    ['Data remaining', remainingValue, status === 'depleted' ? 'warn' : status === 'active' ? 'good' : '', false],
+    ['Speed', fmtSpeed(row.bandwidth_mbps_up, row.bandwidth_mbps_down), '', false],
+    ['Devices', row.max_devices ? `${row.max_devices} device${Number(row.max_devices) === 1 ? '' : 's'}` : '—', '', false],
+    ['Uses', usesValue, '', false],
+    ['Issued', fmtVoucherDate(row.created_at), '', false],
+    ['First used', row.activated_at ? fmtVoucherDate(row.activated_at) : 'Not used yet', row.activated_at ? '' : 'good', false],
+    ['Redeem by', row.shelf_expires_at ? fmtVoucherDate(row.shelf_expires_at) : '—', '', false],
+    ['Valid until', row.expires_at ? fmtVoucherDate(row.expires_at) : 'Based on package after first use', '', false],
+  ];
+
+  const usageMeter = !df.isUncapped && df.usedPct != null ? `
+    <div class="fact wide">
+      <span class="k">Data usage</span>
+      <span class="v ${status === 'depleted' ? 'warn' : ''}">${esc(String(df.usedPct))}% used${df.limitMb != null ? ` &middot; ${esc(fmtMb(df.usedMb))} of ${esc(fmtMb(df.limitMb))}` : ''}</span>
+      <div class="meter ${df.usedPct >= 90 ? 'warn' : ''}"><span style="width:${Math.max(0, Math.min(100, df.usedPct))}%"></span></div>
+    </div>` : '';
+
+  const cardData = {
+    code: row.code,
+    package_tier: row.package_tier,
+    price_amount: row.price_amount == null ? null : Number(row.price_amount),
+    duration_min: row.duration_min,
+    is_uncapped: !!row.is_uncapped,
+    data_limit_gb: row.data_limit_gb == null ? null : Number(row.data_limit_gb),
+    bandwidth_mbps_up: row.bandwidth_mbps_up,
+    bandwidth_mbps_down: row.bandwidth_mbps_down,
+    serial_no: row.serial_no,
+    verify_url: verifyUrl,
+    shelf_expires_at: row.shelf_expires_at,
+    expires_at: row.expires_at,
+    activated_at: row.activated_at,
+    created_at: row.created_at,
+  };
+  const cardJson = JSON.stringify(cardData).replace(/</g, '\\u003c');
+
+  const script = `
+  <script src="/js/voucher-card.js"></script>
+  <script>
+  (function(){
+    var data = ${cardJson};
+    var canvas = document.getElementById('voucherCanvas');
+    function draw(){
+      if (!window.drawVoucherCanvas || !canvas) return;
+      window.drawVoucherCanvas(canvas, data, 'Preyone UltraNet').catch(function(){});
+    }
+    if (document.fonts && document.fonts.ready) { document.fonts.ready.then(draw); } else { setTimeout(draw, 300); }
+    window.addEventListener('load', draw);
+    var dl = document.getElementById('downloadPng');
+    if (dl) dl.addEventListener('click', function(){
+      if (!canvas) return;
+      var a = document.createElement('a');
+      a.download = 'preyone-voucher-' + String(data.code || 'voucher').toLowerCase() + '.png';
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+    });
+  })();
+  </script>`;
+
+  res.type('html').send(voucherPageShell(`
+      <section class="card">
+        <header class="head">
+          <div class="brand">Preyone UltraNet WiFi &middot; Official voucher check</div>
+          <h1>${esc(copy.heading)}</h1>
+          <p class="sub">${esc(copy.note)}</p>
+        </header>
+        <div class="body">
+          <span class="state ${copy.tone}">${esc(copy.pill)}</span>
+          <div class="identity">
+            <div class="code">${esc(row.code.toLowerCase())}</div>
+            ${row.serial_no ? `<div class=\"serial\">Serial ${esc(row.serial_no)}</div>` : ''}
+          </div>
+          <p class="hint">This is the official Preyone record for this voucher. Opening this page does not use the voucher. For a valid result, always use the signed QR code or link printed with the voucher.</p>
+
+          <div class="layout">
+            <div class="panel">
+              <h2>Voucher details</h2>
+              <div class="facts">
+                ${facts.map(([k,v,cls]) => `<div class=\"fact\"><span class=\"k\">${esc(k)}</span><span class=\"v ${esc(cls || '')}\">${esc(v)}</span></div>`).join('')}
+                ${usageMeter}
+              </div>
+            </div>
+
+            <div class="panel card-preview">
+              <h2>Voucher card</h2>
+              <div class="canvas-wrap">
+                <canvas id="voucherCanvas" width="800" height="450" aria-label="Voucher card preview"></canvas>
+              </div>
+              <div class="actions">
+                <button type="button" class="btn primary" id="downloadPng">Download PNG</button>
+                ${verifyUrl ? `<a class=\"btn\" href=\"${esc(verifyUrl)}\">Verification link</a>` : ''}
+              </div>
+              <p class="note">The card preview shows the voucher's official details. It does not expose private customer account information.</p>
+            </div>
+          </div>
+        </div>
+        <footer class="foot">
+          <span>Checked ${esc(fmtDateTime(new Date()))}</span>
+          <span>Need help? <a href=\"mailto:support@preyone.com\">support@preyone.com</a> &middot; +263 771 327 202</span>
+        </footer>
+      </section>
+    `, script));
 }

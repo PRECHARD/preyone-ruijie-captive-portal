@@ -300,6 +300,14 @@ export interface ShelfStatusRow {
   expires_at?: string | Date | null;
   is_disabled?: boolean | null;
   deleted_at?: string | Date | null;
+  /** Voucher data limit in GB (capped plans). */
+  data_limit_gb?: number | string | null;
+  /** Whether the plan is uncapped. */
+  is_uncapped?: boolean | null;
+  /** Consumed data in MB (local accounting). */
+  data_consumed_mb?: number | string | null;
+  /** Max redemptions/uses allowed. */
+  max_uses?: number | null;
 }
 
 /** True when an UNUSED voucher's redeem-by deadline has passed. */
@@ -311,9 +319,20 @@ export function isShelfExpired(row: ShelfStatusRow, now: Date = new Date()): boo
   return !Number.isNaN(shelf.getTime()) && shelf.getTime() <= now.getTime();
 }
 
+/** True when a capped voucher has consumed all its data allowance. */
+export function isDataDepleted(row: ShelfStatusRow): boolean {
+  if (row.is_uncapped) return false;
+  const limitGb = row.data_limit_gb == null ? NaN : Number(row.data_limit_gb);
+  if (!Number.isFinite(limitGb) || limitGb <= 0) return false;
+  const usedMb = row.data_consumed_mb == null ? NaN : Number(row.data_consumed_mb);
+  if (!Number.isFinite(usedMb)) return false;
+  return usedMb >= limitGb * 1024 - 0.01;
+}
+
 export type VoucherSecurityStatus =
   | 'unused'
   | 'active'
+  | 'depleted'
   | 'expired'
   | 'shelf_expired'
   | 'disabled';
@@ -334,6 +353,10 @@ export function voucherSecurityStatus(
     if (!Number.isNaN(exp.getTime()) && exp.getTime() <= now.getTime()) return 'expired';
   }
   if (isShelfExpired(row, now)) return 'shelf_expired';
+  // Data depletion is a real "used up" state for capped bundles. We only mark
+  // it when we have concrete usage evidence (data_consumed_mb) to avoid false
+  // positives for time-based vouchers that have simply been redeemed once.
+  if (isDataDepleted(row)) return 'depleted';
   if (Number(row.used_count ?? 0) > 0) return 'active';
   return 'unused';
 }
