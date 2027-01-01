@@ -802,6 +802,7 @@ function Composer({
   const [exchangeRate, setExchangeRate] = useState('1');
   const [taxPct, setTaxPct] = useState(String(Number(catalog.company.tax_pct) || 0));
   const [discountAmount, setDiscountAmount] = useState('0');
+  const [discountName, setDiscountName] = useState('');
   const [poNumber, setPoNumber] = useState('');
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
@@ -847,6 +848,7 @@ function Composer({
         if (typeof d.exchangeRate === 'string') setExchangeRate(d.exchangeRate);
         if (typeof d.taxPct === 'string') setTaxPct(d.taxPct);
         if (typeof d.discountAmount === 'string') setDiscountAmount(d.discountAmount);
+        if (typeof d.discountName === 'string') setDiscountName(d.discountName);
         if (typeof d.poNumber === 'string') setPoNumber(d.poNumber);
         if (typeof d.reference === 'string') setReference(d.reference);
         if (typeof d.notes === 'string') setNotes(d.notes);
@@ -862,12 +864,12 @@ function Composer({
     try {
       const payload = {
         docType, docNumber, customerName, customerEmail, customerAddress,
-        issueDate, netDays, currency, exchangeRate, taxPct, discountAmount,
+        issueDate, netDays, currency, exchangeRate, taxPct, discountAmount, discountName,
         poNumber, reference, notes, lines, customerMode, customerId,
       };
       localStorage.setItem('invoice-composer-draft-v1', JSON.stringify(payload));
     } catch {}
-  }, [docType, docNumber, customerName, customerEmail, customerAddress, issueDate, netDays, currency, exchangeRate, taxPct, discountAmount, poNumber, reference, notes, lines, customerMode, customerId]);
+  }, [docType, docNumber, customerName, customerEmail, customerAddress, issueDate, netDays, currency, exchangeRate, taxPct, discountAmount, discountName, poNumber, reference, notes, lines, customerMode, customerId]);
 
   useEffect(() => {
     let alive = true;
@@ -954,6 +956,7 @@ function Composer({
     reference: reference.trim() || undefined,
     subtotal,
     discountPct: Number(discountPct) || 0,
+    discountName: discountName.trim() || undefined,
     taxPct: Number(taxPct) || 0,
     total,
     amountPaid: 0,
@@ -1064,6 +1067,7 @@ function Composer({
         exchangeRate: Number(exchangeRate) || 1,
         taxPct: Number(taxPct) || 0,
         discountPct: Number(discountPct) || 0,
+        discountName: discountName.trim() || undefined,
         templateId: lockedTemplate?.id,
         poNumber: poNumber || undefined,
         reference: reference || undefined,
@@ -1269,6 +1273,10 @@ function Composer({
             <input className="input" type="number" step="0.01" min={0} value={taxPct} onChange={(e) => setTaxPct(e.target.value)} />
           </label>
           <label className="field">
+            <span>Discount name</span>
+            <input className="input" placeholder="e.g. Promo / Staff discount" value={discountName} onChange={(e) => setDiscountName(e.target.value)} />
+          </label>
+          <label className="field">
             <span>Discount (amount)</span>
             <input className="input" type="number" step="0.01" min={0} value={discountAmount} onChange={(e) => setDiscountAmount(e.target.value)} />
           </label>
@@ -1463,7 +1471,7 @@ function Composer({
               {lines.filter((l) => l.description.trim()).length === 1 ? '' : 's'}
             </span>
             <span className="calc-pill">
-              Discount {discountPct.toFixed(2)}% ({money(discount, currency)})
+              Discount{discountName.trim() ? ` (${discountName.trim()})` : ''} {discountPct.toFixed(2)}% ({money(discount, currency)})
             </span>
             <span className="calc-pill">Tax included {money(taxPortion, currency)}</span>
             <span className="calc-pill strong">{money(total, currency)} due</span>
@@ -1841,6 +1849,7 @@ interface EditDocState {
   notes: string;
   taxPct: string;
   discountAmount: string;
+  discountName: string;
   poNumber: string;
   reference: string;
   items: EditDocLine[];
@@ -1948,6 +1957,7 @@ function DocumentDrawer({
       notes: doc.notes || '',
       taxPct: String(Number(rawDoc.tax_pct) || 0),
       discountAmount: String(Math.round(((Number(rawDoc.subtotal) || 0) * (Number(rawDoc.discount_pct) || 0) / 100) * 100) / 100 || 0),
+      discountName: String((rawMeta.discountName || rawMeta.discount_name || '') as string),
       poNumber: String(rawMeta.poNumber || rawMeta.po_number || ''),
       reference: String(rawMeta.reference || ''),
       items: doc.items.map((item, index) => ({
@@ -2022,6 +2032,7 @@ function DocumentDrawer({
               items,
               taxPct: Number(edit.taxPct) || 0,
               discountPct: (() => { const sub = edit.items.reduce((sum, l) => sum + ((Number(l.qty)||0)*(Number(l.price)||0) - Math.abs(Number(l.trade_in_figure)||0)), 0); const amt = Math.min(Number(edit.discountAmount)||0, sub); return sub>0 ? (amt/sub)*100 : 0; })(),
+              discountName: edit.discountName.trim() || undefined,
             }),
         ...(customer ? { customer } : {}),
         issueDate,
@@ -2661,6 +2672,16 @@ function DocumentDrawer({
                         disabled={itemsLocked}
                         value={edit.taxPct}
                         onChange={(e) => setEdit({ ...edit, taxPct: e.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Discount name</span>
+                      <input
+                        className="input"
+                        placeholder="e.g. Promo / Staff discount"
+                        disabled={itemsLocked}
+                        value={edit.discountName}
+                        onChange={(e) => setEdit({ ...edit, discountName: e.target.value })}
                       />
                     </label>
                     <label className="field">

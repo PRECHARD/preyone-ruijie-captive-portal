@@ -69,6 +69,7 @@ export interface SheetDoc {
   reference?: string | null;
   subtotal: number;
   discountPct?: number;
+  discountName?: string | null;
   taxPct?: number;
   total: number;
   amountPaid?: number;

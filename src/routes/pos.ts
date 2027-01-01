@@ -1370,6 +1370,7 @@ router.post('/documents', async (req, res) => {
           credit,
           poNumber: str(b.poNumber) || null,
           reference: str(b.reference) || null,
+          discountName: str(b.discountName) || null,
         }),
       ]
     );
@@ -1688,6 +1689,7 @@ router.put('/documents/:id', requireRole(...MANAGER_ROLES), async (req, res) => 
     for (const key of ['poNumber', 'reference', 'netDays'] as const) {
       if (key in b) metaPatch[key] = key === 'netDays' ? num(b[key]) : str(b[key]) || null;
     }
+    if ('discountName' in b) metaPatch.discountName = str(b.discountName) || null;
     if (editsItems) {
       metaPatch.taxAmount = itemTaxAmount;
       metaPatch.lastEditedAt = new Date().toISOString();
