@@ -1124,7 +1124,9 @@ function voucherPageShell(inner: string, script = ''): string {
     border-bottom: 1px solid rgba(0,240,255,.14);
     background: linear-gradient(100deg, #0a0f1d 0%, #082531 55%, #102218 100%);
   }
+  .head-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
   .brand { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: #9fd8e8; font-weight: 700; }
+  .head-logo { height: 42px; width: auto; max-width: 180px; object-fit: contain; filter: drop-shadow(0 0 14px rgba(0,240,255,.12)); flex-shrink: 0; }
   h1 { margin: 10px 0 0; font-size: clamp(26px, 4vw, 34px); letter-spacing: -.02em; line-height: 1.1; }
   .sub { margin: 10px 0 0; color: #b9cadb; font-size: 14px; line-height: 1.65; max-width: 720px; }
   .body { padding: 24px 30px 30px; }
@@ -1211,7 +1213,10 @@ export async function renderVoucherVerifyPage(req: Request, res: Response): Prom
     voucherPageShell(`
       <section class="card">
         <header class="head">
-          <div class="brand">Preyone UltraNet WiFi &middot; Official voucher check</div>
+          <div class="head-top">
+            <div class="brand">Preyone UltraNet WiFi &middot; Official voucher check</div>
+            <img class="head-logo" src="/images/preyone-logo-white-name.png" alt="Preyone" />
+          </div>
           <h1>${esc(heading)}</h1>
           <p class="sub">Use the signed QR code or link printed with the voucher for the official result.</p>
         </header>
@@ -1335,7 +1340,10 @@ export async function renderVoucherVerifyPage(req: Request, res: Response): Prom
   res.type('html').send(voucherPageShell(`
       <section class="card">
         <header class="head">
-          <div class="brand">Preyone UltraNet WiFi &middot; Official voucher check</div>
+          <div class="head-top">
+            <div class="brand">Preyone UltraNet WiFi &middot; Official voucher check</div>
+            <img class="head-logo" src="/images/preyone-logo-white-name.png" alt="Preyone" />
+          </div>
           <h1>${esc(copy.heading)}</h1>
           <p class="sub">${esc(copy.note)}</p>
         </header>
