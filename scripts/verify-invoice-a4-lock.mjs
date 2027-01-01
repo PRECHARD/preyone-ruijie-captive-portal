@@ -52,11 +52,18 @@ expectContains('invoice/src/pdf.ts', 'A4_SHEET_WIDTH_MM', 'PDF uses shared A4 ge
 
 const sheet = normalized('invoice/src/DocumentSheet.tsx');
 const pdf = normalized('invoice/src/pdf.ts');
-if (sheet.includes('preyone.com/verify') || pdf.includes('preyone.com/verify')) {
+// The Preyone-only footer QR encodes the verify link (uppercase alphanumeric
+// payload so the QR stays compact); the /verify URL must never be printed as
+// visible text, and the vector fallback must not carry it at all.
+const sheetWithoutQrPayload = sheet.replace(/HTTPS:\/\/PREYONE\.COM\/V\/[^`'"]*/gi, '');
+if (sheetWithoutQrPayload.includes('preyone.com/verify') || pdf.includes('preyone.com/verify')) {
   failed += 1;
-  console.error('  BROKEN   A4 footer still contains a /verify URL');
+  console.error('  BROKEN   A4 footer still prints a /verify URL as visible text');
+} else if (!sheet.includes('a4-band-verify-qr') || !/HTTPS:\/\/PREYONE\.COM\/V\//.test(sheet)) {
+  failed += 1;
+  console.error('  BROKEN   A4 footer is missing the Preyone verify QR payload');
 } else {
-  console.log('  ok       no /verify URL in the A4 footer');
+  console.log('  ok       verify QR payload inside footer, no visible /verify URL');
 }
 
 if (failed) {

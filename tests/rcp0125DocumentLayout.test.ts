@@ -65,7 +65,11 @@ describe('RCP-0125 document edge containment', () => {
     expect(documentCss).toMatch(/\.a4-band-doc-id \{[\s\S]*?white-space: nowrap/s);
     expect(documentCss).toMatch(/\.a4-band-doc-id-code \{[\s\S]*?white-space: nowrap/s);
     expect(documentSheet).toContain('className="a4-band-doc-id-code"');
-    expect(documentSheet).not.toContain('preyone.com/verify');
+    expect(documentSheet).toContain('a4-band-verify-qr');
+    expect(documentSheet).toContain('HTTPS://PREYONE.COM/V/');
+    // The verify URL is encoded inside the QR payload only; no printed /verify text.
+    expect(documentSheet).not.toMatch(/>[^<{]*preyone\.com\/verify/i);
+    expect(documentSheet).not.toContain('SCAN TO VERIFY');
   });
 
   it('wraps the invoice tagline in the explicit vector fallback', () => {

@@ -40,7 +40,10 @@ describe('invoice preview / print / PDF / email parity', () => {
     expect(sheet).toContain('className="a4-sheet"');
     expect(sheet).toContain('src="/brand/PAID.svg"');
     expect(sheet).toContain('a4-band-doc-id-code');
-    expect(sheet).not.toContain('preyone.com/verify');
+    expect(sheet).toContain('a4-band-verify-qr');
+    expect(sheet).toContain('HTTPS://PREYONE.COM/V/');
+    // The verify URL lives inside the QR payload only, never as printed text.
+    expect(sheet).not.toMatch(/>[^<{]*preyone\.com\/verify/i);
     expect(css).toMatch(/\.a4-print \.a4-sheet \{[^}]*width: 194mm[^}]*height: 280\.6mm/s);
     expect(css).toContain('zoom: 1 !important');
     expect(css).toContain('@page { size: A4 portrait; margin: 8mm; }');

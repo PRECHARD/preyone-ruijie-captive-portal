@@ -1,14 +1,14 @@
 {
   "lock": "invoice-a4-document-layout",
   "lockedAt": "2026-12-01T12:30:00.000Z",
-  "reason": "User-approved freeze of the invoice A4 single-page print/PDF footer layout: 8mm A4 margins, no /verify URL, document ID beneath the website, and aligned footer divider. Updated 2027-01-01: added Preyone Enterprise verify QR in footer (user-approved). Updated 2027-01-01: added Preyone Enterprise verify QR in footer (user-approved). Updated 2027-01-01: added Preyone Enterprise verify QR in footer (user-approved). Updated 2027-01-01: added Preyone Enterprise verify QR in footer (user-approved).",
+  "reason": "User-approved freeze of the invoice A4 single-page print/PDF footer layout: 8mm A4 margins, no printed /verify URL, document ID beneath the website, and aligned footer divider. Updated 2027-01-01: Preyone Enterprise verify QR inside the footer band under the company name (white-backed, compact uppercase alphanumeric payload, no footer size change); visible /verify text still prohibited.",
   "unlock": "Explicit user approval required. Update this manifest with the new SHA-256 hashes when unlocking.",
   "files": {
-    "invoice/src/DocumentSheet.tsx": "e6fcb0845c8821987c3883c97501e9a4a8cabaa324bc41e781de1820e7ea5055",
-    "invoice/src/document.css": "23215c1228597d48b3ce3da9b16266349c30a63b912f6bc38a42e90df4cd2f94",
+    "invoice/src/DocumentSheet.tsx": "9e15bcf0f1e09fb25989eec559b6faf179942d7d3b05961cadff997e07df5ead",
+    "invoice/src/document.css": "1c0272e1a10fd98d24b278457cfaf89526cc670f4c835386c147be2916504867",
     "invoice/src/pageGeometry.ts": "e651c395b8c70ca33542aa40a9a38fc7474c514d1b5473a466ebeaf1f77da225",
     "invoice/src/pdf.ts": "fb263b0347bbb8dcb5657f5e29daaaabbad3cdafac35ce9d0440f935c3603fd8",
-    "tests/rcp0125DocumentLayout.test.ts": "114fa981246e530b029ce93c6b09e576564580f1117edc0efd570b042689e068",
-    "tests/documentPreviewParity.test.ts": "9462ab9d15131ba8242f44b43502fa32589e82839a2996df623af8f1ec199371"
+    "tests/rcp0125DocumentLayout.test.ts": "3c316feb4b4e265bdeb4161fd0d3ac9b88041948837df4ab01afdbeeb31961d2",
+    "tests/documentPreviewParity.test.ts": "1d0ffc1c3c42fcbd86016e4d68fb50cc0d1e23c9f4bb5e41238b913f0f0ca6ed"
   }
 }

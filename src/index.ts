@@ -37,7 +37,7 @@ import { alertsRouter } from './routes/alerts';
 import { usageRouter } from './routes/usage';
 import { voucherAnalyticsRouter } from './routes/voucherAnalytics';
 import { reportsRouter } from './routes/reports';
-import { publicVerifyRouter, renderDocumentVerifyPage, renderVoucherVerifyPage, voucherPageLimiter } from './routes/publicVerify';
+import { publicVerifyRouter, redirectDocumentVerifyShort, renderDocumentVerifyLookup, renderDocumentVerifyPage, renderVoucherVerifyPage, voucherPageLimiter } from './routes/publicVerify';
 import { aiSupportRouter } from './routes/aiSupport';
 import { ensureKnowledgeSchema } from './db/knowledge';
 import { ensureHomeSchema } from './db/ensureHomeSchema';
@@ -528,7 +528,9 @@ app.use('/images', (_req, res) => {
 // never resolves as a document code, and before host routing so the printed
 // wifi.preyone.com links work on every host. Read-only (see publicVerify.ts).
 app.get('/verify/voucher/:code', voucherPageLimiter, renderVoucherVerifyPage);
+app.get('/verify', renderDocumentVerifyLookup);
 app.get('/verify/:code', renderDocumentVerifyPage);
+app.get('/v/:code', redirectDocumentVerifyShort);
 
 // Embeddable support widget. Registered before host routing so app.preyone.com
 // (which serves app/dist, not public/) still exposes the documented URL, and

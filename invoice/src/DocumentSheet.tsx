@@ -673,7 +673,7 @@ export function DocumentSheet({
               ))}
               {doc.verifyCode && /preyone/i.test(String(company.name || '')) && (
                 <span className="a4-band-verify-qr" aria-label="Document verification QR code">
-                  <VerifyQr url={`https://invoice.preyone.com/verify/${encodeURIComponent(doc.verifyCode)}`} size={34} dark="#1a1240" light="#ffffff" />
+                  <VerifyQr url={`HTTPS://PREYONE.COM/V/${String(doc.verifyCode).toUpperCase().replace(/[^0-9A-Z]/g, '')}`} size={96} level="L" dark="#1a1240" light="#ffffff" />
                 </span>
               )}
             </div>

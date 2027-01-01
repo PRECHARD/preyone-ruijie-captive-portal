@@ -1,12 +1,12 @@
 {
   "lock": "voucher-security",
   "lockedAt": "2026-12-09T11:57:15.958Z",
-  "reason": "User-approved freeze of voucher security after deployment and production verification: signed serials, 90-day redeem-by shelf life, signed read-only verification on wifi.preyone.com, bulk-batch integrity digest, and first-device lock with audited admin unbind. Hashes refreshed 2026-12-09 for the user-approved QR fix (module-drawn QR dropped near the foot of the card; short 128-bit link signature so phone cameras reliably scan regenerated vouchers; legacy full-length links still verify).",
+  "reason": "User-approved freeze of voucher security after deployment and production verification: signed serials, 90-day redeem-by shelf life, signed read-only verification on wifi.preyone.com, bulk-batch integrity digest, and first-device lock with audited admin unbind. Hashes refreshed 2026-12-09 for the user-approved QR fix (module-drawn QR dropped near the foot of the card; short 128-bit link signature so phone cameras reliably scan regenerated vouchers; legacy full-length links still verify). Hashes refreshed 2027-01-01 for the user-approved document verification page redesign (Preyone-branded page with full document details, short /v/ QR redirect); voucher verification JSON/HTML and signature logic are unchanged.",
   "unlock": "Explicit user approval required. Update this manifest with the new SHA-256 hashes when unlocking.",
   "files": {
     "src/services/voucherSecurity.ts": "fc959fe3f62ea6ec16ca7a9e221dd964521a79ee57f65dc634d8a47f5c63b69f",
     "src/services/deviceBinding.ts": "4256530d2b0516b1e7a769558b0cc0896a3a54819fd6b9d83c6ed6b183a39ebf",
-    "src/routes/publicVerify.ts": "7604c1ab597ec5af480b8b6e98c88c8fafe9facf840520e316b2690bdc63bc25",
+    "src/routes/publicVerify.ts": "618b233ba44dcada2483473cf448c13144a5c3c6c0b96865c0fe8bd19b9a8b7a",
     "src/services/voucherPngRenderer.ts": "21c00d299a32d1a45b7acc0aea86447dffeb42d826a92d9e613db1dd19f5de94",
     "admin/src/utils/voucherCard.ts": "6e8491ef10432293be867bcb519b8fb3c3fcdccef2959af52fd63358c93088f4",
     "tests/voucherSecurity.test.ts": "3dc4e3ffab4257327f9eeb000639e4e550e41695e1ed45bfe37780500e0d1dfd",
